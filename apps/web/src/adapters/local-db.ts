@@ -8,6 +8,7 @@ import type {
   ListeningSession,
   OfflineChapterState,
   PerBookRules,
+  RemoteServerConfig,
   SubtitleCue
 } from '@vibeaudio/core';
 
@@ -68,6 +69,7 @@ class VibeAudioDB extends Dexie {
   subtitles!: Table<SubtitleTrackRecord, string>;
   bookRules!: Table<PerBookRules, string>;
   modelPacks!: Table<ModelPackRecord, string>;
+  servers!: Table<RemoteServerConfig, string>;
 
   constructor() {
     super('vibeaudio_v2_db');
@@ -88,6 +90,9 @@ class VibeAudioDB extends Dexie {
       subtitles: 'key, bookId, chapterIndex',
       bookRules: 'bookId',
       modelPacks: 'id, status'
+    });
+    this.version(3).stores({
+      servers: 'id, kind, label'
     });
   }
 }

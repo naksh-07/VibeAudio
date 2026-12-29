@@ -6,10 +6,12 @@ import type {
   DownloadProgressEvent,
   LocalLibraryAdapter,
   ModelPackState,
+  OpusProgressEvent,
   PlaybackSnapshot,
   RagSearchHit,
   SafFolderRecord,
   ScannedLocalBook,
+  UsbBackupProgressEvent,
   VibeAiAdapter,
   VibeToolsAdapter
 } from './contracts.ts';
@@ -187,8 +189,43 @@ interface VibeToolsPluginInterface {
     format: 'm4a' | 'opus';
     share?: boolean;
   }): Promise<{ ok: boolean; fileUri?: string; sizeBytes?: number; durationMs?: number; reason?: string }>;
-  convertMp3ToOpus(opts: { folderUri: string; bitrateKbps: number; keepExtension: boolean; minBatteryPct: number }): Promise<{ ok: boolean; reason?: string }>;
-  runUsbBackup(opts: { rootUri: string; targetUri: string }): Promise<{ ok: boolean; reason?: string }>;
+  convertMp3ToOpus(opts: {
+    folderUri: string;
+    bitrateKbps: number;
+    keepOriginals: boolean;
+    minBatteryPct: number;
+    preserveCovers: boolean;
+  }): Promise<{ ok: boolean; started?: boolean; reason?: string }>;
+  cancelOpusBatch(): Promise<{ ok: boolean }>;
+  runUsbBackup(opts: {
+    rootUri: string;
+    targetUri: string;
+    backupJson?: string;
+  }): Promise<{ ok: boolean; started?: boolean; reason?: string }>;
+  cancelUsbBackup(): Promise<{ ok: boolean }>;
+  editAudioTags(opts: {
+    uri: string;
+    title: string;
+    author: string;
+    narrator?: string;
+    series?: string;
+    year?: string;
+    comment?: string;
+  }): Promise<{ ok: boolean; reason?: string }>;
+  startCastServer(opts: { fileUri: string; mimeType?: string }): Promise<{ ok: boolean; url?: string; reason?: string }>;
+  stopCastServer(): Promise<{ ok: boolean }>;
+  scheduleOvernightSrt(opts: {
+    bookId: string;
+    chapterIndex: number;
+    fileUri: string;
+    modelId: string;
+    lang: string;
+    maxSec?: number;
+  }): Promise<{ ok: boolean; reason?: string }>;
+  addListener(
+    eventName: 'opusProgress' | 'usbBackupProgress',
+    cb: (data: unknown) => void
+  ): Promise<{ remove: () => Promise<void> }>;
 }
 
 export const VibeAi = registerPlugin<VibeAiPluginInterface>('VibeAi');
@@ -695,6 +732,27 @@ export const vibeAiAdapter: VibeAiAdapter = {
   }
 };
 
+const opusListeners = new Set<(ev: OpusProgressEvent) => void>();
+const usbBackupListeners = new Set<(ev: UsbBackupProgressEvent) => void>();
+let toolsListenersPromise: Promise<void> | null = null;
+
+function ensureToolsListeners(): Promise<void> {
+  if (!isAndroidNative()) return Promise.resolve();
+  if (!toolsListenersPromise) {
+    toolsListenersPromise = Promise.all([
+      VibeTools.addListener('opusProgress', (raw) => {
+        opusListeners.forEach((fn) => fn(raw as OpusProgressEvent));
+      }),
+      VibeTools.addListener('usbBackupProgress', (raw) => {
+        usbBackupListeners.forEach((fn) => fn(raw as UsbBackupProgressEvent));
+      })
+    ]).then(() => {}).catch(() => {
+      toolsListenersPromise = null;
+    });
+  }
+  return toolsListenersPromise;
+}
+
 export const vibeToolsAdapter: VibeToolsAdapter = {
   get supported() {
     return isAndroidNative();
@@ -711,14 +769,75 @@ export const vibeToolsAdapter: VibeToolsAdapter = {
   },
   async convertMp3ToOpus(opts) {
     if (!isAndroidNative()) {
-      return { ok: false, reason: 'MP3 → 32 kbps Opus batch converter ships in Phase 3.' };
+      return { ok: false, reason: 'Batch MP3 → Opus converter runs natively on Android.' };
     }
-    return VibeTools.convertMp3ToOpus(opts).catch(() => ({ ok: false, reason: 'Not yet enabled' }));
+    await ensureToolsListeners();
+    return VibeTools.convertMp3ToOpus(opts).catch((e) => ({
+      ok: false,
+      reason: e instanceof Error ? e.message : 'Conversion failed'
+    }));
+  },
+  async cancelOpusBatch() {
+    if (!isAndroidNative()) return;
+    await VibeTools.cancelOpusBatch().catch(() => {});
   },
   async runUsbBackup(opts) {
     if (!isAndroidNative()) {
-      return { ok: false, reason: 'USB incremental backup ships in Phase 3.' };
+      return { ok: false, reason: 'USB incremental backup runs natively on Android.' };
     }
-    return VibeTools.runUsbBackup(opts).catch(() => ({ ok: false, reason: 'Not yet enabled' }));
+    await ensureToolsListeners();
+    return VibeTools.runUsbBackup(opts).catch((e) => ({
+      ok: false,
+      reason: e instanceof Error ? e.message : 'USB backup failed'
+    }));
+  },
+  async cancelUsbBackup() {
+    if (!isAndroidNative()) return;
+    await VibeTools.cancelUsbBackup().catch(() => {});
+  },
+  async editAudioTags(opts) {
+    if (!isAndroidNative()) {
+      return { ok: false, reason: 'In-app tag writing requires the Android app.' };
+    }
+    return VibeTools.editAudioTags(opts).catch((e) => ({
+      ok: false,
+      reason: e instanceof Error ? e.message : 'Tag edit failed'
+    }));
+  },
+  async startCastServer(opts) {
+    if (!isAndroidNative()) {
+      return { ok: false, reason: 'LAN / Cast stream server runs natively on Android.' };
+    }
+    return VibeTools.startCastServer(opts).catch((e) => ({
+      ok: false,
+      reason: e instanceof Error ? e.message : 'Could not start LAN stream'
+    }));
+  },
+  async stopCastServer() {
+    if (!isAndroidNative()) return;
+    await VibeTools.stopCastServer().catch(() => {});
+  },
+  async scheduleOvernightSrt(opts) {
+    if (!isAndroidNative()) {
+      return { ok: false, reason: 'Overnight background transcription runs natively on Android.' };
+    }
+    return VibeTools.scheduleOvernightSrt(opts).catch((e) => ({
+      ok: false,
+      reason: e instanceof Error ? e.message : 'Could not schedule job'
+    }));
+  },
+  onOpusProgress(listener) {
+    opusListeners.add(listener);
+    ensureToolsListeners().catch(() => {});
+    return () => {
+      opusListeners.delete(listener);
+    };
+  },
+  onUsbBackupProgress(listener) {
+    usbBackupListeners.add(listener);
+    ensureToolsListeners().catch(() => {});
+    return () => {
+      usbBackupListeners.delete(listener);
+    };
   }
 };

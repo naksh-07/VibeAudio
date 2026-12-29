@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { findActiveCueIndex, formatSrt, formatTimecode, parseSrt, searchSpoilerFreeCues, type SubtitleCue } from '@vibeaudio/core';
 import { Cpu, ShieldCheck, Sparkles, Square, Upload } from 'lucide-react';
-import { vibeAiAdapter } from '../../adapters/capacitor-native-adapter.ts';
+import { vibeAiAdapter, vibeToolsAdapter } from '../../adapters/capacitor-native-adapter.ts';
 import type { RagSearchHit } from '../../adapters/contracts.ts';
 import { useVibeStore } from '../../stores/useVibeStore.ts';
 
@@ -279,6 +279,30 @@ export function SubtitlesAiSheet() {
                 )}
               </button>
             </div>
+            {vibeToolsAdapter.supported && currentBook && (
+              <button
+                type="button"
+                onClick={async () => {
+                  const localUri = resolvePlayableLocalUri();
+                  if (!localUri) {
+                    showToast('Download this chapter offline or open a local file first');
+                    return;
+                  }
+                  const res = await vibeToolsAdapter.scheduleOvernightSrt({
+                    bookId: currentBook.bookId,
+                    chapterIndex: currentChapterIndex,
+                    fileUri: localUri,
+                    modelId: aiModel,
+                    lang: aiModel === 'indic-conformer-hi' ? 'hi' : 'auto',
+                    maxSec: 900
+                  });
+                  showToast(res.ok ? 'Scheduled full-chapter .srt when charging' : res.reason || 'Schedule failed');
+                }}
+                className="min-h-[32px] w-fit rounded-full bg-[var(--surface-sunken)] px-3 text-[11px] font-semibold text-[var(--ink-secondary)]"
+              >
+                Full Chapter (While Charging)
+              </button>
+            )}
             {aiStatus && <p className="text-[11px] font-medium text-[var(--ink-secondary)]">{aiStatus}</p>}
           </div>
 

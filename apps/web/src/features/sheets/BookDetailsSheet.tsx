@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Download, FileDown, Play, Trash2, Upload, Wand2 } from 'lucide-react';
-import { isAndroidNative } from '../../adapters/capacitor-native-adapter.ts';
+import { isAndroidNative, vibeToolsAdapter } from '../../adapters/capacitor-native-adapter.ts';
 import { lookupOpenLibraryMetadata, type EnrichedBookPreview } from '../../adapters/metadata-enrichment.ts';
 import { HardcoverJacket } from '../../components/HardcoverJacket.tsx';
 import { useVibeStore } from '../../stores/useVibeStore.ts';
@@ -34,6 +34,7 @@ export function BookDetailsSheet() {
   const [narrator, setNarrator] = useState(book?.narrator ?? '');
   const [series, setSeries] = useState(book?.series ?? '');
   const [loadingMeta, setLoadingMeta] = useState(false);
+  const [writingTags, setWritingTags] = useState(false);
   const [preview, setPreview] = useState<EnrichedBookPreview | null>(null);
   const xmlRef = useRef<HTMLInputElement>(null);
 
@@ -250,16 +251,50 @@ export function BookDetailsSheet() {
           <input aria-label="Author" value={author} onChange={(e) => setAuthor(e.target.value)} placeholder="Author" className="h-10 rounded-full bg-[var(--surface-sunken)] px-3.5 text-[13px] text-[var(--ink-primary)]" />
           <input aria-label="Narrator" value={narrator} onChange={(e) => setNarrator(e.target.value)} placeholder="Narrator" className="h-10 rounded-full bg-[var(--surface-sunken)] px-3.5 text-[13px] text-[var(--ink-primary)]" />
           <input aria-label="Series name" value={series} onChange={(e) => setSeries(e.target.value)} placeholder="Series name" className="h-10 rounded-full bg-[var(--surface-sunken)] px-3.5 text-[13px] text-[var(--ink-primary)]" />
-          <button
-            type="button"
-            onClick={async () => {
-              await updateBookMetadata(book.bookId, { title, author, narrator, series });
-              setEditing(false);
-            }}
-            className="h-11 rounded-full bg-[var(--accent)] text-[13px] font-semibold text-[var(--accent-ink)]"
-          >
-            Save Metadata
-          </button>
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={async () => {
+                await updateBookMetadata(book.bookId, { title, author, narrator, series });
+                setEditing(false);
+              }}
+              className="h-11 flex-1 rounded-full bg-[var(--accent)] text-[13px] font-semibold text-[var(--accent-ink)]"
+            >
+              Save Metadata
+            </button>
+            {isAndroidNative() && book.sourceKind === 'local' && book.chapters[0]?.sourceUri && (
+              <button
+                type="button"
+                disabled={writingTags}
+                onClick={async () => {
+                  const targetUri = book.chapters[0].sourceUri || book.chapters[0].url;
+                  if (!targetUri) return;
+                  setWritingTags(true);
+                  try {
+                    const res = await vibeToolsAdapter.editAudioTags({
+                      uri: targetUri,
+                      title,
+                      author,
+                      narrator,
+                      series
+                    });
+                    if (res.ok) {
+                      await updateBookMetadata(book.bookId, { title, author, narrator, series });
+                      showToast('Tags written to audio file');
+                      setEditing(false);
+                    } else {
+                      showToast(res.reason || 'Tag write failed');
+                    }
+                  } finally {
+                    setWritingTags(false);
+                  }
+                }}
+                className="h-11 shrink-0 rounded-full bg-[var(--surface-sunken)] px-4 text-[12px] font-semibold text-[var(--ink-primary)] disabled:opacity-50"
+              >
+                {writingTags ? 'Writing…' : 'Write to File'}
+              </button>
+            )}
+          </div>
         </div>
       )}
 

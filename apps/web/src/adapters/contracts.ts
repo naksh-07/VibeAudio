@@ -143,7 +143,29 @@ export interface VibeAiAdapter {
   ): () => void;
 }
 
-/** Phase 2/3 native contract for `ffmpeg-kit-audio:8.1.7`, Tag Editor, and USB Drive backup. */
+export interface OpusProgressEvent {
+  status: 'converting' | 'done' | 'finished';
+  index?: number;
+  total?: number;
+  fileName?: string;
+  savedBytes?: number;
+  converted?: number;
+  skipped?: number;
+  failed?: number;
+  reason?: string;
+}
+
+export interface UsbBackupProgressEvent {
+  status: 'running' | 'finished';
+  copied: number;
+  skipped: number;
+  failed?: number;
+  fileName?: string;
+  copiedBytes: number;
+  reason?: string;
+}
+
+/** Phase 2/3 native contract for `ffmpeg-kit-audio:8.1.7`, Tag Editor, USB Drive backup, LAN Cast & Overnight SRT. */
 export interface VibeToolsAdapter {
   readonly supported: boolean;
   exportAudioClip(opts: {
@@ -153,6 +175,39 @@ export interface VibeToolsAdapter {
     format: 'm4a' | 'opus';
     share?: boolean;
   }): Promise<{ ok: boolean; fileUri?: string; sizeBytes?: number; durationMs?: number; reason?: string }>;
-  convertMp3ToOpus(opts: { folderUri: string; bitrateKbps: number; keepExtension: boolean; minBatteryPct: number }): Promise<{ ok: boolean; reason?: string }>;
-  runUsbBackup(opts: { rootUri: string; targetUri: string }): Promise<{ ok: boolean; reason?: string }>;
+  convertMp3ToOpus(opts: {
+    folderUri: string;
+    bitrateKbps: number;
+    keepOriginals: boolean;
+    minBatteryPct: number;
+    preserveCovers: boolean;
+  }): Promise<{ ok: boolean; started?: boolean; reason?: string }>;
+  cancelOpusBatch(): Promise<void>;
+  runUsbBackup(opts: {
+    rootUri: string;
+    targetUri: string;
+    backupJson?: string;
+  }): Promise<{ ok: boolean; started?: boolean; reason?: string }>;
+  cancelUsbBackup(): Promise<void>;
+  editAudioTags(opts: {
+    uri: string;
+    title: string;
+    author: string;
+    narrator?: string;
+    series?: string;
+    year?: string;
+    comment?: string;
+  }): Promise<{ ok: boolean; reason?: string }>;
+  startCastServer(opts: { fileUri: string; mimeType?: string }): Promise<{ ok: boolean; url?: string; reason?: string }>;
+  stopCastServer(): Promise<void>;
+  scheduleOvernightSrt(opts: {
+    bookId: string;
+    chapterIndex: number;
+    fileUri: string;
+    modelId: string;
+    lang: string;
+    maxSec?: number;
+  }): Promise<{ ok: boolean; reason?: string }>;
+  onOpusProgress(listener: (ev: OpusProgressEvent) => void): () => void;
+  onUsbBackupProgress(listener: (ev: UsbBackupProgressEvent) => void): () => void;
 }

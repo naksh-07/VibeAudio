@@ -3,7 +3,36 @@ import { db, getSetting, setSetting } from './local-db.ts';
 
 export const DEFAULT_SYNC_API_URL = 'https://vibeaudio-sync-api.riyasaksena502.workers.dev';
 
-const SENSITIVE_SETTINGS_KEYS = new Set(['syncPasskey', 'syncApiUrl']);
+const SENSITIVE_SETTINGS_KEYS = new Set([
+  'syncPasskey',
+  'syncApiUrl',
+  'servers',
+  'serverTokens',
+  'absToken',
+  'webdavPassword',
+  'opdsPassword'
+]);
+
+/** Validates remote server URLs: public HTTPS always required unless user explicitly enables per-server LAN HTTP. */
+export function isValidServerUrl(raw: string, allowLanHttp = false): boolean {
+  try {
+    const parsed = new URL(raw.trim());
+    if (parsed.protocol === 'https:') return true;
+    if (allowLanHttp && parsed.protocol === 'http:') {
+      const h = parsed.hostname.toLowerCase();
+      return (
+        h === 'localhost' ||
+        h.endsWith('.local') ||
+        /^192\.168\.\d{1,3}\.\d{1,3}$/.test(h) ||
+        /^10\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(h) ||
+        /^172\.(1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3}$/.test(h)
+      );
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
 
 export function isValidHttpsOriginUrl(raw: string): boolean {
   try {

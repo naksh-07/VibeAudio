@@ -184,10 +184,12 @@ export function ModelPacksSheet() {
                 <button
                   type="button"
                   onClick={() => vibeAiAdapter.cancelModelDownload(m.id)}
-                  className="inline-flex min-h-[36px] items-center gap-1 rounded-full bg-[var(--surface-sunken)] px-3 text-[11.5px] font-semibold text-[var(--ink-primary)]"
+                  className="inline-flex min-h-[36px] items-center gap-1.5 rounded-full bg-[var(--surface-sunken)] px-3 text-[11.5px] font-semibold text-[var(--ink-primary)]"
                 >
                   <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" />
-                  <span className="font-mono-num">{pct}%</span>
+                  <span className="font-mono-num">
+                    {pct > 0 ? `${pct}%` : 'Connecting…'}
+                  </span>
                   <X className="h-3.5 w-3.5 shrink-0" />
                 </button>
               ) : (

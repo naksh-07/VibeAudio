@@ -1,8 +1,26 @@
-import { useRef } from 'react';
-import type { BackupPayload, HeadsetAction } from '@vibeaudio/core';
-import { Copy, Download, FileDown, Upload } from 'lucide-react';
-import { isAndroidNative } from '../../adapters/capacitor-native-adapter.ts';
-import { buildPortableBackup, restorePortableBackup } from '../../adapters/sync-client.ts';
+import { useEffect, useRef, useState } from 'react';
+import type { BackupPayload, HeadsetAction, RemoteServerConfig, ServerKind } from '@vibeaudio/core';
+import {
+  Cast,
+  Copy,
+  Download,
+  FileDown,
+  FolderOpen,
+  HardDrive,
+  Loader2,
+  Plus,
+  Radio,
+  Server,
+  Trash2,
+  Upload
+} from 'lucide-react';
+import { isAndroidNative, SafLibrary, vibeToolsAdapter } from '../../adapters/capacitor-native-adapter.ts';
+import type { OpusProgressEvent, UsbBackupProgressEvent } from '../../adapters/contracts.ts';
+import { db, getSetting, setSetting } from '../../adapters/local-db.ts';
+import { absListLibraries } from '../../adapters/servers/abs-client.ts';
+import { fetchOpdsFeed } from '../../adapters/servers/opds-client.ts';
+import { webDavList } from '../../adapters/servers/webdav-client.ts';
+import { buildPortableBackup, isValidServerUrl, restorePortableBackup } from '../../adapters/sync-client.ts';
 import { VibeToggle } from '../../components/StudioControls.tsx';
 import { VibeSelect } from '../../components/VibeSelect.tsx';
 import { useVibeStore } from '../../stores/useVibeStore.ts';
@@ -37,40 +55,486 @@ const HEADSET_OPTIONS: Array<{ value: HeadsetAction; label: string }> = [
   { value: 'toggle_speed', label: 'Toggle Speed' }
 ];
 
+function fmtMb(bytes: number): string {
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
 export function PowerToolsSheet({ mode }: { mode: 'opus' | 'integrations' | 'backup' }) {
   const {
     effects,
     currentBook,
+    currentChapterIndex,
+    offlineMap,
+    safFolders,
     setEffects,
     exportSabpXmlForBook,
     importSabpXmlForBook,
     reloadFromDb,
     showToast
   } = useVibeStore();
+
   const jsonRef = useRef<HTMLInputElement>(null);
   const xmlRef = useRef<HTMLInputElement>(null);
+
+  // ── Opus batch state ──
+  const [opusFolderUri, setOpusFolderUri] = useState(safFolders[0]?.uri ?? '');
+  const [opusBitrate, setOpusBitrate] = useState<24 | 32 | 48>(32);
+  const [keepOriginals, setKeepOriginals] = useState(true);
+  const [minBatteryPct, setMinBatteryPct] = useState(25);
+  const [opusRunning, setOpusRunning] = useState(false);
+  const [opusProg, setOpusProg] = useState<OpusProgressEvent | null>(null);
+
+  // ── USB backup state ──
+  const [usbSrcUri, setUsbSrcUri] = useState(safFolders[0]?.uri ?? '');
+  const [usbDstUri, setUsbDstUri] = useState('');
+  const [usbDstLabel, setUsbDstLabel] = useState('');
+  const [usbRunning, setUsbRunning] = useState(false);
+  const [usbProg, setUsbProg] = useState<UsbBackupProgressEvent | null>(null);
+
+  // ── Self-hosted servers + Cast state ──
+  const [servers, setServers] = useState<RemoteServerConfig[]>([]);
+  const [addingServer, setAddingServer] = useState(false);
+  const [srvKind, setSrvKind] = useState<ServerKind>('audiobookshelf');
+  const [srvLabel, setSrvLabel] = useState('');
+  const [srvUrl, setSrvUrl] = useState('');
+  const [srvUser, setSrvUser] = useState('');
+  const [srvSecret, setSrvSecret] = useState('');
+  const [srvAllowLan, setSrvAllowLan] = useState(false);
+  const [testingId, setTestingId] = useState<string | null>(null);
+  const [castUrl, setCastUrl] = useState<string | null>(null);
+
+  useEffect(() => {
+    const unsubOpus = vibeToolsAdapter.onOpusProgress((ev) => {
+      setOpusProg(ev);
+      if (ev.status === 'finished') {
+        setOpusRunning(false);
+        showToast(ev.reason || `Converted ${ev.converted ?? 0} MP3 → Opus (${fmtMb(ev.savedBytes ?? 0)} saved)`);
+      }
+    });
+    const unsubUsb = vibeToolsAdapter.onUsbBackupProgress((ev) => {
+      setUsbProg(ev);
+      if (ev.status === 'finished') {
+        setUsbRunning(false);
+        showToast(ev.reason || `Backup done: ${ev.copied} copied, ${ev.skipped} unchanged`);
+      }
+    });
+    return () => {
+      unsubOpus();
+      unsubUsb();
+    };
+  }, [showToast]);
+
+  useEffect(() => {
+    if (mode === 'integrations') {
+      db.servers.toArray().then(setServers).catch(() => {});
+    }
+  }, [mode]);
+
+  const pickSafDir = async (): Promise<{ uri: string; label: string } | null> => {
+    if (!isAndroidNative()) {
+      showToast('Folder selection requires the Android app');
+      return null;
+    }
+    try {
+      return await SafLibrary.pickFolder();
+    } catch {
+      return null;
+    }
+  };
 
   if (mode === 'opus') {
     return (
       <div className="flex flex-col gap-3">
-        <div className="paper-card rounded-[20px] p-4">
-          <p className="font-display text-[20px] font-semibold text-[var(--ink-primary)]">MP3 → Opus Storage Saver</p>
-          <p className="mt-1 text-[12.5px] leading-relaxed text-[var(--ink-secondary)]">
-            Batch-convert large MP3 audiobooks down to crisp 32 kbps Opus with battery protection and embedded cover preservation. Coming in a future update.
-          </p>
+        <div className="paper-card flex flex-col gap-3 rounded-[20px] p-4">
+          <div>
+            <p className="font-display text-[20px] font-semibold text-[var(--ink-primary)]">
+              MP3 → Opus Storage Saver
+            </p>
+            <p className="mt-0.5 text-[12px] text-[var(--ink-secondary)]">
+              Shrink voice MP3s to crisp Opus (typically 50–75% smaller) with cover &amp; duration safety checks.
+            </p>
+          </div>
+
+          <button
+            type="button"
+            onClick={async () => {
+              const p = await pickSafDir();
+              if (p?.uri) setOpusFolderUri(p.uri);
+            }}
+            className="flex min-h-[42px] items-center justify-between gap-2 rounded-[14px] bg-[var(--surface-sunken)] px-3.5 text-left"
+          >
+            <span className="inline-flex min-w-0 items-center gap-2 text-[12.5px] font-medium text-[var(--ink-primary)]">
+              <FolderOpen className="h-4 w-4 shrink-0 text-[var(--accent)]" />
+              <span className="truncate">
+                {opusFolderUri
+                  ? safFolders.find((f) => f.uri === opusFolderUri)?.label || 'Selected SAF folder'
+                  : 'Pick audiobook folder…'}
+              </span>
+            </span>
+            <span className="shrink-0 text-[11px] font-semibold text-[var(--accent)]">Change</span>
+          </button>
+
+          <div className="flex flex-col gap-1.5">
+            <span className="text-[11.5px] font-semibold text-[var(--ink-secondary)]">Target Bitrate</span>
+            <div className="flex rounded-full bg-[var(--surface-sunken)] p-1">
+              {([24, 32, 48] as const).map((br) => (
+                <button
+                  key={br}
+                  type="button"
+                  onClick={() => setOpusBitrate(br)}
+                  className={`font-mono-num h-9 flex-1 rounded-full text-[12px] font-semibold transition ${
+                    opusBitrate === br
+                      ? 'bg-[var(--surface-elevated)] text-[var(--ink-primary)] shadow-sm'
+                      : 'text-[var(--ink-secondary)]'
+                  }`}
+                >
+                  {br} kbps
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="flex items-center justify-between">
+            <div>
+              <p className="text-[13px] font-semibold text-[var(--ink-primary)]">Keep original MP3s</p>
+              <p className="text-[11px] text-[var(--ink-secondary)]">Recommended until you confirm playback</p>
+            </div>
+            <VibeToggle checked={keepOriginals} onChange={setKeepOriginals} label="Keep original MP3 files" />
+          </div>
+
+          <div>
+            <div className="mb-1 flex justify-between">
+              <span className="text-[12px] font-semibold text-[var(--ink-secondary)]">Battery Guard (Unplugged)</span>
+              <span className="font-mono-num text-[11.5px] font-semibold text-[var(--accent)]">Pause &lt; {minBatteryPct}%</span>
+            </div>
+            <input
+              type="range"
+              min={20}
+              max={50}
+              step={5}
+              value={minBatteryPct}
+              onChange={(e) => setMinBatteryPct(Number(e.target.value))}
+              aria-label="Minimum battery percentage"
+              className="w-full accent-[var(--accent)]"
+            />
+          </div>
+
+          {opusProg && (
+            <div className="rounded-[14px] bg-[var(--surface-sunken)] p-3 text-[11.5px] text-[var(--ink-secondary)]">
+              {opusProg.status === 'converting' && (
+                <p>
+                  Converting {opusProg.index}/{opusProg.total}: <strong className="text-[var(--ink-primary)]">{opusProg.fileName}</strong>
+                </p>
+              )}
+              {opusProg.status === 'finished' && (
+                <p className="font-semibold text-[var(--success)]">
+                  Done: {opusProg.converted ?? 0} converted · {opusProg.failed ?? 0} failed · {fmtMb(opusProg.savedBytes ?? 0)} saved
+                  {opusProg.reason ? ` (${opusProg.reason})` : ''}
+                </p>
+              )}
+            </div>
+          )}
+
+          <div className="flex gap-2">
+            <button
+              type="button"
+              disabled={!vibeToolsAdapter.supported || !opusFolderUri || opusRunning}
+              onClick={async () => {
+                setOpusRunning(true);
+                setOpusProg(null);
+                const res = await vibeToolsAdapter.convertMp3ToOpus({
+                  folderUri: opusFolderUri,
+                  bitrateKbps: opusBitrate,
+                  keepOriginals,
+                  minBatteryPct,
+                  preserveCovers: true
+                });
+                if (!res.ok) {
+                  setOpusRunning(false);
+                  showToast(res.reason || 'Conversion could not start');
+                }
+              }}
+              className="inline-flex h-11 flex-1 items-center justify-center gap-2 rounded-full bg-[var(--accent)] text-[13px] font-semibold text-[var(--accent-ink)] disabled:opacity-40"
+            >
+              {opusRunning && <Loader2 className="h-4 w-4 animate-spin" />}
+              {opusRunning ? 'Converting…' : 'Start Batch Convert'}
+            </button>
+            {opusRunning && (
+              <button
+                type="button"
+                onClick={() => vibeToolsAdapter.cancelOpusBatch()}
+                className="h-11 rounded-full bg-[var(--danger-soft)] px-4 text-[12.5px] font-semibold text-[var(--danger)]"
+              >
+                Cancel
+              </button>
+            )}
+          </div>
+          {!vibeToolsAdapter.supported && (
+            <p className="text-[11px] text-[var(--ink-tertiary)]">Runs natively on Android using bundled FFmpeg audio encoder.</p>
+          )}
         </div>
       </div>
     );
   }
 
   if (mode === 'integrations') {
+    const saveServer = async () => {
+      const cleanedUrl = srvUrl.trim().replace(/\/+$/, '');
+      if (!cleanedUrl || !isValidServerUrl(cleanedUrl, srvAllowLan)) {
+        showToast('Enter a valid HTTPS URL (or enable Allow local LAN HTTP)');
+        return;
+      }
+      const id = `srv_${Date.now()}`;
+      const record: RemoteServerConfig = {
+        id,
+        kind: srvKind,
+        label: srvLabel.trim() || `${srvKind.toUpperCase()} Server`,
+        baseUrl: cleanedUrl,
+        allowLanHttp: srvAllowLan,
+        username: srvUser.trim() || undefined
+      };
+      await db.servers.put(record);
+      if (srvSecret.trim()) {
+        // Secrets stay in local secure settings ONLY (scrubbed on backup export)
+        const tokens = await getSetting<Record<string, string>>('serverTokens', {});
+        await setSetting('serverTokens', { ...tokens, [id]: srvSecret.trim() });
+      }
+      setServers((prev) => [...prev, record]);
+      setAddingServer(false);
+      setSrvLabel('');
+      setSrvUrl('');
+      setSrvUser('');
+      setSrvSecret('');
+      setSrvAllowLan(false);
+      showToast(`Saved ${record.label}`);
+    };
+
+    const testServer = async (srv: RemoteServerConfig) => {
+      setTestingId(srv.id);
+      try {
+        const tokens = await getSetting<Record<string, string>>('serverTokens', {});
+        const secret = tokens[srv.id] || '';
+        if (srv.kind === 'audiobookshelf') {
+          const libs = await absListLibraries(srv, secret);
+          showToast(`ABS connected · ${libs.length} librar${libs.length === 1 ? 'y' : 'ies'}`);
+        } else if (srv.kind === 'opds') {
+          const items = await fetchOpdsFeed(srv, srv.username ? `${srv.username}:${secret}` : secret);
+          showToast(`OPDS connected · ${items.length} entries`);
+        } else {
+          const rows = await webDavList(srv, secret);
+          showToast(`WebDAV connected · ${rows.length} entries`);
+        }
+        await db.servers.update(srv.id, { lastSyncedAt: new Date().toISOString() });
+        setServers((prev) => prev.map((s) => (s.id === srv.id ? { ...s, lastSyncedAt: new Date().toISOString() } : s)));
+      } catch (e) {
+        showToast(e instanceof Error ? e.message : 'Connection failed');
+      } finally {
+        setTestingId(null);
+      }
+    };
+
+    const deleteServer = async (id: string) => {
+      await db.servers.delete(id);
+      const tokens = await getSetting<Record<string, string>>('serverTokens', {});
+      delete tokens[id];
+      await setSetting('serverTokens', tokens);
+      setServers((prev) => prev.filter((s) => s.id !== id));
+    };
+
+    const resolveCurrentUri = (): string | null => {
+      if (!currentBook) return null;
+      const off = offlineMap[`${currentBook.bookId}:${currentChapterIndex}`];
+      if (off?.status === 'downloaded' && off.localUri) return off.localUri;
+      const ch = currentBook.chapters[currentChapterIndex];
+      if (ch?.sourceUri?.startsWith('content://') || ch?.sourceUri?.startsWith('file://')) return ch.sourceUri;
+      if (ch?.url?.startsWith('content://') || ch?.url?.startsWith('file://')) return ch.url;
+      return null;
+    };
+
     return (
       <div className="flex flex-col gap-4">
         {!isAndroidNative() && (
           <div className="rounded-[16px] bg-[var(--accent-soft)] p-3 text-[12px] text-[var(--ink-primary)]">
-            Headset multi-press, Tasker intents, and Android Auto run natively inside the Android app.
+            Headset multi-press, Tasker intents, LAN Cast, and Android Auto run natively inside the Android app.
           </div>
         )}
+
+        {/* Self-Hosted Servers (ABS / OPDS / WebDAV) */}
+        <div className="paper-card flex flex-col gap-3 rounded-[20px] p-4">
+          <div className="flex items-center justify-between">
+            <span className="inline-flex items-center gap-1.5 text-[13.5px] font-semibold text-[var(--ink-primary)]">
+              <Server className="h-4 w-4 text-[var(--accent)]" /> Self-Hosted Servers
+            </span>
+            <button
+              type="button"
+              onClick={() => setAddingServer((v) => !v)}
+              className="inline-flex min-h-[34px] items-center gap-1 rounded-full bg-[var(--accent-soft)] px-3 text-[11.5px] font-semibold text-[var(--accent)]"
+            >
+              <Plus className="h-3.5 w-3.5" /> Add
+            </button>
+          </div>
+          <p className="text-[11.5px] text-[var(--ink-secondary)]">
+            Audiobookshelf, OPDS 1.2/2.0 &amp; WebDAV. Server tokens are excluded from portable backups.
+          </p>
+
+          {addingServer && (
+            <div className="flex flex-col gap-2 rounded-[16px] bg-[var(--surface-sunken)] p-3">
+              <VibeSelect
+                label="Server type"
+                className="w-full"
+                value={srvKind}
+                onChange={(e) => setSrvKind(e.target.value as ServerKind)}
+              >
+                <option value="audiobookshelf">Audiobookshelf</option>
+                <option value="opds">OPDS 1.2 / 2.0 Feed</option>
+                <option value="webdav">WebDAV Storage</option>
+              </VibeSelect>
+              <input
+                type="text"
+                placeholder="Label (e.g. Home NAS)"
+                value={srvLabel}
+                onChange={(e) => setSrvLabel(e.target.value)}
+                className="h-10 rounded-full bg-[var(--surface-elevated)] px-3.5 text-[12.5px] text-[var(--ink-primary)] focus:outline-none"
+              />
+              <input
+                type="url"
+                placeholder="https://books.example.com"
+                value={srvUrl}
+                onChange={(e) => setSrvUrl(e.target.value)}
+                className="h-10 rounded-full bg-[var(--surface-elevated)] px-3.5 text-[12.5px] text-[var(--ink-primary)] focus:outline-none"
+              />
+              <div className="grid grid-cols-2 gap-2">
+                <input
+                  type="text"
+                  placeholder="Username (opt)"
+                  value={srvUser}
+                  onChange={(e) => setSrvUser(e.target.value)}
+                  className="h-10 rounded-full bg-[var(--surface-elevated)] px-3.5 text-[12px] text-[var(--ink-primary)] focus:outline-none"
+                />
+                <input
+                  type="password"
+                  placeholder="API token / password"
+                  value={srvSecret}
+                  onChange={(e) => setSrvSecret(e.target.value)}
+                  className="h-10 rounded-full bg-[var(--surface-elevated)] px-3.5 text-[12px] text-[var(--ink-primary)] focus:outline-none"
+                />
+              </div>
+              <div className="flex items-center justify-between pt-1">
+                <span className="text-[11.5px] font-medium text-[var(--ink-secondary)]">Allow local LAN HTTP</span>
+                <VibeToggle checked={srvAllowLan} onChange={setSrvAllowLan} label="Allow local LAN HTTP" />
+              </div>
+              <button
+                type="button"
+                onClick={saveServer}
+                className="mt-1 h-10 rounded-full bg-[var(--accent)] text-[12.5px] font-semibold text-[var(--accent-ink)]"
+              >
+                Save Server
+              </button>
+            </div>
+          )}
+
+          {servers.length > 0 && (
+            <div className="flex flex-col gap-2">
+              {servers.map((srv) => (
+                <div key={srv.id} className="flex items-center justify-between gap-2 rounded-[14px] bg-[var(--surface-sunken)] p-2.5 pl-3.5">
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-[13px] font-semibold text-[var(--ink-primary)]">{srv.label}</p>
+                    <p className="truncate text-[11px] text-[var(--ink-tertiary)]">
+                      {srv.kind.toUpperCase()} · {srv.baseUrl}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={testingId === srv.id}
+                    onClick={() => testServer(srv)}
+                    className="min-h-[34px] shrink-0 rounded-full bg-[var(--surface-elevated)] px-3 text-[11px] font-semibold text-[var(--ink-primary)]"
+                  >
+                    {testingId === srv.id ? '…' : 'Test'}
+                  </button>
+                  <button
+                    type="button"
+                    aria-label={`Remove ${srv.label}`}
+                    onClick={() => deleteServer(srv.id)}
+                    className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[var(--danger-soft)] text-[var(--danger)]"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {/* LAN / Cast Local HTTP Stream */}
+        <div className="paper-card flex flex-col gap-2.5 rounded-[20px] p-4">
+          <div className="flex items-center justify-between">
+            <span className="inline-flex items-center gap-1.5 text-[13.5px] font-semibold text-[var(--ink-primary)]">
+              <Cast className="h-4 w-4 text-[var(--accent)]" /> LAN / Cast Stream Server
+            </span>
+            {castUrl && (
+              <span className="inline-flex items-center gap-1 rounded-full bg-[var(--success-soft)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--success)]">
+                <Radio className="h-3 w-3" /> Live
+              </span>
+            )}
+          </div>
+          <p className="text-[11.5px] text-[var(--ink-secondary)]">
+            Serves current local/offline chapter via tokenized HTTP 206 Range stream for VLC, TVs &amp; smart speakers.
+          </p>
+          {castUrl ? (
+            <div className="flex flex-col gap-2">
+              <button
+                type="button"
+                onClick={async () => {
+                  try {
+                    await navigator.clipboard.writeText(castUrl);
+                    showToast('Stream URL copied');
+                  } catch {
+                    showToast('Clipboard unavailable');
+                  }
+                }}
+                className="flex min-h-[38px] items-center justify-between gap-2 rounded-[12px] bg-[var(--surface-sunken)] px-3 text-left"
+              >
+                <span className="font-mono-num truncate text-[11px] text-[var(--ink-primary)]">{castUrl}</span>
+                <Copy className="h-3.5 w-3.5 shrink-0 text-[var(--ink-tertiary)]" />
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  await vibeToolsAdapter.stopCastServer();
+                  setCastUrl(null);
+                  showToast('LAN stream stopped');
+                }}
+                className="h-10 rounded-full bg-[var(--danger-soft)] text-[12.5px] font-semibold text-[var(--danger)]"
+              >
+                Stop Stream
+              </button>
+            </div>
+          ) : (
+            <button
+              type="button"
+              disabled={!vibeToolsAdapter.supported || !currentBook}
+              onClick={async () => {
+                const uri = resolveCurrentUri();
+                if (!uri) {
+                  showToast('Open a local file or download this chapter offline first');
+                  return;
+                }
+                const res = await vibeToolsAdapter.startCastServer({ fileUri: uri });
+                if (res.ok && res.url) {
+                  setCastUrl(res.url);
+                  showToast('LAN stream ready — tap URL to copy');
+                } else {
+                  showToast(res.reason || 'Could not start stream');
+                }
+              }}
+              className="h-10 rounded-full bg-[var(--surface-sunken)] text-[12.5px] font-semibold text-[var(--ink-primary)] disabled:opacity-40"
+            >
+              Start Local Stream
+            </button>
+          )}
+        </div>
+
+        {/* Wired & Bluetooth Headset Multi-Press */}
         <div className="paper-card flex flex-col divide-y divide-[var(--hairline)] rounded-[20px] px-4">
           <div className="py-3">
             <p className="text-[13.5px] font-semibold text-[var(--ink-primary)]">Wired &amp; Bluetooth Headset Multi-Press</p>
@@ -110,6 +574,7 @@ export function PowerToolsSheet({ mode }: { mode: 'opus' | 'integrations' | 'bac
           </div>
         </div>
 
+        {/* Tasker / MacroDroid Intents */}
         <div className="paper-card flex flex-col gap-2 rounded-[20px] p-4">
           <div className="flex items-center justify-between">
             <span className="text-[13.5px] font-semibold text-[var(--ink-primary)]">Tasker / MacroDroid Intents</span>
@@ -140,16 +605,6 @@ export function PowerToolsSheet({ mode }: { mode: 'opus' | 'integrations' | 'bac
               </button>
             ))}
           </div>
-        </div>
-
-        <div className="paper-card rounded-[20px] p-4 text-[12.5px] text-[var(--ink-secondary)]">
-          <p className="font-semibold text-[var(--ink-primary)]">Android Auto &amp; Self-Hosted Servers</p>
-          <p className="mt-1">
-            <strong>Android Auto:</strong> Browse Started, New &amp; Finished shelves + voice search directly on your car display.
-          </p>
-          <p className="mt-1">
-            <strong>Audiobookshelf / OPDS / WebDAV:</strong> Coming in a future update.
-          </p>
         </div>
       </div>
     );
@@ -219,6 +674,87 @@ export function PowerToolsSheet({ mode }: { mode: 'opus' | 'integrations' | 'bac
         </div>
       </div>
 
+      {/* USB / External Drive Incremental SAF Backup */}
+      <div className="paper-card flex flex-col gap-3 rounded-[20px] p-4">
+        <p className="inline-flex items-center gap-1.5 text-[13.5px] font-semibold text-[var(--ink-primary)]">
+          <HardDrive className="h-4 w-4 text-[var(--accent)]" /> USB / External Drive Backup
+        </p>
+        <p className="text-[11.5px] text-[var(--ink-secondary)]">
+          Incrementally mirrors your local library + scrubbed backup JSON. Unchanged files are skipped automatically.
+        </p>
+        <div className="flex flex-col gap-2">
+          <button
+            type="button"
+            onClick={async () => {
+              const p = await pickSafDir();
+              if (p?.uri) setUsbSrcUri(p.uri);
+            }}
+            className="flex min-h-[38px] items-center justify-between rounded-[12px] bg-[var(--surface-sunken)] px-3 text-[12px]"
+          >
+            <span className="truncate text-[var(--ink-primary)]">
+              Source: {safFolders.find((f) => f.uri === usbSrcUri)?.label || (usbSrcUri ? 'Selected folder' : 'Pick library folder')}
+            </span>
+            <span className="font-semibold text-[var(--accent)]">Pick</span>
+          </button>
+          <button
+            type="button"
+            onClick={async () => {
+              const p = await pickSafDir();
+              if (p?.uri) {
+                setUsbDstUri(p.uri);
+                setUsbDstLabel(p.label || 'Backup Drive');
+              }
+            }}
+            className="flex min-h-[38px] items-center justify-between rounded-[12px] bg-[var(--surface-sunken)] px-3 text-[12px]"
+          >
+            <span className="truncate text-[var(--ink-primary)]">
+              Destination: {usbDstLabel || 'Pick USB / target folder'}
+            </span>
+            <span className="font-semibold text-[var(--accent)]">Pick</span>
+          </button>
+        </div>
+
+        {usbProg && (
+          <p className="font-mono-num text-[11px] text-[var(--ink-secondary)]">
+            {usbProg.copied} copied · {usbProg.skipped} skipped · {fmtMb(usbProg.copiedBytes)}
+          </p>
+        )}
+
+        <div className="flex gap-2">
+          <button
+            type="button"
+            disabled={!vibeToolsAdapter.supported || !usbSrcUri || !usbDstUri || usbRunning}
+            onClick={async () => {
+              setUsbRunning(true);
+              setUsbProg(null);
+              const payload = await buildPortableBackup();
+              const res = await vibeToolsAdapter.runUsbBackup({
+                rootUri: usbSrcUri,
+                targetUri: usbDstUri,
+                backupJson: JSON.stringify(payload, null, 2)
+              });
+              if (!res.ok) {
+                setUsbRunning(false);
+                showToast(res.reason || 'Backup could not start');
+              }
+            }}
+            className="inline-flex h-10 flex-1 items-center justify-center gap-1.5 rounded-full bg-[var(--accent)] text-[12.5px] font-semibold text-[var(--accent-ink)] disabled:opacity-40"
+          >
+            {usbRunning && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+            {usbRunning ? 'Backing up…' : 'Run Incremental Backup'}
+          </button>
+          {usbRunning && (
+            <button
+              type="button"
+              onClick={() => vibeToolsAdapter.cancelUsbBackup()}
+              className="h-10 rounded-full bg-[var(--danger-soft)] px-4 text-[12px] font-semibold text-[var(--danger)]"
+            >
+              Stop
+            </button>
+          )}
+        </div>
+      </div>
+
       <div className="paper-card flex flex-col gap-3 rounded-[20px] p-4">
         <p className="text-[13.5px] font-semibold text-[var(--ink-primary)]">SABP XML Migration (*.sabp.xml)</p>
         <input
@@ -269,9 +805,6 @@ export function PowerToolsSheet({ mode }: { mode: 'opus' | 'integrations' | 'bac
         >
           <Upload className="h-3.5 w-3.5 shrink-0" /> Import *.sabp.xml
         </button>
-        <p className="text-[11.5px] text-[var(--ink-tertiary)]">
-          USB drive incremental backup is planned for a future update.
-        </p>
       </div>
     </div>
   );

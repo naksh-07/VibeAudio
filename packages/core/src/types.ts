@@ -216,6 +216,36 @@ export interface OfflineChapterState {
   downloadedAt?: string;
 }
 
+export type ServerKind = 'audiobookshelf' | 'opds' | 'webdav';
+
+export interface RemoteServerConfig {
+  id: string;
+  kind: ServerKind;
+  label: string;
+  baseUrl: string;
+  allowLanHttp: boolean;
+  username?: string;
+  lastSyncedAt?: string;
+}
+
+export interface OpusConversionOptions {
+  folderUri: string;
+  bitrateKbps: 24 | 32 | 48;
+  keepOriginals: boolean;
+  minBatteryPct: number;
+  preserveCovers: boolean;
+}
+
+export interface TagEditPayload {
+  uri: string;
+  title: string;
+  author: string;
+  narrator?: string;
+  series?: string;
+  year?: string;
+  comment?: string;
+}
+
 export interface BackupPayload {
   schemaVersion: 2;
   exportedAt: string;
