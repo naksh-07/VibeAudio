@@ -264,7 +264,7 @@ export function SubtitlesAiSheet() {
                 onClick={handleGenerateAi}
                 className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-full px-3 text-[11.5px] font-semibold ${
                   aiRunning
-                    ? 'bg-[var(--danger-soft)] text-[var(--danger-ink)]'
+                    ? 'bg-[var(--danger-soft)] text-[var(--danger)]'
                     : 'bg-[var(--accent-soft)] text-[var(--accent)]'
                 } disabled:opacity-40`}
               >
@@ -361,7 +361,7 @@ export function SubtitlesAiSheet() {
 
       {tab === 'ai' && (
         <div className="flex flex-col gap-3">
-          <div className="inline-flex w-fit items-center gap-1.5 rounded-full bg-[var(--success-soft)] px-3 py-1 text-[11.5px] font-semibold text-[var(--success-ink)]">
+          <div className="inline-flex w-fit items-center gap-1.5 rounded-full bg-[var(--success-soft)] px-3 py-1 text-[11.5px] font-semibold text-[var(--success)]">
             <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
             Spoiler-guarded up to Ch {currentChapterIndex + 1} · {formatTimecode(positionMs)}
           </div>

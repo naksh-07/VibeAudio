@@ -561,23 +561,29 @@ const aiCueListeners = new Set<
 const aiStatusListeners = new Set<
   (ev: { bookId: string; chapterIndex: number; status: string; message: string }) => void
 >();
-let aiListenersBound = false;
+let aiListenersPromise: Promise<void> | null = null;
 
-async function ensureAiListeners() {
-  if (!isAndroidNative() || aiListenersBound) return;
-  aiListenersBound = true;
-  await VibeAi.addListener('modelDownloadProgress', (raw) => {
-    const ev = raw as { id: string; percent: number; status: 'downloading' | 'ready' | 'error'; downloadedBytes?: number; error?: string };
-    aiDownloadListeners.forEach((fn) => fn(ev));
-  });
-  await VibeAi.addListener('subtitleCue', (raw) => {
-    const ev = raw as { bookId: string; chapterIndex: number; index: number; startMs: number; endMs: number; text: string };
-    aiCueListeners.forEach((fn) => fn(ev));
-  });
-  await VibeAi.addListener('subtitleStatus', (raw) => {
-    const ev = raw as { bookId: string; chapterIndex: number; status: string; message: string };
-    aiStatusListeners.forEach((fn) => fn(ev));
-  });
+function ensureAiListeners(): Promise<void> {
+  if (!isAndroidNative()) return Promise.resolve();
+  if (!aiListenersPromise) {
+    aiListenersPromise = Promise.all([
+      VibeAi.addListener('modelDownloadProgress', (raw) => {
+        const ev = raw as { id: string; percent: number; status: 'downloading' | 'ready' | 'error'; downloadedBytes?: number; error?: string };
+        aiDownloadListeners.forEach((fn) => fn(ev));
+      }),
+      VibeAi.addListener('subtitleCue', (raw) => {
+        const ev = raw as { bookId: string; chapterIndex: number; index: number; startMs: number; endMs: number; text: string };
+        aiCueListeners.forEach((fn) => fn(ev));
+      }),
+      VibeAi.addListener('subtitleStatus', (raw) => {
+        const ev = raw as { bookId: string; chapterIndex: number; status: string; message: string };
+        aiStatusListeners.forEach((fn) => fn(ev));
+      })
+    ]).then(() => {}).catch(() => {
+      aiListenersPromise = null;
+    });
+  }
+  return aiListenersPromise;
 }
 
 export const vibeAiAdapter: VibeAiAdapter = {

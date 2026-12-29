@@ -75,8 +75,30 @@ export function ModelPacksSheet() {
         [id]: { id, status: 'error', downloadedBytes: 0, error: res.reason }
       }));
       showToast(res.reason || 'Unable to download model pack');
+      return;
     }
   };
+
+  const anyDownloading = Object.values(states).some((s) => s.status === 'downloading');
+  useEffect(() => {
+    if (!anyDownloading || !nativeSupported) return;
+    const timer = window.setInterval(() => {
+      vibeAiAdapter.listModelPacks().then((snap) => {
+        setStates((prev) => {
+          let changed = false;
+          const next = { ...prev };
+          for (const [id, st] of Object.entries(prev)) {
+            if (st.status === 'downloading' && snap.states[id]?.status === 'ready') {
+              next[id] = snap.states[id];
+              changed = true;
+            }
+          }
+          return changed ? next : prev;
+        });
+      });
+    }, 900);
+    return () => window.clearInterval(timer);
+  }, [anyDownloading, nativeSupported]);
 
   const handleDelete = async (id: string) => {
     const res = await vibeAiAdapter.deleteModelPack(id);
@@ -113,7 +135,7 @@ export function ModelPacksSheet() {
                   {m.name}
                 </p>
                 <p className="truncate text-[11px] font-medium text-[var(--ink-tertiary)]">
-                  {m.script.toUpperCase()} · {m.quant} · {m.license}
+                  {m.id === 'silero-vad' ? 'VAD' : m.script.toUpperCase()} · {m.quant} · {m.license}
                 </p>
               </div>
               <span className="font-mono-num shrink-0 rounded-full bg-[var(--surface-sunken)] px-2.5 py-0.5 text-[11px] font-bold text-[var(--accent)]">
@@ -133,7 +155,7 @@ export function ModelPacksSheet() {
             )}
 
             {status === 'error' && st?.error && (
-              <p className="text-[11px] font-medium text-[var(--danger-ink)]">{st.error}</p>
+              <p className="text-[11px] font-medium text-[var(--danger)]">{st.error}</p>
             )}
 
             <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
@@ -144,7 +166,7 @@ export function ModelPacksSheet() {
                   </span>
                 )}
                 {status === 'ready' && (
-                  <span className="rounded-full bg-[var(--success-soft)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--success-ink)]">
+                  <span className="rounded-full bg-[var(--success-soft)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--success)]">
                     Ready Offline
                   </span>
                 )}
@@ -154,7 +176,7 @@ export function ModelPacksSheet() {
                 <button
                   type="button"
                   onClick={() => handleDelete(m.id)}
-                  className="inline-flex min-h-[36px] items-center gap-1 rounded-full bg-[var(--danger-soft)] px-3 text-[11.5px] font-semibold text-[var(--danger-ink)]"
+                  className="inline-flex min-h-[36px] items-center gap-1 rounded-full bg-[var(--danger-soft)] px-3 text-[11.5px] font-semibold text-[var(--danger)]"
                 >
                   <Trash2 className="h-3.5 w-3.5 shrink-0" /> Delete
                 </button>

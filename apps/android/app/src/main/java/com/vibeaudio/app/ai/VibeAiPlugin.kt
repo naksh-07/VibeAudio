@@ -1,5 +1,7 @@
 package com.vibeaudio.app.ai
 
+import android.os.Handler
+import android.os.Looper
 import com.getcapacitor.JSArray
 import com.getcapacitor.JSObject
 import com.getcapacitor.Plugin
@@ -22,6 +24,7 @@ import kotlinx.coroutines.launch
 @CapacitorPlugin(name = "VibeAi")
 class VibeAiPlugin : Plugin() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val mainHandler = Handler(Looper.getMainLooper())
     private lateinit var downloader: ModelPackDownloader
     private lateinit var ragIndex: RagIndexManager
     private lateinit var asrWorker: LookaheadAsrWorker
@@ -69,14 +72,17 @@ class VibeAiPlugin : Plugin() {
         call.resolve(JSObject().put("ok", true).put("started", true))
 
         scope.launch {
-            notifyListeners("modelDownloadProgress", JSObject().apply {
+            val emitProgress = { obj: JSObject ->
+                mainHandler.post { notifyListeners("modelDownloadProgress", obj) }
+            }
+            emitProgress(JSObject().apply {
                 put("id", id)
                 put("percent", 0)
                 put("status", "downloading")
                 put("downloadedBytes", 0L)
             })
             val result = downloader.downloadPack(id) { pct, dlBytes, totalBytes, fileName ->
-                notifyListeners("modelDownloadProgress", JSObject().apply {
+                emitProgress(JSObject().apply {
                     put("id", id)
                     put("percent", pct)
                     put("status", if (pct >= 100) "ready" else "downloading")
@@ -87,7 +93,7 @@ class VibeAiPlugin : Plugin() {
             }
             if (result.isFailure) {
                 val msg = result.exceptionOrNull()?.message ?: "Download failed"
-                notifyListeners("modelDownloadProgress", JSObject().apply {
+                emitProgress(JSObject().apply {
                     put("id", id)
                     put("percent", 0)
                     put("status", "error")
@@ -173,22 +179,24 @@ class VibeAiPlugin : Plugin() {
             startMs = startMs,
             lookaheadSec = lookaheadSec,
             onCue = { index, cueStart, cueEnd, text ->
-                notifyListeners("subtitleCue", JSObject().apply {
+                val obj = JSObject().apply {
                     put("bookId", bookId)
                     put("chapterIndex", chapterIndex)
                     put("index", index)
                     put("startMs", cueStart)
                     put("endMs", cueEnd)
                     put("text", text)
-                })
+                }
+                mainHandler.post { notifyListeners("subtitleCue", obj) }
             },
             onStatus = { status, message ->
-                notifyListeners("subtitleStatus", JSObject().apply {
+                val obj = JSObject().apply {
                     put("bookId", bookId)
                     put("chapterIndex", chapterIndex)
                     put("status", status)
                     put("message", message)
-                })
+                }
+                mainHandler.post { notifyListeners("subtitleStatus", obj) }
             }
         )
         call.resolve(JSObject().put("ok", true))
