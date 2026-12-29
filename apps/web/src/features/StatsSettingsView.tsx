@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { formatDurationCompact, type BackupPayload, type ThemePreference } from '@vibeaudio/core';
 import {
+  Archive,
   ChevronRight,
   Cloud,
   Cpu,
@@ -32,13 +33,11 @@ export function StatsSettingsView() {
   const safFolders = useVibeStore((s) => s.safFolders);
   const localBooks = useVibeStore((s) => s.localBooks);
   const themePreference = useVibeStore((s) => s.themePreference);
-  const blurEnabled = useVibeStore((s) => s.blurEnabled);
   const lockPortrait = useVibeStore((s) => s.lockPortrait);
   const autoDeleteFinished = useVibeStore((s) => s.autoDeleteFinished);
   const cacheCapGb = useVibeStore((s) => s.cacheCapGb);
   const syncStatus = useVibeStore((s) => s.syncStatus);
   const setTheme = useVibeStore((s) => s.setTheme);
-  const setBlurEnabled = useVibeStore((s) => s.setBlurEnabled);
   const setLockPortrait = useVibeStore((s) => s.setLockPortrait);
   const setStoragePrefs = useVibeStore((s) => s.setStoragePrefs);
   const reloadFromDb = useVibeStore((s) => s.reloadFromDb);
@@ -52,6 +51,7 @@ export function StatsSettingsView() {
   const [passkey, setPasskey] = useState('');
   const [apiUrl, setApiUrl] = useState(DEFAULT_SYNC_API_URL);
   const [verifying, setVerifying] = useState(false);
+  const [selectedDay, setSelectedDay] = useState<{ iso: string; minutes: number } | null>(null);
   const importRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -136,12 +136,12 @@ export function StatsSettingsView() {
 
   return (
     <div
-      className="mx-auto flex w-full max-w-[520px] flex-col gap-5 px-4 pt-3"
+      className="mx-auto flex w-full max-w-[520px] flex-col gap-5 px-5 pt-3"
       style={{ paddingBottom: 'calc(196px + var(--safe-bottom))' }}
     >
       <header className="pt-[var(--safe-top)]">
-        <p className="text-[10px] font-bold tracking-[0.18em] text-[var(--ink-tertiary)] uppercase">
-          Stats & Preferences
+        <p className="text-[11px] font-bold tracking-[0.16em] text-[var(--ink-tertiary)] uppercase">
+          Stats &amp; Preferences
         </p>
         <h1 className="font-display mt-0.5 text-[32px] leading-none font-semibold text-[var(--ink-primary)]">
           You<span className="text-[var(--accent)]">.</span>
@@ -174,8 +174,8 @@ export function StatsSettingsView() {
       <section className="paper-card flex flex-col gap-4 rounded-[22px] p-4">
         <div className="flex items-center justify-between">
           <span className="text-[13px] font-semibold text-[var(--ink-primary)]">Listening Cadence</span>
-          <span className="inline-flex items-center gap-1 rounded-full bg-[var(--success-soft)] px-2 py-0.5 text-[10px] font-semibold text-[var(--success)]">
-            <ShieldCheck className="h-3 w-3" /> Local Only
+          <span className="inline-flex items-center gap-1 rounded-full bg-[var(--success-soft)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--success)]">
+            <ShieldCheck className="h-3.5 w-3.5 shrink-0" /> {syncStatus === 'synced' ? 'Synced' : 'Local Only'}
           </span>
         </div>
 
@@ -194,24 +194,44 @@ export function StatsSettingsView() {
         </div>
 
         <div className="border-t border-[var(--hairline)] pt-3">
-          <p className="mb-2 text-[10.5px] font-semibold text-[var(--ink-tertiary)] uppercase tracking-wider">
-            Last 35 Days Heatmap
-          </p>
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <p className="text-[11px] font-semibold tracking-wider text-[var(--ink-tertiary)] uppercase">
+              Last 35 Days
+            </p>
+            <span className="font-mono-num text-[11px] font-medium text-[var(--ink-secondary)]">
+              {selectedDay ? `${selectedDay.iso}: ${selectedDay.minutes}m` : 'Tap a day'}
+            </span>
+          </div>
           <div className="grid grid-cols-7 gap-1.5">
             {heatmapDays.map((d) => {
-              const alpha = d.minutes === 0 ? 0.1 : Math.min(1, 0.25 + d.minutes / 60);
+              const alpha = d.minutes === 0 ? 1 : Math.min(1, 0.28 + d.minutes / 60);
+              const isSelected = selectedDay?.iso === d.iso;
               return (
-                <div
+                <button
                   key={d.iso}
-                  title={`${d.iso}: ${d.minutes} min`}
-                  className="h-5 rounded-[6px]"
+                  type="button"
+                  onClick={() => setSelectedDay(d)}
+                  aria-label={`${d.iso}: ${d.minutes} minutes listened`}
+                  className={`h-5 rounded-[6px] transition ${isSelected ? 'ring-2 ring-[var(--accent)] ring-offset-1 ring-offset-[var(--surface-elevated)]' : ''}`}
                   style={{
                     backgroundColor: d.minutes === 0 ? 'var(--surface-sunken)' : 'var(--accent)',
-                    opacity: d.minutes === 0 ? 1 : alpha
+                    opacity: alpha
                   }}
                 />
               );
             })}
+          </div>
+          <div className="mt-2 flex items-center justify-end gap-1.5 text-[11px] text-[var(--ink-tertiary)]">
+            <span>Less</span>
+            {[0, 0.35, 0.65, 1].map((a, i) => (
+              <span
+                key={i}
+                aria-hidden="true"
+                className="h-2.5 w-2.5 rounded-[3px]"
+                style={{ backgroundColor: a === 0 ? 'var(--surface-sunken)' : 'var(--accent)', opacity: a === 0 ? 1 : a }}
+              />
+            ))}
+            <span>More</span>
           </div>
         </div>
       </section>
@@ -219,7 +239,7 @@ export function StatsSettingsView() {
       {/* Appearance & OLED Battery Mode */}
       <section className="paper-card flex flex-col gap-3 rounded-[22px] p-4">
         <span className="text-[13.5px] font-semibold text-[var(--ink-primary)]">Appearance</span>
-        <div className="flex rounded-full bg-[var(--surface-sunken)] p-1">
+        <div className="flex rounded-full bg-[var(--surface-sunken)] p-1" role="tablist" aria-label="Appearance theme">
           {(
             [
               { id: 'system', label: 'Auto' },
@@ -231,8 +251,10 @@ export function StatsSettingsView() {
             <button
               key={opt.id}
               type="button"
+              role="tab"
+              aria-selected={themePreference === opt.id}
               onClick={() => setTheme(opt.id)}
-              className={`h-8 flex-1 rounded-full text-[11.5px] font-semibold transition ${
+              className={`min-h-[38px] flex-1 rounded-full text-[12px] font-semibold transition ${
                 themePreference === opt.id
                   ? 'bg-[var(--surface-elevated)] text-[var(--ink-primary)] shadow-sm'
                   : 'text-[var(--ink-secondary)]'
@@ -244,15 +266,8 @@ export function StatsSettingsView() {
         </div>
         <div className="flex items-center justify-between border-t border-[var(--hairline)] pt-3">
           <div>
-            <p className="text-[13px] font-semibold text-[var(--ink-primary)]">Liquid Glass Blur</p>
-            <p className="text-[11px] text-[var(--ink-secondary)]">Turn off to save battery on OLED screens</p>
-          </div>
-          <VibeToggle checked={blurEnabled} onChange={setBlurEnabled} label="Toggle liquid glass blur" />
-        </div>
-        <div className="flex items-center justify-between border-t border-[var(--hairline)] pt-3">
-          <div>
             <p className="text-[13px] font-semibold text-[var(--ink-primary)]">Lock Portrait Orientation</p>
-            <p className="text-[11px] text-[var(--ink-secondary)]">Prevent accidental rotation in bed</p>
+            <p className="text-[11.5px] text-[var(--ink-secondary)]">Prevent accidental rotation in bed</p>
           </div>
           <VibeToggle checked={lockPortrait} onChange={setLockPortrait} label="Lock portrait orientation" />
         </div>
@@ -269,18 +284,18 @@ export function StatsSettingsView() {
               <button
                 type="button"
                 onClick={() => rescanSafFolders()}
-                className="flex h-8 w-8 items-center justify-center rounded-full bg-[var(--surface-sunken)] text-[var(--ink-secondary)]"
+                className="flex h-10 w-10 items-center justify-center rounded-full bg-[var(--surface-sunken)] text-[var(--ink-secondary)]"
                 aria-label="Rescan local folders"
               >
-                <RefreshCw className="h-3.5 w-3.5" />
+                <RefreshCw className="h-4 w-4 shrink-0" />
               </button>
             )}
             <button
               type="button"
-              onClick={() => pickAndScanSafFolder()}
-              className="inline-flex h-8 items-center gap-1 rounded-full bg-[var(--accent)] px-3 text-[11.5px] font-semibold text-[var(--accent-ink)]"
+              onClick={() => (isAndroidNative() ? pickAndScanSafFolder() : showToast('Open Library tab to import audio files on web'))}
+              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-full bg-[var(--accent)] px-3.5 text-[12px] font-semibold text-[var(--accent-ink)]"
             >
-              <FolderPlus className="h-3.5 w-3.5" /> Add
+              <FolderPlus className="h-4 w-4 shrink-0" /> Add
             </button>
           </div>
         </div>
@@ -296,14 +311,16 @@ export function StatsSettingsView() {
           />
         </div>
         <div className="flex items-center justify-between">
-          <span className="text-[12.5px] font-medium text-[var(--ink-secondary)]">Offline cache cap</span>
-          <div className="flex gap-1">
+          <span className="text-[12.5px] font-medium text-[var(--ink-secondary)]">Offline cache target</span>
+          <div className="flex gap-1" role="tablist" aria-label="Offline cache limit">
             {[1, 2, 4, 8].map((gb) => (
               <button
                 key={gb}
                 type="button"
+                role="tab"
+                aria-selected={cacheCapGb === gb}
                 onClick={() => setStoragePrefs({ cacheCapGb: gb })}
-                className={`font-mono-num h-7 rounded-full px-2.5 text-[11px] font-semibold ${
+                className={`font-mono-num min-h-[34px] rounded-full px-3 text-[11px] font-semibold ${
                   cacheCapGb === gb
                     ? 'bg-[var(--accent)] text-[var(--accent-ink)]'
                     : 'bg-[var(--surface-sunken)] text-[var(--ink-secondary)]'
@@ -314,13 +331,16 @@ export function StatsSettingsView() {
             ))}
           </div>
         </div>
-        <button
-          type="button"
-          onClick={() => createNoMediaInRoots()}
-          className="h-9 rounded-full bg-[var(--surface-sunken)] text-[12px] font-semibold text-[var(--ink-primary)]"
-        >
-          Create .nomedia in Root Folders (Hide from Gallery)
-        </button>
+        {isAndroidNative() && (
+          <button
+            type="button"
+            disabled={safFolders.length === 0}
+            onClick={() => createNoMediaInRoots()}
+            className="min-h-[42px] rounded-full bg-[var(--surface-sunken)] text-[12px] font-semibold text-[var(--ink-primary)] disabled:opacity-45"
+          >
+            Create .nomedia in Root Folders (Hide from Gallery)
+          </button>
+        )}
       </section>
 
       {/* Power Hub Rows */}
@@ -373,25 +393,25 @@ export function StatsSettingsView() {
           className="flex min-h-[56px] items-center justify-between text-left"
         >
           <span className="flex items-center gap-3">
-            <Download className="h-4.5 w-4.5 text-[var(--accent)]" />
+            <Archive className="h-4.5 w-4.5 shrink-0 text-[var(--accent)]" />
             <span>
-              <span className="block text-[14px] font-semibold text-[var(--ink-primary)]">SABP XML & Backup Hub</span>
-              <span className="block text-[11px] text-[var(--ink-secondary)]">Import/export bookmarks.sabp.xml & characters.sabp.xml</span>
+              <span className="block text-[14px] font-semibold text-[var(--ink-primary)]">SABP XML &amp; Backup Hub</span>
+              <span className="block text-[11.5px] text-[var(--ink-secondary)]">Export/import JSON &amp; *.sabp.xml sidecars</span>
             </span>
           </span>
-          <ChevronRight className="h-4 w-4 text-[var(--ink-tertiary)]" />
+          <ChevronRight className="h-4 w-4 shrink-0 text-[var(--ink-tertiary)]" />
         </button>
       </section>
 
-      {/* Optional Cloudflare D1 Sync */}
+      {/* Optional Cloud Sync */}
       <section className="paper-card flex flex-col gap-3 rounded-[22px] p-4">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
-            <Cloud className="h-4.5 w-4.5 text-[var(--accent)]" />
-            <span className="text-[13.5px] font-semibold text-[var(--ink-primary)]">Optional Sync (D1)</span>
+            <Cloud className="h-4.5 w-4.5 shrink-0 text-[var(--accent)]" />
+            <span className="text-[13.5px] font-semibold text-[var(--ink-primary)]">Cloud Sync (Optional)</span>
           </div>
           <span
-            className={`rounded-full px-2.5 py-0.5 text-[10.5px] font-semibold uppercase ${
+            className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold uppercase ${
               syncStatus === 'synced'
                 ? 'bg-[var(--success-soft)] text-[var(--success)]'
                 : 'bg-[var(--surface-sunken)] text-[var(--ink-secondary)]'
@@ -400,11 +420,20 @@ export function StatsSettingsView() {
             {syncStatus}
           </span>
         </div>
+        <input
+          type="url"
+          value={apiUrl}
+          onChange={(e) => setApiUrl(e.target.value)}
+          aria-label="Sync server HTTPS URL"
+          placeholder="https://your-sync-worker.workers.dev"
+          className="h-10 rounded-full bg-[var(--surface-sunken)] px-3.5 text-[12.5px] text-[var(--ink-primary)] placeholder:text-[var(--ink-tertiary)] focus:outline-none"
+        />
         <div className="flex gap-2">
-          <div className="flex h-10 min-w-0 flex-1 items-center gap-2 rounded-full bg-[var(--surface-sunken)] px-3">
-            <KeyRound className="h-3.5 w-3.5 text-[var(--ink-tertiary)]" />
+          <div className="flex h-11 min-w-0 flex-1 items-center gap-2 rounded-full bg-[var(--surface-sunken)] px-3.5">
+            <KeyRound className="h-4 w-4 shrink-0 text-[var(--ink-tertiary)]" />
             <input
               type="password"
+              aria-label="Sync passkey"
               value={passkey}
               onChange={(e) => setPasskey(e.target.value)}
               placeholder="Paste sync passkey (optional)..."
@@ -415,7 +444,7 @@ export function StatsSettingsView() {
             type="button"
             disabled={verifying || !passkey.trim()}
             onClick={handlePair}
-            className="h-10 shrink-0 rounded-full bg-[var(--accent)] px-4 text-[12.5px] font-semibold text-[var(--accent-ink)] disabled:opacity-40"
+            className="h-11 shrink-0 rounded-full bg-[var(--accent)] px-4 text-[13px] font-semibold text-[var(--accent-ink)] disabled:opacity-40"
           >
             {verifying ? '...' : 'Pair'}
           </button>
@@ -435,16 +464,16 @@ export function StatsSettingsView() {
           <button
             type="button"
             onClick={handleExport}
-            className="inline-flex h-10 items-center justify-center gap-1.5 rounded-full bg-[var(--surface-sunken)] text-[12px] font-semibold text-[var(--ink-primary)]"
+            className="inline-flex h-11 items-center justify-center gap-1.5 rounded-full bg-[var(--surface-sunken)] text-[12.5px] font-semibold text-[var(--ink-primary)]"
           >
-            <Download className="h-3.5 w-3.5" /> Export JSON
+            <Download className="h-4 w-4 shrink-0" /> Export JSON
           </button>
           <button
             type="button"
             onClick={() => importRef.current?.click()}
-            className="inline-flex h-10 items-center justify-center gap-1.5 rounded-full bg-[var(--surface-sunken)] text-[12px] font-semibold text-[var(--ink-primary)]"
+            className="inline-flex h-11 items-center justify-center gap-1.5 rounded-full bg-[var(--surface-sunken)] text-[12.5px] font-semibold text-[var(--ink-primary)]"
           >
-            <Upload className="h-3.5 w-3.5" /> Import JSON
+            <Upload className="h-4 w-4 shrink-0" /> Import JSON
           </button>
         </div>
       </section>

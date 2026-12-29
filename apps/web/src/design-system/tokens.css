@@ -1,27 +1,24 @@
 @import "tailwindcss";
 
 /* ──────────────────────────────────────────────────────────────
-   VibeAudio v4 — Atelier Editorial × Optical Liquid Glass Tokens
-   Zero pure #FFFFFF, Zero pure #000000, Zero boxed SaaS cards.
+   VibeAudio v4.0.3 — Atelier Editorial Design Tokens
+   WCAG AA verified across Paper Light, Warm Charcoal & AMOLED Black.
    ────────────────────────────────────────────────────────────── */
 
 :root {
   color-scheme: light;
   --canvas: #efeae0;
   --surface-elevated: #f8f4ec;
-  --surface-card: #f8f4ec;
   --surface-sunken: #e4ddd0;
   --glass-chrome: #f8f4ec;
   --glass-sheet: #f8f4ec;
-  --glass-border: rgba(255, 255, 255, 0.72);
-  --glass-rim-bottom: rgba(28, 24, 20, 0.08);
+  --glass-border: rgba(28, 24, 20, 0.08);
   --glass-shadow:
-    0 14px 34px -8px rgba(28, 24, 20, 0.14),
+    0 12px 30px -8px rgba(28, 24, 20, 0.14),
     0 3px 10px rgba(28, 24, 20, 0.05),
-    inset 0 1px 0 rgba(255, 255, 255, 0.78),
-    inset 0 -1px 0 rgba(28, 24, 20, 0.05);
+    inset 0 1px 0 rgba(255, 255, 255, 0.85);
   --paper-shadow:
-    0 10px 26px -8px rgba(28, 24, 20, 0.09),
+    0 10px 26px -8px rgba(28, 24, 20, 0.08),
     0 1px 2px rgba(28, 24, 20, 0.05);
   --book-shadow:
     0 12px 24px -6px rgba(28, 24, 20, 0.24),
@@ -34,28 +31,29 @@
     4px 0 0 -1px rgba(244, 238, 226, 0.95),
     7px 3px 0 -2px rgba(206, 196, 178, 0.75);
   --hairline: rgba(28, 24, 20, 0.09);
-  --rule-strong: rgba(28, 24, 20, 0.16);
+  --rule-strong: rgba(28, 24, 20, 0.24);
   --ink-primary: #1c1814;
-  --ink-secondary: #5b5248;
-  --ink-tertiary: #64594e;
-  --accent: #a93f10;
-  --accent-hover: #8f3710;
-  --accent-2: #c24e19;
+  --ink-secondary: #534a40;
+  --ink-tertiary: #605549;
+  --accent: #96370d;
+  --accent-2: #b54514;
   --accent-ink: #faf6ee;
-  --accent-soft: rgba(169, 63, 16, 0.11);
-  --accent-glow: rgba(194, 78, 25, 0.26);
+  --accent-soft: rgba(150, 55, 13, 0.11);
+  --accent-glow: rgba(181, 69, 20, 0.24);
   --success: #246840;
+  --success-ink: #faf6ee;
   --success-soft: rgba(36, 104, 64, 0.13);
-  --warning: #9e5a08;
+  --warning: #7d4505;
   --warning-soft: rgba(184, 107, 17, 0.14);
-  --danger: #a62b22;
+  --danger: #9f261e;
+  --danger-ink: #faf6ee;
   --danger-soft: rgba(184, 50, 39, 0.12);
   --scrim: rgba(24, 20, 16, 0.44);
-  --grain-opacity: 0.028;
+  --grain-opacity: 0.025;
 
-  --font-display: 'Newsreader Variable', 'Newsreader', 'Noto Serif Devanagari', Georgia, serif;
-  --font-ui: 'Inter Variable', 'Inter', 'Noto Serif Devanagari', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-  --font-mono: 'JetBrains Mono Variable', 'JetBrains Mono', ui-monospace, monospace;
+  --font-display: 'Newsreader Variable', 'Noto Serif Devanagari', Georgia, serif;
+  --font-ui: 'Inter Variable', 'Noto Serif Devanagari', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-mono: 'JetBrains Mono Variable', 'Noto Serif Devanagari', ui-monospace, monospace;
 
   --android-safe-top: 0px;
   --android-safe-bottom: 0px;
@@ -67,20 +65,17 @@
   color-scheme: dark;
   --canvas: #12100f;
   --surface-elevated: #1c1917;
-  --surface-card: #1c1917;
   --surface-sunken: #26221f;
   --glass-chrome: #1c1917;
   --glass-sheet: #191614;
-  --glass-border: rgba(245, 239, 230, 0.14);
-  --glass-rim-bottom: rgba(0, 0, 0, 0.32);
+  --glass-border: rgba(245, 239, 230, 0.12);
   --glass-shadow:
     0 18px 40px -8px rgba(0, 0, 0, 0.62),
     0 4px 12px rgba(0, 0, 0, 0.32),
-    inset 0 1px 0 rgba(255, 248, 236, 0.16),
-    inset 0 -1px 0 rgba(0, 0, 0, 0.35);
+    inset 0 1px 0 rgba(255, 248, 236, 0.12);
   --paper-shadow:
     0 10px 28px -8px rgba(0, 0, 0, 0.45),
-    inset 0 1px 0 rgba(255, 248, 236, 0.05);
+    inset 0 1px 0 rgba(255, 248, 236, 0.04);
   --book-shadow:
     0 16px 30px -6px rgba(0, 0, 0, 0.65),
     0 6px 12px -2px rgba(0, 0, 0, 0.38),
@@ -91,73 +86,66 @@
     0 10px 20px -4px rgba(0, 0, 0, 0.48),
     4px 0 0 -1px rgba(226, 215, 198, 0.28),
     7px 3px 0 -2px rgba(110, 100, 88, 0.24);
-  --hairline: rgba(245, 239, 230, 0.09);
-  --rule-strong: rgba(245, 239, 230, 0.16);
+  --hairline: rgba(245, 239, 230, 0.1);
+  --rule-strong: rgba(245, 239, 230, 0.26);
   --ink-primary: #f5efe6;
-  --ink-secondary: #aba197;
-  --ink-tertiary: #91877d;
+  --ink-secondary: #b6aca2;
+  --ink-tertiary: #a89d93;
   --accent: #e89b54;
-  --accent-hover: #f4ba7f;
   --accent-2: #d1823b;
   --accent-ink: #171310;
-  --accent-soft: rgba(232, 155, 84, 0.17);
-  --accent-glow: rgba(232, 155, 84, 0.34);
+  --accent-soft: rgba(232, 155, 84, 0.16);
+  --accent-glow: rgba(232, 155, 84, 0.32);
   --success: #63c987;
+  --success-ink: #12100f;
   --success-soft: rgba(99, 201, 135, 0.15);
   --warning: #f0a84b;
   --warning-soft: rgba(240, 168, 75, 0.15);
   --danger: #f26e65;
+  --danger-ink: #171310;
   --danger-soft: rgba(242, 110, 101, 0.15);
   --scrim: rgba(6, 5, 4, 0.68);
-  --grain-opacity: 0.04;
+  --grain-opacity: 0.036;
 }
 
 [data-theme='amoled'] {
   color-scheme: dark;
   --canvas: #050505;
   --surface-elevated: #0e0d0c;
-  --surface-card: #0e0d0c;
   --surface-sunken: #181614;
   --glass-chrome: #0e0d0c;
   --glass-sheet: #0c0b0a;
-  --glass-border: rgba(245, 239, 230, 0.16);
-  --glass-rim-bottom: rgba(245, 239, 230, 0.05);
+  --glass-border: rgba(245, 239, 230, 0.14);
   --glass-shadow:
     0 18px 40px -10px rgba(0, 0, 0, 0.9),
-    inset 0 1px 0 rgba(255, 248, 236, 0.14);
-  --paper-shadow: inset 0 0 0 1px rgba(245, 239, 230, 0.07);
+    inset 0 1px 0 rgba(255, 248, 236, 0.1);
+  --paper-shadow: none;
   --book-shadow:
-    0 14px 28px -8px rgba(0, 0, 0, 0.85),
+    0 0 0 1px rgba(245, 239, 230, 0.08),
     2px 0 0 -1px rgba(215, 205, 190, 0.22);
   --book-shadow-lg:
-    0 26px 54px -12px rgba(0, 0, 0, 0.92),
+    0 0 0 1px rgba(245, 239, 230, 0.1),
     4px 0 0 -1px rgba(226, 215, 198, 0.25);
-  --hairline: rgba(245, 239, 230, 0.1);
-  --rule-strong: rgba(245, 239, 230, 0.2);
+  --hairline: rgba(245, 239, 230, 0.12);
+  --rule-strong: rgba(245, 239, 230, 0.28);
   --ink-primary: #f5efe6;
-  --ink-secondary: #b5aba1;
-  --ink-tertiary: #968c82;
+  --ink-secondary: #bbb1a7;
+  --ink-tertiary: #a59b91;
   --accent: #f0a45c;
-  --accent-hover: #f7c792;
   --accent-2: #d68538;
   --accent-ink: #0c0a08;
-  --accent-soft: rgba(240, 164, 92, 0.18);
-  --accent-glow: rgba(240, 164, 92, 0.30);
+  --accent-soft: rgba(240, 164, 92, 0.17);
+  --accent-glow: rgba(240, 164, 92, 0.28);
   --success: #63c987;
+  --success-ink: #0c0a08;
   --success-soft: rgba(99, 201, 135, 0.16);
   --warning: #f0a84b;
   --warning-soft: rgba(240, 168, 75, 0.16);
   --danger: #f26e65;
+  --danger-ink: #0c0a08;
   --danger-soft: rgba(242, 110, 101, 0.16);
-  --scrim: rgba(0, 0, 0, 0.80);
+  --scrim: rgba(0, 0, 0, 0.82);
   --grain-opacity: 0;
-}
-
-[data-blur='off'] .liquid-glass,
-[data-blur='off'] .liquid-glass-sheet {
-  backdrop-filter: none !important;
-  -webkit-backdrop-filter: none !important;
-  background: var(--surface-elevated) !important;
 }
 
 * {
@@ -178,7 +166,7 @@ body,
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   overflow-x: hidden;
-  transition: background-color 280ms ease, color 200ms ease;
+  transition: background-color 260ms ease, color 180ms ease;
 }
 
 button:focus-visible,
@@ -190,13 +178,12 @@ textarea:focus-visible,
   outline-offset: 2px;
 }
 
-/* IMPORTANT: Wrapped in @layer components so Tailwind v4 utility classes
-   (absolute, fixed, sticky, etc.) ALWAYS override .liquid-glass positioning! */
+/* Wrapped in @layer components so Tailwind v4 positioning utilities ALWAYS win */
 @layer components {
   .font-display {
     font-family: var(--font-display);
     font-optical-sizing: auto;
-    letter-spacing: -0.025em;
+    letter-spacing: -0.022em;
   }
 
   .font-mono-num {
@@ -204,12 +191,10 @@ textarea:focus-visible,
     font-variant-numeric: tabular-nums;
   }
 
-  /* ── Optical Liquid Glass Chrome (tuned for mobile GPU smoothness) ── */
+  /* Clean opaque ceramic floating chrome (zero dead GPU backdrop-filter overhead) */
   .liquid-glass {
     position: relative;
     background: var(--glass-chrome);
-    backdrop-filter: blur(16px) saturate(145%);
-    -webkit-backdrop-filter: blur(16px) saturate(145%);
     border: 1px solid var(--glass-border);
     box-shadow: var(--glass-shadow);
   }
@@ -231,21 +216,26 @@ textarea:focus-visible,
   [data-theme='dark'] .liquid-glass::after {
     background: linear-gradient(
       180deg,
-      rgba(255, 248, 236, 0.08) 0%,
+      rgba(255, 248, 236, 0.07) 0%,
       rgba(255, 248, 236, 0.01) 45%,
-      rgba(0, 0, 0, 0.12) 100%
+      rgba(0, 0, 0, 0.1) 100%
+    );
+  }
+
+  [data-theme='amoled'] .liquid-glass::after {
+    background: linear-gradient(
+      180deg,
+      rgba(255, 248, 236, 0.05) 0%,
+      transparent 40%
     );
   }
 
   .liquid-glass-sheet {
     background: var(--glass-sheet);
-    backdrop-filter: blur(20px) saturate(150%);
-    -webkit-backdrop-filter: blur(20px) saturate(150%);
     border-top: 1px solid var(--glass-border);
     box-shadow: var(--glass-shadow);
   }
 
-  /* Tactile grouped container (settings, chapters — NOT book grids!) */
   .paper-card {
     background: var(--surface-elevated);
     border: 1px solid var(--hairline);
@@ -277,12 +267,16 @@ textarea:focus-visible,
     pointer-events: none;
     background: linear-gradient(
       90deg,
-      rgba(0, 0, 0, 0.30) 0%,
+      rgba(0, 0, 0, 0.28) 0%,
       rgba(0, 0, 0, 0.08) 38%,
-      rgba(255, 255, 255, 0.20) 60%,
-      rgba(0, 0, 0, 0.16) 100%
+      rgba(255, 255, 255, 0.18) 60%,
+      rgba(0, 0, 0, 0.15) 100%
     );
-    opacity: 0.62;
+    opacity: 0.6;
+  }
+
+  .hardcover-jacket-thumb::before {
+    display: none;
   }
 
   .hardcover-jacket::after {
@@ -296,7 +290,7 @@ textarea:focus-visible,
       rgba(255, 255, 255, 0.18) 0%,
       rgba(255, 255, 255, 0.03) 28%,
       transparent 52%,
-      rgba(0, 0, 0, 0.16) 100%
+      rgba(0, 0, 0, 0.15) 100%
     );
   }
 
@@ -309,7 +303,7 @@ textarea:focus-visible,
   }
 }
 
-/* ── GPU-Friendly Drifting Aurora Mesh Blobs (radial gradients, no heavy blur) ── */
+/* ── GPU-Friendly Drifting Aurora Mesh (pure radial gradients) ── */
 @keyframes va-aurora-drift-1 {
   0%, 100% { transform: translate3d(-8%, -6%, 0) scale(1.0); }
   50% { transform: translate3d(10%, 8%, 0) scale(1.12); }

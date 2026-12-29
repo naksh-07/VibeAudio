@@ -4,8 +4,8 @@
   "description": "Personal audiobook sanctuary with offline local M4B/M4A playback, DSP effects, and Smart AudioBook Player controls.",
   "start_url": "./",
   "display": "standalone",
-  "background_color": "#151312",
-  "theme_color": "#E2924C",
+  "background_color": "#12100F",
+  "theme_color": "#E89B54",
   "orientation": "portrait-primary",
   "icons": [
     {

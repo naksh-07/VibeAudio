@@ -41,12 +41,12 @@ export function MiniPlayerDock() {
   return (
     <div
       className="fixed right-3 left-3 z-40 mx-auto max-w-[460px]"
-      style={{ bottom: 'calc(80px + var(--safe-bottom))' }}
+      style={{ bottom: 'calc(84px + var(--safe-bottom))' }}
     >
       <motion.div
         layoutId="va-player-surface"
         transition={{ type: 'spring', stiffness: 320, damping: 32 }}
-        className="liquid-glass relative flex h-[66px] items-center gap-2.5 overflow-hidden rounded-[22px] px-2.5"
+        className="liquid-glass relative flex h-[66px] items-center gap-2 overflow-hidden rounded-[22px] px-2.5"
       >
         <div className="pointer-events-none absolute top-0 right-5 left-5 h-[2px] overflow-hidden rounded-full bg-[var(--hairline)]">
           <div className="h-full bg-[var(--accent)] transition-[width] duration-300" style={{ width: `${progressPct}%` }} />
@@ -58,7 +58,7 @@ export function MiniPlayerDock() {
             Haptics.impact({ style: ImpactStyle.Light }).catch(() => {});
             setPlayerOpen(true);
           }}
-          className="relative z-10 flex min-w-0 flex-1 items-center gap-2.5 text-left"
+          className="relative z-10 flex h-full min-w-0 flex-1 items-center gap-2.5 py-2.5 text-left"
           aria-label={`Open full player for ${currentBook.title}`}
         >
           <HardcoverJacket
@@ -72,13 +72,13 @@ export function MiniPlayerDock() {
             <div className="flex items-center gap-1.5">
               <motion.p
                 layoutId="va-player-title"
-                className="font-display truncate text-[15px] leading-tight font-semibold text-[var(--ink-primary)]"
+                className="font-display truncate text-[15px] leading-[1.3] font-semibold text-[var(--ink-primary)]"
               >
                 {currentBook.title}
               </motion.p>
               <WaveformBars active={isPlaying} />
             </div>
-            <p className="font-mono-num truncate text-[10.5px] font-medium text-[var(--ink-secondary)]">
+            <p className="font-mono-num truncate text-[11px] font-medium text-[var(--ink-secondary)]">
               {subtitleText}
             </p>
           </div>
@@ -91,10 +91,11 @@ export function MiniPlayerDock() {
               Haptics.impact({ style: ImpactStyle.Light }).catch(() => {});
               skipBy(-skipBackSec);
             }}
-            className="flex h-11 w-11 items-center justify-center rounded-full text-[var(--ink-secondary)] transition active:scale-90"
+            className="flex h-11 w-11 flex-col items-center justify-center rounded-full text-[var(--ink-secondary)] transition active:scale-90"
             aria-label={`Rewind ${skipBackSec} seconds`}
           >
-            <RotateCcw className="h-[19px] w-[19px]" />
+            <RotateCcw className="h-[18px] w-[18px] shrink-0" />
+            <span className="font-mono-num -mt-0.5 text-[10px] leading-none font-bold">{skipBackSec}</span>
           </button>
           <button
             type="button"
@@ -105,7 +106,7 @@ export function MiniPlayerDock() {
             className="flex h-11 w-11 items-center justify-center rounded-full bg-[var(--accent)] text-[var(--accent-ink)] shadow-[0_6px_18px_var(--accent-glow)] transition active:scale-90"
             aria-label={isPlaying ? 'Pause' : 'Play'}
           >
-            {isPlaying ? <Pause className="h-4.5 w-4.5 fill-current" /> : <Play className="ml-0.5 h-4.5 w-4.5 fill-current" />}
+            {isPlaying ? <Pause className="h-5 w-5 shrink-0 fill-current" /> : <Play className="ml-0.5 h-5 w-5 shrink-0 fill-current" />}
           </button>
         </div>
       </motion.div>

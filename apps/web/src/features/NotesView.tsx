@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { formatTimecode } from '@vibeaudio/core';
 import { BookOpen, Bookmark, Clock, Plus, Quote, Sparkles, Users } from 'lucide-react';
 import { useVibeStore } from '../stores/useVibeStore.ts';
@@ -14,6 +15,10 @@ export function NotesView() {
   const openSheet = useVibeStore((s) => s.openSheet);
   const openBookmarkEditor = useVibeStore((s) => s.openBookmarkEditor);
   const openQuoteCard = useVibeStore((s) => s.openQuoteCard);
+  const showToast = useVibeStore((s) => s.showToast);
+
+  const [showAllBookmarks, setShowAllBookmarks] = useState(false);
+  const [showAllCharacters, setShowAllCharacters] = useState(false);
 
   const allBooks = [...localBooks, ...catalog];
   const bookById = (id: string) => allBooks.find((b) => b.bookId === id);
@@ -26,13 +31,24 @@ export function NotesView() {
     .flat()
     .sort((a, b) => a.name.localeCompare(b.name));
 
+  const visibleBookmarks = showAllBookmarks ? allBookmarks : allBookmarks.slice(0, 20);
+  const visibleCharacters = showAllCharacters ? allCharacters : allCharacters.slice(0, 12);
+
+  const requireBookOrToast = (fn: () => void) => {
+    if (!currentBook) {
+      showToast('Open an audiobook first');
+      return;
+    }
+    fn();
+  };
+
   return (
     <div
-      className="mx-auto flex w-full max-w-[520px] flex-col gap-6 px-4 pt-3"
+      className="mx-auto flex w-full max-w-[520px] flex-col gap-6 px-5 pt-3"
       style={{ paddingBottom: 'calc(196px + var(--safe-bottom))' }}
     >
       <header className="pt-[var(--safe-top)]">
-        <p className="text-[10px] font-bold tracking-[0.18em] text-[var(--ink-tertiary)] uppercase">
+        <p className="text-[11px] font-bold tracking-[0.16em] text-[var(--ink-tertiary)] uppercase">
           Margin Vault
         </p>
         <h1 className="font-display mt-0.5 text-[32px] leading-none font-semibold text-[var(--ink-primary)]">
@@ -44,11 +60,13 @@ export function NotesView() {
       <section className="grid grid-cols-2 gap-2.5">
         <button
           type="button"
-          onClick={() => openSheet('mark', 'quote')}
-          className="paper-card flex items-center gap-3 rounded-[18px] p-3.5 text-left transition active:scale-[0.98]"
+          onClick={() => requireBookOrToast(() => openSheet('mark', 'quote'))}
+          className={`paper-card flex items-center gap-3 rounded-[20px] p-3.5 text-left transition active:scale-[0.98] ${
+            !currentBook ? 'opacity-60' : ''
+          }`}
         >
           <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[12px] bg-[var(--accent-soft)] text-[var(--accent)]">
-            <Quote className="h-4.5 w-4.5" />
+            <Quote className="h-4.5 w-4.5 shrink-0" />
           </span>
           <div className="min-w-0">
             <p className="text-[13px] font-semibold text-[var(--ink-primary)]">Quote Card</p>
@@ -57,11 +75,13 @@ export function NotesView() {
         </button>
         <button
           type="button"
-          onClick={() => openSheet('chapters', 'match')}
-          className="paper-card flex items-center gap-3 rounded-[18px] p-3.5 text-left transition active:scale-[0.98]"
+          onClick={() => requireBookOrToast(() => openSheet('chapters', 'match'))}
+          className={`paper-card flex items-center gap-3 rounded-[20px] p-3.5 text-left transition active:scale-[0.98] ${
+            !currentBook ? 'opacity-60' : ''
+          }`}
         >
           <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[12px] bg-[var(--surface-sunken)] text-[var(--ink-primary)]">
-            <BookOpen className="h-4.5 w-4.5" />
+            <BookOpen className="h-4.5 w-4.5 shrink-0" />
           </span>
           <div className="min-w-0">
             <p className="text-[13px] font-semibold text-[var(--ink-primary)]">Page Match</p>
@@ -71,10 +91,10 @@ export function NotesView() {
         <button
           type="button"
           onClick={() => openSheet('history')}
-          className="paper-card flex items-center gap-3 rounded-[18px] p-3.5 text-left transition active:scale-[0.98]"
+          className="paper-card flex items-center gap-3 rounded-[20px] p-3.5 text-left transition active:scale-[0.98]"
         >
           <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[12px] bg-[var(--surface-sunken)] text-[var(--ink-primary)]">
-            <Clock className="h-4.5 w-4.5" />
+            <Clock className="h-4.5 w-4.5 shrink-0" />
           </span>
           <div className="min-w-0">
             <p className="text-[13px] font-semibold text-[var(--ink-primary)]">History</p>
@@ -84,10 +104,10 @@ export function NotesView() {
         <button
           type="button"
           onClick={() => openSheet('subai', 'ai')}
-          className="paper-card flex items-center gap-3 rounded-[18px] p-3.5 text-left transition active:scale-[0.98]"
+          className="paper-card flex items-center gap-3 rounded-[20px] p-3.5 text-left transition active:scale-[0.98]"
         >
           <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[12px] bg-[var(--accent-soft)] text-[var(--accent)]">
-            <Sparkles className="h-4.5 w-4.5" />
+            <Sparkles className="h-4.5 w-4.5 shrink-0" />
           </span>
           <div className="min-w-0">
             <p className="text-[13px] font-semibold text-[var(--ink-primary)]">Subtitles</p>
@@ -100,48 +120,49 @@ export function NotesView() {
       <section className="flex flex-col gap-3">
         <div className="flex items-center justify-between">
           <h2 className="font-display flex items-center gap-2 text-[22px] font-medium text-[var(--ink-primary)]">
-            <Bookmark className="h-4.5 w-4.5 text-[var(--accent)]" /> Bookmarks
+            <Bookmark className="h-4.5 w-4.5 shrink-0 text-[var(--accent)]" /> Bookmarks
           </h2>
           {currentBook && (
             <button
               type="button"
               onClick={() => openBookmarkEditor(null)}
-              className="inline-flex h-8 items-center gap-1 rounded-full bg-[var(--accent-soft)] px-3 text-[11.5px] font-semibold text-[var(--accent)]"
+              className="inline-flex min-h-[36px] items-center gap-1 rounded-full bg-[var(--accent-soft)] px-3.5 text-[11.5px] font-semibold text-[var(--accent)]"
             >
-              <Plus className="h-3.5 w-3.5" /> New
+              <Plus className="h-3.5 w-3.5 shrink-0" /> New
             </button>
           )}
         </div>
 
         {allBookmarks.length === 0 ? (
-          <div className="paper-card rounded-[18px] p-5 text-center text-[13px] text-[var(--ink-secondary)]">
+          <div className="paper-card rounded-[20px] p-5 text-center text-[13px] text-[var(--ink-secondary)]">
             Save bookmarks while listening to jump back with exact inline -5s / +5s trimming.
           </div>
         ) : (
           <div className="flex flex-col gap-2">
-            {allBookmarks.slice(0, 20).map((bm) => {
+            {visibleBookmarks.map((bm) => {
               const book = bookById(bm.bookId);
               return (
-                <div key={bm.id} className="paper-card flex flex-col gap-1.5 rounded-[18px] p-3.5">
+                <div key={bm.id} className="paper-card flex flex-col gap-1.5 rounded-[16px] p-3.5">
                   <div className="flex items-baseline justify-between gap-2">
                     <button
                       type="button"
+                      disabled={!book}
                       onClick={() => {
                         if (book) openBook(book, bm.chapterIndex, true).then(() => seekTo(bm.positionMs, false));
                       }}
-                      className="font-display truncate text-[16px] font-semibold text-[var(--ink-primary)]"
+                      className="font-display min-w-0 flex-1 truncate text-left text-[16px] leading-[1.3] font-semibold text-[var(--ink-primary)] disabled:opacity-50"
                     >
                       {bm.label}
                     </button>
-                    <span className="font-mono-num shrink-0 rounded-full bg-[var(--warning-soft)] px-2 py-0.5 text-[10.5px] font-semibold text-[var(--warning)]">
+                    <span className="font-mono-num shrink-0 rounded-full bg-[var(--warning-soft)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--warning)]">
                       {formatTimecode(bm.positionMs)}
                     </span>
                   </div>
-                  <p className="text-[11.5px] text-[var(--ink-tertiary)]">
-                    {book?.title ?? 'Book'} · Ch {bm.chapterIndex + 1}
+                  <p className="truncate text-[11.5px] text-[var(--ink-tertiary)]">
+                    {book?.title ?? 'Book unavailable'} · Ch {bm.chapterIndex + 1}
                   </p>
                   {(bm.note || bm.quoteText) && (
-                    <p className="font-display text-[13.5px] italic text-[var(--ink-secondary)]">
+                    <p className="font-display text-[13.5px] leading-[1.35] italic text-[var(--ink-secondary)]">
                       “{bm.quoteText || bm.note}”
                     </p>
                   )}
@@ -149,14 +170,14 @@ export function NotesView() {
                     <button
                       type="button"
                       onClick={() => openBookmarkEditor(bm.id)}
-                      className="rounded-full bg-[var(--surface-sunken)] px-3 py-1 text-[11px] font-semibold text-[var(--ink-primary)]"
+                      className="min-h-[36px] rounded-full bg-[var(--surface-sunken)] px-3.5 text-[11.5px] font-semibold text-[var(--ink-primary)]"
                     >
                       Edit Inline
                     </button>
                     <button
                       type="button"
                       onClick={() => openQuoteCard(bm.id)}
-                      className="rounded-full bg-[var(--accent-soft)] px-3 py-1 text-[11px] font-semibold text-[var(--accent)]"
+                      className="min-h-[36px] rounded-full bg-[var(--accent-soft)] px-3.5 text-[11.5px] font-semibold text-[var(--accent)]"
                     >
                       Quote Card
                     </button>
@@ -164,6 +185,15 @@ export function NotesView() {
                 </div>
               );
             })}
+            {allBookmarks.length > 20 && (
+              <button
+                type="button"
+                onClick={() => setShowAllBookmarks((v) => !v)}
+                className="min-h-[40px] rounded-full bg-[var(--surface-sunken)] text-[12px] font-semibold text-[var(--ink-primary)]"
+              >
+                {showAllBookmarks ? 'Show less' : `Show all ${allBookmarks.length} bookmarks`}
+              </button>
+            )}
           </div>
         )}
       </section>
@@ -172,34 +202,45 @@ export function NotesView() {
       <section className="flex flex-col gap-3">
         <div className="flex items-center justify-between">
           <h2 className="font-display flex items-center gap-2 text-[22px] font-medium text-[var(--ink-primary)]">
-            <Users className="h-4.5 w-4.5 text-[var(--accent)]" /> Characters
+            <Users className="h-4.5 w-4.5 shrink-0 text-[var(--accent)]" /> Characters
           </h2>
           <button
             type="button"
-            onClick={() => openSheet('characters')}
-            className="text-[12px] font-semibold text-[var(--accent)]"
+            onClick={() => requireBookOrToast(() => openSheet('characters'))}
+            className="min-h-[44px] text-[12px] font-semibold text-[var(--accent)]"
           >
             Manage
           </button>
         </div>
 
         {allCharacters.length === 0 ? (
-          <div className="paper-card rounded-[18px] p-5 text-center text-[13px] text-[var(--ink-secondary)]">
-            Track characters & import glossaries across multi-book series (SABP XML compatible).
+          <div className="paper-card rounded-[20px] p-5 text-center text-[13px] text-[var(--ink-secondary)]">
+            Track characters &amp; import glossaries across multi-book series (SABP XML compatible).
           </div>
         ) : (
           <div className="flex flex-col gap-2">
-            {allCharacters.slice(0, 12).map((ch) => (
+            {visibleCharacters.map((ch) => (
               <div key={ch.id} className="paper-card rounded-[16px] p-3.5">
                 <div className="flex items-baseline justify-between gap-2">
-                  <p className="font-display text-[16px] font-semibold text-[var(--ink-primary)]">{ch.name}</p>
-                  <span className="text-[10.5px] font-semibold text-[var(--ink-tertiary)]">
+                  <p className="font-display min-w-0 flex-1 truncate text-[16px] leading-[1.3] font-semibold text-[var(--ink-primary)]">
+                    {ch.name}
+                  </p>
+                  <span className="max-w-[45%] shrink-0 truncate text-[11px] font-semibold text-[var(--ink-tertiary)]">
                     {bookById(ch.bookId)?.title ?? ''}
                   </span>
                 </div>
                 {ch.roleNote && <p className="mt-0.5 text-[12.5px] text-[var(--ink-secondary)]">{ch.roleNote}</p>}
               </div>
             ))}
+            {allCharacters.length > 12 && (
+              <button
+                type="button"
+                onClick={() => setShowAllCharacters((v) => !v)}
+                className="min-h-[40px] rounded-full bg-[var(--surface-sunken)] text-[12px] font-semibold text-[var(--ink-primary)]"
+              >
+                {showAllCharacters ? 'Show less' : `Show all ${allCharacters.length} characters`}
+              </button>
+            )}
           </div>
         )}
       </section>

@@ -1,8 +1,22 @@
 import { useState } from 'react';
 import { computePageMatchTimestamp, formatTimecode } from '@vibeaudio/core';
-import { BookOpen, Check, Trash2 } from 'lucide-react';
-import { WaveformBars } from '../../components/StudioControls.tsx';
+import { BookOpen, Check, Download, Trash2 } from 'lucide-react';
+import { isAndroidNative } from '../../adapters/capacitor-native-adapter.ts';
+import { VibeToggle, WaveformBars } from '../../components/StudioControls.tsx';
 import { useVibeStore } from '../../stores/useVibeStore.ts';
+
+function cleanDisplayFileName(raw: string | undefined, fallback: string): string {
+  if (!raw) return fallback;
+  if (raw.startsWith('content://') || raw.startsWith('file://')) {
+    try {
+      const decoded = decodeURIComponent(raw);
+      return decoded.split(/[/:]/).pop() || fallback;
+    } catch {
+      return fallback;
+    }
+  }
+  return raw;
+}
 
 export function ChaptersDocsSheet() {
   const {
@@ -15,6 +29,7 @@ export function ChaptersDocsSheet() {
     bookmarksMap,
     openBook,
     seekTo,
+    downloadChapter,
     deleteFinishedFiles,
     closeSheet
   } = useVibeStore();
@@ -35,7 +50,10 @@ export function ChaptersDocsSheet() {
   const totalBookDurationMs =
     currentBook.chapters.reduce((sum, c) => sum + (c.durationMs ?? 0), 0) ||
     Math.max(durationMs * currentBook.chapters.length, 3_600_000);
-  const pageTargetMs = computePageMatchTimestamp(Number(pageNum), Number(totalPages), totalBookDurationMs);
+  const parsedPage = Math.max(1, Number(pageNum) || 1);
+  const parsedTotal = Math.max(1, Number(totalPages) || 1);
+  const clampedPage = Math.min(parsedPage, parsedTotal);
+  const pageTargetMs = computePageMatchTimestamp(clampedPage, parsedTotal, totalBookDurationMs);
   const finishedFiles = currentBook.chapters.slice(0, currentChapterIndex);
   const bmCount = (bookmarksMap[currentBook.bookId] || []).length;
 
@@ -110,7 +128,28 @@ export function ChaptersDocsSheet() {
                           {formatTimecode(c.durationMs)}
                         </span>
                       ) : null}
-                      {dl && <Check className="h-3.5 w-3.5 text-[var(--success)]" />}
+                      {dl ? (
+                        <Check className="h-4 w-4 shrink-0 text-[var(--success)]" aria-label="Downloaded" />
+                      ) : currentBook.sourceKind === 'cloud' && isAndroidNative() ? (
+                        <span
+                          role="button"
+                          tabIndex={0}
+                          aria-label={`Download ${c.name}`}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            downloadChapter(currentBook, c.index);
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' || e.key === ' ') {
+                              e.stopPropagation();
+                              downloadChapter(currentBook, c.index);
+                            }
+                          }}
+                          className="flex h-8 w-8 items-center justify-center rounded-full bg-[var(--surface-sunken)] text-[var(--ink-secondary)]"
+                        >
+                          <Download className="h-3.5 w-3.5 shrink-0" />
+                        </span>
+                      ) : null}
                     </div>
                   </button>
                 );
@@ -127,7 +166,7 @@ export function ChaptersDocsSheet() {
               return (
                 <div key={c.index} className="flex items-center justify-between py-2.5 text-[12.5px]">
                   <span className={`truncate ${done ? 'text-[var(--ink-tertiary)] line-through' : 'text-[var(--ink-primary)]'}`}>
-                    {c.sourceUri || c.name}
+                    {cleanDisplayFileName(c.sourceUri, c.name)}
                   </span>
                   <span className="font-mono-num ml-2 shrink-0 text-[10.5px] text-[var(--ink-tertiary)]">
                     {done ? 'Done' : c.index === currentChapterIndex ? 'Playing' : 'Queued'}
@@ -157,14 +196,14 @@ export function ChaptersDocsSheet() {
               <p className="text-[13px] font-semibold text-[var(--danger)]">
                 Delete {finishedFiles.length} finished audio files?
               </p>
-              <label className="flex items-center gap-2 text-[12.5px] text-[var(--ink-secondary)]">
-                <input
-                  type="checkbox"
+              <div className="flex items-center justify-between gap-2 text-[12.5px] text-[var(--ink-secondary)]">
+                <span>Include bookmarked files ({bmCount} guarded)</span>
+                <VibeToggle
                   checked={includeBookmarked}
-                  onChange={(e) => setIncludeBookmarked(e.target.checked)}
+                  onChange={setIncludeBookmarked}
+                  label="Include bookmarked files"
                 />
-                Delete bookmarked files ({bmCount} bookmark{bmCount === 1 ? '' : 's'} guarded)
-              </label>
+              </div>
               <div className="flex gap-2">
                 <button
                   type="button"
@@ -273,7 +312,7 @@ export function ChaptersDocsSheet() {
               </ul>
             ) : (
               <p className="mt-1 text-[12px] text-[var(--ink-tertiary)]">
-                No companion files detected in this folder. Live-synced EPUB reader is scheduled for the final phase.
+                No companion files detected in this folder. Live-synced EPUB reading arrives in a future update.
               </p>
             )}
           </div>

@@ -1,6 +1,7 @@
-import { useMemo, useRef, useState } from 'react';
-import { FolderTree, FolderPlus, LayoutGrid, List, MoreVertical, Search, X } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Check, FolderTree, FolderPlus, LayoutGrid, List, MoreVertical, Search, X } from 'lucide-react';
 import { BookCard } from '../components/BookCard.tsx';
+import { VibeSelect } from '../components/VibeSelect.tsx';
 import { buildFallbackCoverSvg } from '../domain/cover-palette.ts';
 import { isAndroidNative } from '../adapters/capacitor-native-adapter.ts';
 import { useVibeStore } from '../stores/useVibeStore.ts';
@@ -40,10 +41,24 @@ export function LibraryView() {
   const [menuBook, setMenuBook] = useState<AudiobookItem | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
+  useEffect(() => {
+    if (!menuBook) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMenuBook(null);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [menuBook]);
+
   const books = useMemo(() => {
     if (sourceTab === 'local') return localBooks;
     if (sourceTab === 'cloud') return catalog;
-    return [...localBooks, ...catalog];
+    const seen = new Set<string>();
+    return [...localBooks, ...catalog].filter((b) => {
+      if (seen.has(b.bookId)) return false;
+      seen.add(b.bookId);
+      return true;
+    });
   }, [sourceTab, localBooks, catalog]);
 
   const filtered = useMemo(() => {
@@ -89,56 +104,57 @@ export function LibraryView() {
 
   return (
     <div
-      className="mx-auto flex w-full max-w-[520px] flex-col gap-4 px-4 pt-3"
+      className="mx-auto flex w-full max-w-[520px] flex-col gap-4 px-5 pt-3"
       style={{ paddingBottom: 'calc(196px + var(--safe-bottom))' }}
     >
       <header className="flex flex-col gap-3 pt-[var(--safe-top)]">
         <div className="flex items-center justify-between gap-2">
           <h1 className="font-display text-[32px] leading-none font-semibold text-[var(--ink-primary)]">Library</h1>
           <div className="flex items-center gap-1.5">
-            <select
+            <VibeSelect
+              label="Sort books"
               value={sortBy}
               onChange={(e) => setSortBy(e.target.value as SortMode)}
-              aria-label="Sort books"
-              className="h-9 rounded-full bg-[var(--surface-sunken)] px-3 py-0 text-[11.5px] leading-none font-semibold text-[var(--ink-primary)] focus:outline-none"
             >
               <option value="recent">Recent</option>
               <option value="title">Title</option>
               <option value="author">Author</option>
               <option value="chapters">Length</option>
-            </select>
+            </VibeSelect>
             <button
               type="button"
               onClick={() => setLayout(layout === 'grid' ? 'list' : layout === 'list' ? 'folder' : 'grid')}
-              className="paper-card flex h-10 w-10 items-center justify-center rounded-full text-[var(--ink-secondary)]"
+              className="paper-card flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-[var(--ink-secondary)]"
               aria-label="Cycle grid, list, or folder view"
               title={`View: ${layout}`}
             >
               {layout === 'grid' ? (
-                <LayoutGrid className="h-4 w-4" />
+                <LayoutGrid className="h-4 w-4 shrink-0" />
               ) : layout === 'list' ? (
-                <List className="h-4 w-4" />
+                <List className="h-4 w-4 shrink-0" />
               ) : (
-                <FolderTree className="h-4 w-4" />
+                <FolderTree className="h-4 w-4 shrink-0" />
               )}
             </button>
           </div>
         </div>
 
         {/* Local-First Source Switch */}
-        <div className="flex rounded-full bg-[var(--surface-sunken)] p-1">
+        <div className="flex rounded-full bg-[var(--surface-sunken)] p-1" role="tablist" aria-label="Book source">
           {(
             [
               { id: 'local', label: `On Phone (${localBooks.length})` },
-              { id: 'all', label: `All (${localBooks.length + catalog.length})` },
+              { id: 'all', label: `All (${new Set([...localBooks, ...catalog].map((b) => b.bookId)).size})` },
               { id: 'cloud', label: `Cloud (${catalog.length})` }
             ] as Array<{ id: SourceTab; label: string }>
           ).map((tab) => (
             <button
               key={tab.id}
               type="button"
+              role="tab"
+              aria-selected={sourceTab === tab.id}
               onClick={() => setSourceTab(tab.id)}
-              className={`h-9 flex-1 rounded-full text-[12px] font-semibold transition ${
+              className={`min-h-[38px] flex-1 rounded-full text-[12px] font-semibold transition ${
                 sourceTab === tab.id
                   ? 'bg-[var(--surface-elevated)] text-[var(--ink-primary)] shadow-sm'
                   : 'text-[var(--ink-secondary)]'
@@ -150,32 +166,40 @@ export function LibraryView() {
         </div>
 
         {/* Search */}
-        <div className="flex h-11 items-center gap-2 rounded-full bg-[var(--surface-sunken)] px-3.5">
-          <Search className="h-4 w-4 text-[var(--ink-tertiary)]" />
+        <div className="flex h-11 items-center gap-2 rounded-full bg-[var(--surface-sunken)] pl-3.5 pr-1">
+          <Search className="h-4 w-4 shrink-0 text-[var(--ink-tertiary)]" />
           <input
             type="search"
+            aria-label="Search library"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Title, author, narrator, series..."
             className="min-w-0 flex-1 bg-transparent text-[14px] text-[var(--ink-primary)] placeholder:text-[var(--ink-tertiary)] focus:outline-none"
           />
           {query && (
-            <button type="button" onClick={() => setQuery('')} aria-label="Clear search">
-              <X className="h-4 w-4 text-[var(--ink-tertiary)]" />
+            <button
+              type="button"
+              onClick={() => setQuery('')}
+              aria-label="Clear search"
+              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-[var(--ink-tertiary)]"
+            >
+              <X className="h-4 w-4 shrink-0" />
             </button>
           )}
         </div>
 
         {/* 3-State Lifecycle Tabs */}
-        <div className="flex gap-2">
+        <div className="flex gap-2" role="tablist" aria-label="Reading status filter">
           {STATUS_TABS.map((f) => {
             const active = statusFilter === f.id;
             return (
               <button
                 key={f.id}
                 type="button"
+                role="tab"
+                aria-selected={active}
                 onClick={() => setStatusFilter(f.id)}
-                className={`h-9 flex-1 rounded-full text-[12px] font-semibold transition ${
+                className={`min-h-[38px] flex-1 rounded-full text-[12px] font-semibold transition ${
                   active
                     ? 'bg-[var(--accent)] text-[var(--accent-ink)]'
                     : 'bg-[var(--surface-sunken)] text-[var(--ink-secondary)]'
@@ -212,7 +236,7 @@ export function LibraryView() {
           </div>
           <div className="min-w-0 flex-1">
             <p className="text-[13.5px] font-semibold text-[var(--ink-primary)]">
-              Add Local Folder (.m4b / .mp3 / .opus / .srt)
+              {isAndroidNative() ? 'Add Local Folder (.m4b / .mp3 / .opus / .srt)' : 'Import Local Audio (.m4b / .mp3 / .opus)'}
             </p>
             <p className="text-[11.5px] text-[var(--ink-secondary)]">
               {isAndroidNative() ? 'Persistent SAF scan — zero duplicate space.' : 'Import audio files directly in browser.'}
@@ -244,9 +268,9 @@ export function LibraryView() {
           )}
         </div>
       ) : layout === 'grid' ? (
-        <div className="grid grid-cols-3 gap-x-3.5 gap-y-6">
+        <div className="grid grid-cols-3 gap-x-3.5 gap-y-5">
           {filtered.map((b) => (
-            <div key={b.bookId} className="relative">
+            <div key={b.bookId} className="flex flex-col">
               <BookCard
                 book={b}
                 progress={progressMap[b.bookId]}
@@ -257,14 +281,11 @@ export function LibraryView() {
               />
               <button
                 type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setMenuBook(b);
-                }}
+                onClick={() => setMenuBook(b)}
                 aria-label={`Options for ${b.title}`}
-                className="absolute top-1.5 right-1.5 z-10 flex h-7 w-7 items-center justify-center rounded-full bg-[#1C1814]/65 text-[#F5EFE6] shadow-sm"
+                className="mt-0.5 -ml-1 flex h-8 w-8 items-center justify-center rounded-full text-[var(--ink-tertiary)] transition active:bg-[var(--surface-sunken)]"
               >
-                <MoreVertical className="h-3.5 w-3.5" />
+                <MoreVertical className="h-4 w-4 shrink-0" />
               </button>
             </div>
           ))}
@@ -285,6 +306,10 @@ export function LibraryView() {
                         src={b.cover || buildFallbackCoverSvg(b.title, b.author)}
                         alt={b.title}
                         className="h-13 w-9 shrink-0 rounded-[6px] object-cover"
+                        onError={(e) => {
+                          const img = e.currentTarget;
+                          if (!img.src.startsWith('data:')) img.src = buildFallbackCoverSvg(b.title, b.author);
+                        }}
                       />
                       <div className="min-w-0 flex-1">
                         <p className="font-display truncate text-[15.5px] font-semibold text-[var(--ink-primary)]">{b.title}</p>
@@ -351,10 +376,17 @@ export function LibraryView() {
 
       {/* Book Quick Context Menu */}
       {menuBook && (
-        <div className="fixed inset-0 z-[70] flex items-end justify-center p-4" onClick={() => setMenuBook(null)}>
-          <div className="absolute inset-0 bg-[var(--scrim)]" />
+        <div
+          className="fixed inset-0 z-[70] flex items-end justify-center px-4 pt-4"
+          style={{ paddingBottom: 'calc(16px + var(--safe-bottom))' }}
+          onClick={() => setMenuBook(null)}
+        >
+          <div className="absolute inset-0 bg-[var(--scrim)]" aria-hidden="true" />
           <div
-            className="liquid-glass-sheet relative z-10 w-full max-w-[440px] rounded-[26px] p-4"
+            role="dialog"
+            aria-modal="true"
+            aria-label={`Options for ${menuBook.title}`}
+            className="liquid-glass-sheet relative z-10 w-full max-w-[440px] rounded-[28px] p-4"
             onClick={(e) => e.stopPropagation()}
           >
             <p className="font-display truncate px-2 pb-3 text-[19px] font-semibold text-[var(--ink-primary)]">
@@ -367,9 +399,9 @@ export function LibraryView() {
                   openBookDetails(menuBook.bookId);
                   setMenuBook(null);
                 }}
-                className="min-h-[46px] px-2 text-left text-[14px] font-medium text-[var(--ink-primary)]"
+                className="min-h-[48px] px-2 text-left text-[14px] font-medium text-[var(--ink-primary)]"
               >
-                Book Details & Metadata Enrichment
+                Book Details &amp; Tags
               </button>
               <button
                 type="button"
@@ -377,23 +409,30 @@ export function LibraryView() {
                   addToQueue(menuBook.bookId);
                   setMenuBook(null);
                 }}
-                className="min-h-[46px] px-2 text-left text-[14px] font-medium text-[var(--ink-primary)]"
+                className="min-h-[48px] px-2 text-left text-[14px] font-medium text-[var(--ink-primary)]"
               >
                 Add to Up Next Queue
               </button>
-              {(['new', 'started', 'finished'] as const).map((st) => (
-                <button
-                  key={st}
-                  type="button"
-                  onClick={() => {
-                    setManualBookStatus(menuBook.bookId, st);
-                    setMenuBook(null);
-                  }}
-                  className="min-h-[44px] px-2 text-left text-[13.5px] font-medium capitalize text-[var(--ink-secondary)]"
-                >
-                  Mark as {st}
-                </button>
-              ))}
+              {(['new', 'started', 'finished'] as const).map((st) => {
+                const curStatus = progressMap[menuBook.bookId]?.status ?? 'new';
+                const isActive = curStatus === st;
+                return (
+                  <button
+                    key={st}
+                    type="button"
+                    onClick={() => {
+                      setManualBookStatus(menuBook.bookId, st);
+                      setMenuBook(null);
+                    }}
+                    className={`flex min-h-[46px] items-center justify-between px-2 text-left text-[13.5px] font-medium capitalize ${
+                      isActive ? 'text-[var(--accent)]' : 'text-[var(--ink-secondary)]'
+                    }`}
+                  >
+                    <span>Mark as {st}</span>
+                    {isActive && <Check className="h-4 w-4 shrink-0" />}
+                  </button>
+                );
+              })}
             </div>
           </div>
         </div>

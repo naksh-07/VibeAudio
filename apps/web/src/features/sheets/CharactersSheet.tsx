@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { formatTimecode } from '@vibeaudio/core';
-import { Download, Import, Trash2 } from 'lucide-react';
+import { FileDown, Import, Trash2 } from 'lucide-react';
+import { VibeSelect } from '../../components/VibeSelect.tsx';
 import { useVibeStore } from '../../stores/useVibeStore.ts';
 
 export function CharactersSheet() {
@@ -13,6 +14,8 @@ export function CharactersSheet() {
     deleteCharacter,
     importCharactersFromBook,
     exportSabpXmlForBook,
+    seekTo,
+    closeSheet,
     showToast
   } = useVibeStore();
 
@@ -37,6 +40,11 @@ export function CharactersSheet() {
   );
 
   const handleExportXml = async () => {
+    const all = charactersMap[currentBook.bookId] || [];
+    if (all.length === 0) {
+      showToast('Add a character first before exporting');
+      return;
+    }
     const xml = await exportSabpXmlForBook(currentBook.bookId, 'characters');
     const blob = new Blob([xml], { type: 'application/xml' });
     const url = URL.createObjectURL(blob);
@@ -68,13 +76,14 @@ export function CharactersSheet() {
           />
           <button
             type="button"
+            disabled={!charName.trim()}
             onClick={() => {
               if (!charName.trim()) return;
               addCharacter(currentBook.bookId, charName, charNote);
               setCharName('');
               setCharNote('');
             }}
-            className="h-9 rounded-full bg-[var(--accent)] px-4 text-[12px] font-semibold text-[var(--accent-ink)]"
+            className="h-10 rounded-full bg-[var(--accent)] px-4 text-[12px] font-semibold text-[var(--accent-ink)] disabled:opacity-40"
           >
             Add
           </button>
@@ -84,25 +93,28 @@ export function CharactersSheet() {
       {/* Series Import (SABP gem!) */}
       {otherBooksWithChars.length > 0 && (
         <div className="flex gap-2">
-          <select
-            value={sourceBookId}
-            onChange={(e) => setSourceBookId(e.target.value)}
-            className="h-9 min-w-0 flex-1 rounded-full bg-[var(--surface-sunken)] px-3 text-[12px] text-[var(--ink-primary)]"
-          >
-            <option value="">Import from series book...</option>
-            {otherBooksWithChars.map((b) => (
-              <option key={b.bookId} value={b.bookId}>
-                {b.title} ({charactersMap[b.bookId].length})
-              </option>
-            ))}
-          </select>
+          <div className="min-w-0 flex-1">
+            <VibeSelect
+              label="Import characters from series book"
+              className="w-full"
+              value={sourceBookId}
+              onChange={(e) => setSourceBookId(e.target.value)}
+            >
+              <option value="">Import from series book...</option>
+              {otherBooksWithChars.map((b) => (
+                <option key={b.bookId} value={b.bookId}>
+                  {b.title} ({charactersMap[b.bookId].length})
+                </option>
+              ))}
+            </VibeSelect>
+          </div>
           <button
             type="button"
             disabled={!sourceBookId}
             onClick={() => importCharactersFromBook(sourceBookId, currentBook.bookId)}
-            className="inline-flex h-9 items-center gap-1 rounded-full bg-[var(--accent-soft)] px-3 text-[11.5px] font-semibold text-[var(--accent)] disabled:opacity-40"
+            className="inline-flex h-10 items-center gap-1 rounded-full bg-[var(--accent-soft)] px-3 text-[12px] font-semibold text-[var(--accent)] disabled:opacity-40"
           >
-            <Import className="h-3.5 w-3.5" /> Import
+            <Import className="h-3.5 w-3.5 shrink-0" /> Import
           </button>
         </div>
       )}
@@ -110,17 +122,18 @@ export function CharactersSheet() {
       <div className="flex items-center gap-2">
         <input
           type="search"
+          aria-label="Search characters"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           placeholder="Search characters..."
-          className="h-9 min-w-0 flex-1 rounded-full bg-[var(--surface-sunken)] px-3.5 text-[12.5px] text-[var(--ink-primary)] focus:outline-none"
+          className="h-10 min-w-0 flex-1 rounded-full bg-[var(--surface-sunken)] px-3.5 text-[13px] text-[var(--ink-primary)] focus:outline-none"
         />
         <button
           type="button"
           onClick={handleExportXml}
-          className="inline-flex h-9 shrink-0 items-center gap-1 rounded-full bg-[var(--surface-sunken)] px-3 text-[11px] font-semibold text-[var(--ink-primary)]"
+          className="inline-flex h-10 shrink-0 items-center gap-1 rounded-full bg-[var(--surface-sunken)] px-3.5 text-[11.5px] font-semibold text-[var(--ink-primary)]"
         >
-          <Download className="h-3.5 w-3.5" /> XML
+          <FileDown className="h-3.5 w-3.5 shrink-0" /> XML
         </button>
       </div>
 
@@ -135,18 +148,25 @@ export function CharactersSheet() {
               <p className="font-display text-[16px] font-semibold text-[var(--ink-primary)]">{ch.name}</p>
               {ch.roleNote && <p className="text-[12.5px] text-[var(--ink-secondary)]">{ch.roleNote}</p>}
               {typeof ch.firstHeardMs === 'number' && (
-                <p className="font-mono-num mt-0.5 text-[10.5px] text-[var(--accent)]">
+                <button
+                  type="button"
+                  onClick={() => {
+                    seekTo(ch.firstHeardMs!, false);
+                    closeSheet();
+                  }}
+                  className="font-mono-num mt-0.5 text-[11px] font-semibold text-[var(--accent)] underline decoration-dotted underline-offset-2"
+                >
                   First heard · {formatTimecode(ch.firstHeardMs)}
-                </p>
+                </button>
               )}
             </div>
             <button
               type="button"
               onClick={() => deleteCharacter(currentBook.bookId, ch.id)}
-              className="p-1.5 text-[var(--ink-tertiary)] hover:text-[var(--danger)]"
-              aria-label="Delete character"
+              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-[var(--ink-tertiary)] hover:text-[var(--danger)]"
+              aria-label={`Delete ${ch.name}`}
             >
-              <Trash2 className="h-4 w-4" />
+              <Trash2 className="h-4 w-4 shrink-0" />
             </button>
           </div>
         ))

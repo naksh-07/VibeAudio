@@ -1,59 +1,78 @@
+import { useEffect } from 'react';
+import { motion } from 'framer-motion';
 import { formatProgressReadout } from '@vibeaudio/core';
 import { Bookmark, Pause, Play, RotateCcw, RotateCw, Undo2, X } from 'lucide-react';
 import { AuroraBackdrop } from '../components/AuroraBackdrop.tsx';
 import { useVibeStore } from '../stores/useVibeStore.ts';
 
 export function DriveModeView() {
-  const {
-    currentBook,
-    currentChapterIndex,
-    isPlaying,
-    positionMs,
-    durationMs,
-    playbackSpeed,
-    readoutMode,
-    effects,
-    lastUndoAvailable,
-    setDriveModeOpen,
-    cycleReadoutMode,
-    togglePlayPause,
-    skipBy,
-    addBookmark,
-    undoLastJump
-  } = useVibeStore();
+  const currentBook = useVibeStore((s) => s.currentBook);
+  const currentChapterIndex = useVibeStore((s) => s.currentChapterIndex);
+  const isPlaying = useVibeStore((s) => s.isPlaying);
+  const positionMs = useVibeStore((s) => s.positionMs);
+  const durationMs = useVibeStore((s) => s.durationMs);
+  const playbackSpeed = useVibeStore((s) => s.playbackSpeed);
+  const readoutMode = useVibeStore((s) => s.readoutMode);
+  const effects = useVibeStore((s) => s.effects);
+  const lastUndoAvailable = useVibeStore((s) => s.lastUndoAvailable);
+  const resolvedTheme = useVibeStore((s) => s.resolvedTheme);
+  const setDriveModeOpen = useVibeStore((s) => s.setDriveModeOpen);
+  const cycleReadoutMode = useVibeStore((s) => s.cycleReadoutMode);
+  const togglePlayPause = useVibeStore((s) => s.togglePlayPause);
+  const skipBy = useVibeStore((s) => s.skipBy);
+  const addBookmark = useVibeStore((s) => s.addBookmark);
+  const undoLastJump = useVibeStore((s) => s.undoLastJump);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setDriveModeOpen(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [setDriveModeOpen]);
 
   if (!currentBook) return null;
 
+  const totalCh = Math.max(currentBook.chapters.length, currentBook.totalChapters || 1);
   const readout = formatProgressReadout({
     mode: readoutMode,
     positionMs,
     durationMs,
     chapterIndex: currentChapterIndex,
-    totalChapters: currentBook.chapters.length,
+    totalChapters: totalCh,
     playbackSpeed
   });
+  const bg = resolvedTheme === 'amoled' ? '#050505' : '#12100F';
 
   return (
-    <div
-      className="fixed inset-0 z-[70] flex flex-col justify-between overflow-hidden bg-[#12100F] px-5 text-[#F5EFE6]"
+    <motion.div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Drive Mode"
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0 }}
+      transition={{ duration: 0.2 }}
+      className="fixed inset-0 z-[70] flex flex-col justify-between overflow-hidden px-5 text-[#F5EFE6]"
       style={{
+        backgroundColor: bg,
         paddingTop: 'calc(20px + var(--safe-top))',
         paddingBottom: 'calc(24px + var(--safe-bottom))'
       }}
     >
-      <AuroraBackdrop coverUrl={currentBook.cover} theme="dark" className="opacity-50" />
+      <AuroraBackdrop coverUrl={currentBook.cover} theme="dark" paused={!isPlaying} className="opacity-45" />
 
       <header className="relative z-10 text-center">
         <p className="inline-flex items-center gap-1.5 text-[11px] font-bold tracking-[0.16em] text-[#E89B54] uppercase">
           <span className="h-2 w-2 rounded-full bg-[#E89B54]" /> Drive Mode · Screen Awake
         </p>
-        <h1 className="font-display mt-1.5 line-clamp-1 text-[28px] font-semibold">{currentBook.title}</h1>
+        <h1 className="font-display mt-1.5 line-clamp-1 text-[28px] leading-[1.28] font-semibold">{currentBook.title}</h1>
         <button
           type="button"
           onClick={cycleReadoutMode}
-          className="font-mono-num mt-1 rounded-full bg-white/8 px-3 py-1 text-[13px] text-[#ABA197]"
+          className="font-mono-num mt-1 inline-flex min-h-[44px] items-center rounded-full bg-white/10 px-4 text-[13px] text-[#B6ACA2]"
         >
-          Ch {currentChapterIndex + 1} · {readout}
+          {readout.startsWith('Ch ') ? readout : `Ch ${currentChapterIndex + 1} · ${readout}`}
         </button>
       </header>
 
@@ -64,24 +83,24 @@ export function DriveModeView() {
           className="flex h-[136px] w-[136px] items-center justify-center rounded-full bg-[#E89B54] text-[#171310] shadow-[0_18px_48px_rgba(232,155,84,0.34)] transition active:scale-92"
           aria-label={isPlaying ? 'Pause' : 'Play'}
         >
-          {isPlaying ? <Pause className="h-14 w-14 fill-current" /> : <Play className="ml-2 h-14 w-14 fill-current" />}
+          {isPlaying ? <Pause className="h-14 w-14 shrink-0 fill-current" /> : <Play className="ml-2 h-14 w-14 shrink-0 fill-current" />}
         </button>
 
         <div className="grid w-full max-w-[400px] grid-cols-2 gap-4">
           <button
             type="button"
             onClick={() => skipBy(-effects.skipBackSec)}
-            className="flex h-[112px] flex-col items-center justify-center gap-1 rounded-[24px] border border-white/10 bg-[#1C1917] active:scale-95"
+            className="flex h-[112px] flex-col items-center justify-center gap-1 rounded-[24px] border border-white/12 bg-[#1C1917] active:scale-95"
           >
-            <RotateCcw className="h-9 w-9 text-[#E89B54]" />
+            <RotateCcw className="h-9 w-9 shrink-0 text-[#E89B54]" />
             <span className="font-mono-num text-[18px] font-semibold">-{effects.skipBackSec}s</span>
           </button>
           <button
             type="button"
             onClick={() => skipBy(effects.skipForwardSec)}
-            className="flex h-[112px] flex-col items-center justify-center gap-1 rounded-[24px] border border-white/10 bg-[#1C1917] active:scale-95"
+            className="flex h-[112px] flex-col items-center justify-center gap-1 rounded-[24px] border border-white/12 bg-[#1C1917] active:scale-95"
           >
-            <RotateCw className="h-9 w-9 text-[#E89B54]" />
+            <RotateCw className="h-9 w-9 shrink-0 text-[#E89B54]" />
             <span className="font-mono-num text-[18px] font-semibold">+{effects.skipForwardSec}s</span>
           </button>
         </div>
@@ -90,17 +109,17 @@ export function DriveModeView() {
           <button
             type="button"
             onClick={() => addBookmark('Drive mark')}
-            className="flex h-[68px] items-center justify-center gap-2 rounded-[20px] border border-white/10 bg-[#1C1917] text-[15px] font-semibold active:scale-95"
+            className="flex h-[68px] items-center justify-center gap-2 rounded-[20px] border border-white/12 bg-[#1C1917] text-[15px] font-semibold active:scale-95"
           >
-            <Bookmark className="h-5 w-5 text-[#E89B54]" /> Bookmark
+            <Bookmark className="h-5 w-5 shrink-0 text-[#E89B54]" /> Bookmark
           </button>
           <button
             type="button"
             onClick={() => undoLastJump()}
             disabled={!lastUndoAvailable}
-            className="flex h-[68px] items-center justify-center gap-2 rounded-[20px] border border-white/10 bg-[#1C1917] text-[15px] font-semibold active:scale-95 disabled:opacity-40"
+            className="flex h-[68px] items-center justify-center gap-2 rounded-[20px] border border-white/12 bg-[#1C1917] text-[15px] font-semibold active:scale-95 disabled:opacity-40"
           >
-            <Undo2 className="h-5 w-5" /> Undo
+            <Undo2 className="h-5 w-5 shrink-0" /> Undo
           </button>
         </div>
       </div>
@@ -108,10 +127,10 @@ export function DriveModeView() {
       <button
         type="button"
         onClick={() => setDriveModeOpen(false)}
-        className="relative z-10 mx-auto inline-flex h-12 items-center gap-2 rounded-full border border-white/15 bg-[#26221F] px-7 text-[14px] font-semibold"
+        className="relative z-10 mx-auto inline-flex min-h-[48px] items-center gap-2 rounded-full border border-white/15 bg-[#26221F] px-7 text-[14px] font-semibold"
       >
-        <X className="h-4 w-4" /> Exit Drive Mode
+        <X className="h-4 w-4 shrink-0" /> Exit Drive Mode
       </button>
-    </div>
+    </motion.div>
   );
 }

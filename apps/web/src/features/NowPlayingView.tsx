@@ -1,4 +1,4 @@
-import { useRef } from 'react';
+import { useEffect, useRef } from 'react';
 import { motion } from 'framer-motion';
 import { Haptics, ImpactStyle } from '@capacitor/haptics';
 import { findActiveCue } from '@vibeaudio/core';
@@ -61,6 +61,13 @@ export function NowPlayingView() {
 
   const holdTimer = useRef<number | null>(null);
   const holdFired = useRef(false);
+  const pointerActive = useRef(false);
+
+  useEffect(() => {
+    return () => {
+      if (holdTimer.current !== null) window.clearTimeout(holdTimer.current);
+    };
+  }, []);
 
   if (!currentBook) return null;
 
@@ -69,13 +76,17 @@ export function NowPlayingView() {
   const chapterBookmarks = (bookmarksMap[currentBook.bookId] || [])
     .filter((b) => b.chapterIndex === currentChapterIndex)
     .map((b) => b.positionMs);
-  const cues = subtitleMap[`${currentBook.bookId}:${currentChapterIndex}`]?.cues ?? [];
+  const subTrack = subtitleMap[`${currentBook.bookId}:${currentChapterIndex}`];
+  const cues = subTrack?.cues ?? [];
+  const subLangLabel = subTrack?.lang && subTrack.lang !== 'auto' ? `CC · ${subTrack.lang.toUpperCase()}` : 'CC';
   const activeCue = cues.length > 0 ? findActiveCue(cues, positionMs) : null;
 
   const makeHoldHandlers = (tapSec: number, holdSec: number) => ({
     onPointerDown: () => {
       if (controlsLocked) return;
+      pointerActive.current = true;
       holdFired.current = false;
+      if (holdTimer.current !== null) window.clearTimeout(holdTimer.current);
       holdTimer.current = window.setTimeout(() => {
         holdFired.current = true;
         Haptics.impact({ style: ImpactStyle.Medium }).catch(() => {});
@@ -87,19 +98,22 @@ export function NowPlayingView() {
         window.clearTimeout(holdTimer.current);
         holdTimer.current = null;
       }
+      if (!pointerActive.current) return;
+      pointerActive.current = false;
       if (!controlsLocked && !holdFired.current) {
         Haptics.impact({ style: ImpactStyle.Light }).catch(() => {});
         skipBy(tapSec);
       }
     },
     onPointerCancel: () => {
+      pointerActive.current = false;
       if (holdTimer.current !== null) {
         window.clearTimeout(holdTimer.current);
         holdTimer.current = null;
       }
     },
     onKeyDown: (e: React.KeyboardEvent<HTMLButtonElement>) => {
-      if (controlsLocked) return;
+      if (controlsLocked || e.repeat) return;
       if (e.key === 'Enter' || e.key === ' ') {
         e.preventDefault();
         skipBy(tapSec);
@@ -210,12 +224,12 @@ export function NowPlayingView() {
               if (cues.length === 0) openSheet('subai', 'transcript');
               else setSubtitleOverlayOpen(!subtitleOverlayOpen);
             }}
-            aria-label="Toggle live subtitles overlay"
-            className={`liquid-glass absolute right-2 bottom-2 z-20 inline-flex h-8 items-center gap-1 rounded-full px-2.5 text-[10.5px] font-bold ${
+            aria-label={cues.length === 0 ? 'Import subtitles' : 'Toggle live subtitles overlay'}
+            className={`liquid-glass absolute right-2 bottom-2 z-20 inline-flex min-h-[34px] items-center gap-1 rounded-full px-2.5 text-[11px] font-bold ${
               subtitleOverlayOpen ? 'text-[var(--accent)]' : 'text-[var(--ink-primary)]'
             }`}
           >
-            <Captions className="h-3.5 w-3.5" /> CC
+            <Captions className="h-3.5 w-3.5 shrink-0" /> CC
           </button>
         </div>
 
@@ -252,11 +266,11 @@ export function NowPlayingView() {
             >
               {ch?.name || `Chapter ${currentChapterIndex + 1}`}
             </button>
-            {(effects.voiceBoost || effects.denoiseMode !== 'off' || Math.abs(playbackSpeed - 1) > 0.04) && (
+            {(effects.voiceBoost || Math.abs(playbackSpeed - 1) > 0.04) && (
               <button
                 type="button"
                 onClick={() => openSheet('audio', 'voice')}
-                className="font-mono-num shrink-0 rounded-full bg-[var(--surface-sunken)] px-2 py-0.5 text-[9.5px] font-bold text-[var(--ink-secondary)]"
+                className="font-mono-num shrink-0 rounded-full bg-[var(--surface-sunken)] px-2.5 py-0.5 text-[11px] font-bold text-[var(--ink-secondary)]"
               >
                 {playbackSpeed.toFixed(2).replace(/\.?0+$/, '')}×{effects.voiceBoost ? ' · Boost' : ''}
               </button>
@@ -264,7 +278,7 @@ export function NowPlayingView() {
           </div>
           <motion.h1
             layoutId="va-player-title"
-            className="font-display mt-0.5 line-clamp-1 text-[28px] leading-[1.08] font-semibold text-[var(--ink-primary)]"
+            className="font-display mt-0.5 line-clamp-1 text-[27px] leading-[1.28] font-semibold text-[var(--ink-primary)]"
           >
             {currentBook.title}
           </motion.h1>
@@ -361,53 +375,53 @@ export function NowPlayingView() {
           </button>
         </div>
 
-        {/* Calm 5-Pill Liquid Glass Utility Strip (Progressive Disclosure!) */}
+        {/* Calm 5-Pill Liquid Glass Utility Strip */}
         <div className="liquid-glass grid grid-cols-5 rounded-full p-1">
           <button
             type="button"
             onClick={() => openSheet('audio', 'voice')}
-            className="flex h-12 flex-col items-center justify-center gap-0.5 rounded-full text-[10px] font-semibold text-[var(--ink-primary)] transition active:bg-[var(--accent-soft)]"
+            className="flex h-12 flex-col items-center justify-center gap-0.5 rounded-full text-[11px] font-semibold text-[var(--ink-primary)] transition active:bg-[var(--accent-soft)]"
           >
-            <span className="font-mono-num text-[12px] font-bold text-[var(--accent)]">
+            <span className="font-mono-num text-[12px] leading-none font-bold text-[var(--accent)]">
               {playbackSpeed.toFixed(2).replace(/\.?0+$/, '')}×
             </span>
-            <span>Studio</span>
+            <span className="leading-none">Studio</span>
           </button>
           <button
             type="button"
             onClick={() => openSheet('sleep')}
-            className={`flex h-12 flex-col items-center justify-center gap-0.5 rounded-full text-[10px] font-semibold transition active:bg-[var(--accent-soft)] ${
+            className={`flex h-12 flex-col items-center justify-center gap-0.5 rounded-full text-[11px] font-semibold transition active:bg-[var(--accent-soft)] ${
               sleep.active ? 'text-[var(--accent)]' : 'text-[var(--ink-primary)]'
             }`}
           >
-            <Moon className="h-4 w-4" />
-            <span className="font-mono-num">
+            <Moon className="h-4 w-4 shrink-0" />
+            <span className="font-mono-num leading-none">
               {sleep.active ? (sleep.mode === 'end_of_chapter' ? 'End Ch' : `${Math.ceil(sleep.remainingSec / 60)}m`) : 'Sleep'}
             </span>
           </button>
           <button
             type="button"
             onClick={() => openSheet('subai', 'transcript')}
-            className="flex h-12 flex-col items-center justify-center gap-0.5 rounded-full text-[10px] font-semibold text-[var(--ink-primary)] transition active:bg-[var(--accent-soft)]"
+            className="flex h-12 flex-col items-center justify-center gap-0.5 rounded-full text-[11px] font-semibold text-[var(--ink-primary)] transition active:bg-[var(--accent-soft)]"
           >
-            <Captions className="h-4 w-4" />
-            <span>CC · HI</span>
+            <Captions className="h-4 w-4 shrink-0" />
+            <span className="leading-none">{subLangLabel}</span>
           </button>
           <button
             type="button"
             onClick={() => openSheet('subai', 'ai')}
-            className="flex h-12 flex-col items-center justify-center gap-0.5 rounded-full text-[10px] font-semibold text-[var(--accent)] transition active:bg-[var(--accent-soft)]"
+            className="flex h-12 flex-col items-center justify-center gap-0.5 rounded-full text-[11px] font-semibold text-[var(--accent)] transition active:bg-[var(--accent-soft)]"
           >
-            <Sparkles className="h-4 w-4" />
-            <span>Ask AI</span>
+            <Sparkles className="h-4 w-4 shrink-0" />
+            <span className="leading-none">Ask AI</span>
           </button>
           <button
             type="button"
             onClick={() => addBookmark()}
-            className="flex h-12 flex-col items-center justify-center gap-0.5 rounded-full text-[10px] font-semibold text-[var(--ink-primary)] transition active:bg-[var(--accent-soft)]"
+            className="flex h-12 flex-col items-center justify-center gap-0.5 rounded-full text-[11px] font-semibold text-[var(--ink-primary)] transition active:bg-[var(--accent-soft)]"
           >
-            <Bookmark className="h-4 w-4" />
-            <span>Mark</span>
+            <Bookmark className="h-4 w-4 shrink-0" />
+            <span className="leading-none">Mark</span>
           </button>
         </div>
 
@@ -416,9 +430,9 @@ export function NowPlayingView() {
           <button
             type="button"
             onClick={() => openSheet('chapters', 'chapters')}
-            className="min-h-[44px] text-[10px] font-bold tracking-[0.14em] text-[var(--ink-secondary)] uppercase transition active:text-[var(--accent)]"
+            className="min-h-[44px] text-[11px] font-bold tracking-[0.12em] text-[var(--ink-secondary)] uppercase transition active:text-[var(--accent)]"
           >
-            Chapters · Files · Page Match
+            Chapters · Files · Match
           </button>
           <div className="flex items-center gap-1">
             <button

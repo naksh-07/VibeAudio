@@ -7,8 +7,9 @@ interface HardcoverJacketProps {
   title: string;
   author: string;
   size?: 'thumb' | 'shelf' | 'hero' | 'player';
-  progressRatio?: number; // 0..1
+  progressRatio?: number;
   isLocal?: boolean;
+  localBadgeLabel?: string;
   isDownloaded?: boolean;
   isFinished?: boolean;
   layoutId?: string;
@@ -17,7 +18,7 @@ interface HardcoverJacketProps {
 
 /**
  * Physical 3D hardcover book jacket with realistic spine crease, diagonal sheen,
- * paper-edge thickness bevel, cast directional shadow, and silk bookmark ribbon.
+ * paper-edge thickness bevel, WCAG-safe badges, and silk bookmark ribbon.
  */
 export function HardcoverJacket({
   src,
@@ -26,6 +27,7 @@ export function HardcoverJacket({
   size = 'shelf',
   progressRatio = 0,
   isLocal = false,
+  localBadgeLabel = 'LOCAL',
   isDownloaded = false,
   isFinished = false,
   layoutId,
@@ -42,16 +44,16 @@ export function HardcoverJacket({
       : size === 'player'
         ? 'aspect-[2/3] w-[min(52vw,204px)] max-h-[33dvh]'
         : size === 'hero'
-          ? 'aspect-[2/3] w-[112px] shrink-0'
+          ? 'aspect-[2/3] w-[108px] shrink-0'
           : 'aspect-[2/3] w-full';
 
   return (
-    <motion.div
-      layoutId={layoutId}
-      className={`relative ${sizeClass} ${className}`}
-    >
-      {/* Actual 3D jacket container */}
-      <div className={`hardcover-jacket h-full w-full bg-[var(--surface-sunken)] ${isLarge ? 'hardcover-jacket-lg' : ''}`}>
+    <motion.div layoutId={layoutId} className={`relative ${sizeClass} ${className}`}>
+      <div
+        className={`hardcover-jacket h-full w-full bg-[var(--surface-sunken)] ${
+          isLarge ? 'hardcover-jacket-lg' : ''
+        } ${size === 'thumb' ? 'hardcover-jacket-thumb' : ''}`}
+      >
         <img
           src={coverSrc}
           alt={title}
@@ -65,27 +67,25 @@ export function HardcoverJacket({
           className="h-full w-full object-cover"
         />
 
-        {/* Subtle bottom vignette inside cover when progress/badges exist */}
         {(isLocal || isDownloaded || isFinished) && size !== 'thumb' && (
           <div className="pointer-events-none absolute inset-x-0 bottom-0 h-10 bg-gradient-to-t from-black/45 to-transparent" />
         )}
 
         {isLocal && size !== 'thumb' && (
-          <span className="absolute top-2 left-3 z-[6] inline-flex items-center gap-1 rounded-full bg-[#1C1814]/82 px-1.5 py-0.5 text-[9px] font-bold tracking-wider text-[#F5EFE6] uppercase">
-            <FolderOpen className="h-2.5 w-2.5" /> M4B
+          <span className="absolute top-2 left-5 z-[6] inline-flex items-center gap-1 rounded-full bg-[#1C1814]/84 px-1.5 py-0.5 text-[10px] font-bold tracking-wider text-[#F5EFE6] uppercase">
+            <FolderOpen className="h-2.5 w-2.5 shrink-0 stroke-[2.2]" /> {localBadgeLabel}
           </span>
         )}
 
         {(isDownloaded || isFinished) && size !== 'thumb' && (
           <span
-            className="absolute right-2 bottom-2 z-[6] flex h-5 w-5 items-center justify-center rounded-full bg-[var(--success)] text-[#FAF6EE] shadow-md"
+            className="absolute right-2 bottom-2 z-[6] flex h-5 w-5 items-center justify-center rounded-full bg-[var(--success)] text-[var(--success-ink)] shadow-md"
             aria-label={isFinished ? 'Finished' : 'Offline'}
           >
-            <Check className="h-3 w-3 stroke-[2.8]" />
+            <Check className="h-3 w-3 shrink-0 stroke-[2.6]" />
           </span>
         )}
 
-        {/* Micro progress hairline on bottom edge */}
         {clamped > 0 && clamped < 1 && size !== 'thumb' && (
           <div className="absolute right-0 bottom-0 left-0 z-[6] h-[3px] bg-black/30">
             <div className="h-full bg-[var(--accent)]" style={{ width: `${Math.round(clamped * 100)}%` }} />
@@ -93,7 +93,6 @@ export function HardcoverJacket({
         )}
       </div>
 
-      {/* Physical silk bookmark ribbon peeking from bottom edge of started books */}
       {showRibbon && (
         <div
           aria-hidden="true"

@@ -132,11 +132,11 @@ export function RulerScrubber({
           className="liquid-glass pointer-events-none absolute -top-11 z-20 -translate-x-1/2 rounded-full px-3 py-1 whitespace-nowrap"
           style={{ left: `${Math.min(84, Math.max(16, pct))}%` }}
         >
-          <span className="font-mono-num text-[11.5px] font-semibold text-[var(--ink-primary)]">
+          <span className="font-mono-num text-[12px] font-semibold text-[var(--ink-primary)]">
             {formatTimecode(activeMs)}
           </span>
           {gear !== 'normal' && (
-            <span className="ml-1.5 text-[9.5px] font-bold tracking-wider text-[var(--accent)] uppercase">
+            <span className="ml-1.5 text-[11px] font-bold tracking-wider text-[var(--accent)] uppercase">
               {gear === 'micro' ? '0.1× Fine' : '0.25× Fine'}
             </span>
           )}
@@ -156,7 +156,24 @@ export function RulerScrubber({
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
         onPointerCancel={handlePointerUp}
-        className={`relative flex h-11 touch-none items-center ${disabled ? 'cursor-not-allowed' : 'cursor-grab active:cursor-grabbing'}`}
+        onKeyDown={(e) => {
+          if (disabled) return;
+          const step = e.shiftKey ? 30_000 : 10_000;
+          if (e.key === 'ArrowLeft') {
+            e.preventDefault();
+            onSeek(Math.max(0, activeMs - step));
+          } else if (e.key === 'ArrowRight') {
+            e.preventDefault();
+            onSeek(Math.min(safeDur, activeMs + step));
+          } else if (e.key === 'Home') {
+            e.preventDefault();
+            onSeek(0);
+          } else if (e.key === 'End') {
+            e.preventDefault();
+            onSeek(safeDur);
+          }
+        }}
+        className={`relative flex h-12 touch-none items-center ${disabled ? 'cursor-not-allowed' : 'cursor-grab active:cursor-grabbing'}`}
       >
         {/* Intro / Outro trim zones */}
         {introPct > 0 && (
@@ -223,12 +240,12 @@ export function RulerScrubber({
       </div>
 
       {/* Tap-toggle remaining time pill */}
-      <div className="font-mono-num flex items-center justify-between text-[11.5px] font-medium text-[var(--ink-secondary)]">
+      <div className="font-mono-num flex items-center justify-between text-[12px] font-medium text-[var(--ink-secondary)]">
         <span>{formatTimecode(activeMs)}</span>
         <button
           type="button"
           onClick={onCycleReadout}
-          className="rounded-full bg-[var(--surface-sunken)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--ink-tertiary)] transition active:scale-95"
+          className="min-h-[34px] rounded-full bg-[var(--surface-sunken)] px-3 py-1 text-[11px] font-semibold text-[var(--ink-secondary)] transition active:scale-95"
           title="Tap to cycle Chapter left / Book left / % / Elapsed / Files"
         >
           {readoutText}

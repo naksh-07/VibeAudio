@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { createDefaultBookRules, type EndOfBookAction, type RepeatMode, type SkipSilenceLevel } from '@vibeaudio/core';
 import { StudioEqualizer, SpeedRuler, VibeToggle } from '../../components/StudioControls.tsx';
+import { VibeSelect } from '../../components/VibeSelect.tsx';
 import { useVibeStore } from '../../stores/useVibeStore.ts';
 
 export function AudioStudioSheet() {
@@ -17,8 +18,7 @@ export function AudioStudioSheet() {
     setEffects,
     applyEqPreset,
     saveCustomEqPreset,
-    setBookRules,
-    showToast
+    setBookRules
   } = useVibeStore();
 
   const [tab, setTab] = useState<'voice' | 'eq' | 'res'>(
@@ -71,8 +71,8 @@ export function AudioStudioSheet() {
                   {effects.pitchSemitones === 0 ? 'Neutral' : effects.pitchSemitones > 0 ? `+${effects.pitchSemitones} st` : `${effects.pitchSemitones} st`}
                 </span>
               </div>
-              <div className="relative flex h-8 items-center">
-                <div className="h-[5px] w-full rounded-full bg-[var(--surface-sunken)]">
+              <div className="relative flex h-11 items-center">
+                <div className="relative h-[5px] w-full rounded-full bg-[var(--surface-sunken)]">
                   <div
                     className="absolute top-1/2 h-[5px] -translate-y-1/2 rounded-full bg-[var(--accent)]"
                     style={{
@@ -104,7 +104,7 @@ export function AudioStudioSheet() {
               <div className="mb-1 flex justify-between">
                 <span className="text-[13px] font-semibold text-[var(--ink-primary)]">Volume Boost</span>
                 <span className="font-mono-num text-[11.5px] font-semibold text-[var(--success)]">
-                  +{effects.volumeBoostDb} dB · Limiter On
+                  +{effects.volumeBoostDb} dB · {effects.volumeBoostDb > 0 ? 'Limiter On' : 'Limiter Ready'}
                 </span>
               </div>
               <input
@@ -134,19 +134,21 @@ export function AudioStudioSheet() {
             </div>
             <div className="border-t border-[var(--hairline)] pt-2.5">
               <p className="mb-1.5 text-[12px] font-semibold text-[var(--ink-primary)]">Smart Speed / Skip Silence</p>
-              <div className="flex rounded-full bg-[var(--surface-sunken)] p-1">
+              <div className="flex rounded-full bg-[var(--surface-sunken)] p-1" role="tablist" aria-label="Skip silence level">
                 {(['off', 'gentle', 'normal', 'aggressive'] as SkipSilenceLevel[]).map((lvl) => (
                   <button
                     key={lvl}
                     type="button"
+                    role="tab"
+                    aria-selected={effects.skipSilence === lvl}
                     onClick={() => setEffects({ skipSilence: lvl })}
-                    className={`h-8 flex-1 rounded-full text-[11px] font-semibold capitalize transition ${
+                    className={`min-h-[36px] flex-1 rounded-full text-[11.5px] font-semibold capitalize transition ${
                       effects.skipSilence === lvl
                         ? 'bg-[var(--surface-elevated)] text-[var(--ink-primary)] shadow-sm'
                         : 'text-[var(--ink-secondary)]'
                     }`}
                   >
-                    {lvl === 'aggressive' ? 'Aggr.' : lvl}
+                    {lvl === 'aggressive' ? 'Fast' : lvl}
                   </button>
                 ))}
               </div>
@@ -198,29 +200,13 @@ export function AudioStudioSheet() {
             <div className="flex flex-col gap-2 py-3.5">
               <div className="flex items-center justify-between">
                 <span className="text-[13px] font-semibold text-[var(--ink-primary)]">Neural Noise Reduction</span>
-                <span className="rounded-full bg-[var(--surface-sunken)] px-2 py-0.5 text-[10px] font-semibold text-[var(--ink-tertiary)]">
+                <span className="rounded-full bg-[var(--surface-sunken)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--ink-tertiary)]">
                   Coming Soon
                 </span>
               </div>
-              <div className="flex rounded-full bg-[var(--surface-sunken)] p-1">
-                {(['off', 'light', 'studio'] as const).map((m) => (
-                  <button
-                    key={m}
-                    type="button"
-                    onClick={() => {
-                      setEffects({ denoiseMode: m });
-                      if (m !== 'off') showToast('Saved preference — GTCRN/DeepFilterNet3 runs in Phase 2');
-                    }}
-                    className={`h-8 flex-1 rounded-full text-[11.5px] font-semibold capitalize transition ${
-                      effects.denoiseMode === m
-                        ? 'bg-[var(--surface-elevated)] text-[var(--ink-primary)] shadow-sm'
-                        : 'text-[var(--ink-secondary)]'
-                    }`}
-                  >
-                    {m}
-                  </button>
-                ))}
-              </div>
+              <p className="text-[11.5px] text-[var(--ink-secondary)]">
+                On-device AI voice denoising is coming in a future update.
+              </p>
             </div>
 
             <div className="flex items-center justify-between py-3">
@@ -242,8 +228,8 @@ export function AudioStudioSheet() {
                       : `R ${Math.round(effects.balance * 100)}%`}
                 </span>
               </div>
-              <div className="relative flex h-8 items-center">
-                <div className="h-[5px] w-full rounded-full bg-[var(--surface-sunken)]">
+              <div className="relative flex h-11 items-center">
+                <div className="relative h-[5px] w-full rounded-full bg-[var(--surface-sunken)]">
                   <div
                     className="absolute top-1/2 h-[5px] -translate-y-1/2 rounded-full bg-[var(--accent)]"
                     style={{
@@ -375,18 +361,24 @@ export function AudioStudioSheet() {
 
               <div className="flex flex-col gap-1.5 py-3">
                 <span className="text-[12.5px] font-semibold text-[var(--ink-primary)]">End-of-Book Action</span>
-                <select
+                <VibeSelect
+                  label="End of book action"
+                  className="w-full"
                   value={rules.endOfBookAction}
                   onChange={(e) => setBookRules(currentBook.bookId, { endOfBookAction: e.target.value as EndOfBookAction })}
-                  className="h-10 rounded-full bg-[var(--surface-sunken)] px-3.5 text-[12.5px] font-medium text-[var(--ink-primary)] focus:outline-none"
                 >
                   <option value="library">Show Library</option>
                   <option value="queue_next">Switch to Queue Next</option>
                   <option value="autoplay_next">Auto-Play Queue Next</option>
                   <option value="autoplay_preserve_dsp">Auto-Play Next (Keep EQ/Speed/Vol)</option>
-                </select>
+                </VibeSelect>
               </div>
             </>
+          )}
+          {!currentBook && (
+            <p className="py-3 text-[12px] text-[var(--ink-tertiary)]">
+              Open an audiobook to configure per-book intro/outro trim and repeat rules.
+            </p>
           )}
         </div>
       )}

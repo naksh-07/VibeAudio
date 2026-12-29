@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect } from 'react';
-import { motion } from 'framer-motion';
+import { motion, useDragControls } from 'framer-motion';
 import { X } from 'lucide-react';
 import { useVibeStore, type SheetKind } from '../stores/useVibeStore.ts';
 
@@ -32,6 +32,7 @@ const SHEET_META: Record<Exclude<SheetKind, null>, { eyebrow: string; title: str
 export function PlayerSheets() {
   const activeSheet = useVibeStore((s) => s.activeSheet);
   const closeSheet = useVibeStore((s) => s.closeSheet);
+  const dragControls = useDragControls();
 
   useEffect(() => {
     if (!activeSheet) return;
@@ -53,7 +54,7 @@ export function PlayerSheets() {
         animate={{ opacity: 1 }}
         exit={{ opacity: 0 }}
         onClick={closeSheet}
-        className="absolute inset-0 bg-[var(--scrim)] backdrop-blur-[2px]"
+        className="absolute inset-0 bg-[var(--scrim)]"
         aria-label="Close sheet backdrop"
       />
 
@@ -66,34 +67,43 @@ export function PlayerSheets() {
         exit={{ y: '100%' }}
         transition={{ type: 'spring', stiffness: 360, damping: 36 }}
         drag="y"
+        dragControls={dragControls}
+        dragListener={false}
         dragConstraints={{ top: 0, bottom: 0 }}
         dragElastic={{ top: 0, bottom: 0.45 }}
         onDragEnd={(_, info) => {
           if (info.offset.y > 110 || info.velocity.y > 650) closeSheet();
         }}
-        className="liquid-glass-sheet relative z-10 mx-auto flex max-h-[86dvh] w-full max-w-[520px] flex-col rounded-t-[30px] px-5 pt-2.5"
+        className="liquid-glass-sheet relative z-10 mx-auto flex max-h-[86dvh] w-full max-w-[520px] flex-col rounded-t-[28px] px-5 pt-2.5"
         style={{ paddingBottom: 'calc(24px + var(--safe-bottom))' }}
       >
-        <div className="mx-auto mb-3 h-[4px] w-10 rounded-full bg-[var(--ink-tertiary)]/40" />
+        {/* Drag handle & header only initiate sheet swipe-to-dismiss */}
+        <div
+          onPointerDown={(e) => dragControls.start(e)}
+          className="cursor-grab touch-none active:cursor-grabbing"
+        >
+          <div className="mx-auto mb-3 h-[4px] w-10 rounded-full bg-[var(--ink-tertiary)]/40" />
 
-        <div className="mb-3.5 flex items-start justify-between gap-2">
-          <div>
-            <p className="text-[10px] font-bold tracking-[0.16em] text-[var(--accent)] uppercase">{meta.eyebrow}</p>
-            <h2 className="font-display text-[25px] leading-tight font-semibold text-[var(--ink-primary)]">
-              {meta.title}
-            </h2>
+          <div className="mb-3.5 flex items-start justify-between gap-2">
+            <div>
+              <p className="text-[11px] font-bold tracking-[0.14em] text-[var(--accent)] uppercase">{meta.eyebrow}</p>
+              <h2 className="font-display text-[25px] leading-tight font-semibold text-[var(--ink-primary)]">
+                {meta.title}
+              </h2>
+            </div>
+            <button
+              type="button"
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={closeSheet}
+              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[var(--surface-sunken)] text-[var(--ink-secondary)]"
+              aria-label={`Close ${meta.title}`}
+            >
+              <X className="h-4.5 w-4.5 shrink-0" />
+            </button>
           </div>
-          <button
-            type="button"
-            onClick={closeSheet}
-            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[var(--surface-sunken)] text-[var(--ink-secondary)]"
-            aria-label={`Close ${meta.title}`}
-          >
-            <X className="h-4.5 w-4.5" />
-          </button>
         </div>
 
-        <div className="no-scrollbar flex-1 overflow-y-auto pb-2">
+        <div className="no-scrollbar flex-1 overflow-y-auto pb-4">
           <Suspense fallback={<p className="py-10 text-center text-[13px] text-[var(--ink-tertiary)]">Loading…</p>}>
             {activeSheet === 'audio' && <AudioStudioSheet />}
             {activeSheet === 'sleep' && <SleepGesturesSheet />}

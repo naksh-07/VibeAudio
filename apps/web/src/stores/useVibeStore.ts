@@ -181,7 +181,7 @@ interface VibeStoreState {
   removeFromQueue(bookId: string): void;
   moveQueueItem(bookId: string, dir: -1 | 1): void;
 
-  addBookmark(label?: string, note?: string, quoteText?: string): Promise<BookmarkItem | null>;
+  addBookmark(label?: string, note?: string, quoteText?: string, overridePositionMs?: number): Promise<BookmarkItem | null>;
   updateBookmark(bookId: string, id: string, partial: Partial<Pick<BookmarkItem, 'label' | 'note' | 'quoteText' | 'positionMs'>>): Promise<void>;
   deleteBookmark(bookId: string, id: string): Promise<void>;
   addCharacter(bookId: string, name: string, roleNote: string, firstHeardMs?: number): Promise<void>;
@@ -217,6 +217,7 @@ let sessionAccumMs = 0;
 let lastTickMs = Date.now();
 let lastSavedProgressMs = 0;
 let toastTimer: number | null = null;
+let autoRewindClearTimer: number | null = null;
 
 function resolveSystemTheme(pref: ThemePreference): 'light' | 'dark' | 'amoled' {
   if (pref === 'light' || pref === 'dark' || pref === 'amoled') return pref;
@@ -596,15 +597,21 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
         state.changeChapter(state.currentChapterIndex + 1, true).catch(() => {});
       } else if (rules?.repeatMode === 'book') {
         state.openBook(state.currentBook, 0, true).catch(() => {});
-      } else if (state.queueBookIds.length > 0) {
+      } else if (state.queueBookIds.length > 0 && rules?.endOfBookAction !== 'library') {
         const nextId = state.queueBookIds[0];
         const nextBook = [...state.localBooks, ...state.catalog].find((b) => b.bookId === nextId);
         if (nextBook) {
           state.removeFromQueue(nextId);
           const auto = rules?.endOfBookAction === 'autoplay_next' || rules?.endOfBookAction === 'autoplay_preserve_dsp';
           state.openBook(nextBook, 0, auto).catch(() => {});
-          state.showToast(`Switched to queued "${nextBook.title}"`);
+          state.showToast(
+            rules?.endOfBookAction === 'autoplay_preserve_dsp'
+              ? `Playing "${nextBook.title}" (DSP preserved)`
+              : `Switched to queued "${nextBook.title}"`
+          );
         }
+      } else if (rules?.endOfBookAction === 'library') {
+        set({ playerOpen: false, activeTab: 'library' });
       }
     });
 
@@ -671,6 +678,8 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
           expiresAtMs: Date.now() + 8000
         };
         set({ lastAutoRewindFeedback: feedback });
+        if (autoRewindClearTimer !== null) window.clearTimeout(autoRewindClearTimer);
+        autoRewindClearTimer = window.setTimeout(() => set({ lastAutoRewindFeedback: null }), 8200);
         s.showToast(`Rewound ${rewindSec}s after pause`, {
           label: 'Undo',
           onClick: () => get().undoAutoRewind()
@@ -974,6 +983,8 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
               expiresAtMs: Date.now() + 8000
             }
           });
+          if (autoRewindClearTimer !== null) window.clearTimeout(autoRewindClearTimer);
+          autoRewindClearTimer = window.setTimeout(() => set({ lastAutoRewindFeedback: null }), 8200);
           s.showToast(`Rewound ${Math.round(rewindMs / 1000)}s after pause`, {
             label: 'Undo',
             onClick: () => get().undoAutoRewind()
@@ -1019,7 +1030,8 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
   async skipBy(deltaSec) {
     const s = get();
     const next = Math.max(0, s.durationMs ? Math.min(s.durationMs, s.positionMs + deltaSec * 1000) : s.positionMs + deltaSec * 1000);
-    await s.seekTo(next, Math.abs(deltaSec) >= 20);
+    // Record jump when in Drive Mode or when skipping >= 20s so Drive Mode Undo always works
+    await s.seekTo(next, s.driveModeOpen || Math.abs(deltaSec) >= 20);
   },
 
   async changeChapter(nextIndex, autoPlay = true) {
@@ -1218,16 +1230,17 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
     setSetting('queueBookIds', list).catch(() => {});
   },
 
-  async addBookmark(label, note = '', quoteText) {
+  async addBookmark(label, note = '', quoteText, overridePositionMs) {
     const s = get();
     if (!s.currentBook) return null;
     const ch = s.currentBook.chapters[s.currentChapterIndex];
+    const targetMs = typeof overridePositionMs === 'number' ? Math.max(0, Math.round(overridePositionMs)) : Math.round(s.positionMs);
     const bm: BookmarkItem = {
       id: `bm_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
       bookId: s.currentBook.bookId,
       chapterIndex: s.currentChapterIndex,
-      fileName: ch?.name,
-      positionMs: Math.round(s.positionMs),
+      fileName: ch?.sourceUri || ch?.name,
+      positionMs: targetMs,
       label: label?.trim() || `Ch ${s.currentChapterIndex + 1} mark`,
       note: note.trim(),
       quoteText: quoteText?.trim() || undefined,

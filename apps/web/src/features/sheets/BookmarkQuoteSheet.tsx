@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { formatTimecode } from '@vibeaudio/core';
 import { Download, Pause, Play, RotateCcw, RotateCw, Trash2 } from 'lucide-react';
+import { VibeToggle } from '../../components/StudioControls.tsx';
 import { renderQuoteCardPng } from '../../domain/quote-card-canvas.ts';
 import { useVibeStore } from '../../stores/useVibeStore.ts';
 
@@ -31,9 +32,8 @@ export function BookmarkQuoteSheet() {
 
   const [label, setLabel] = useState(existing?.label ?? '');
   const [note, setNote] = useState(existing?.note ?? '');
-  const [quoteText, setQuoteText] = useState(
-    existing?.quoteText || existing?.note || 'You have power over your mind — not outside events.'
-  );
+  const [trimmedMs, setTrimmedMs] = useState(existing?.positionMs ?? positionMs);
+  const [quoteText, setQuoteText] = useState(existing?.quoteText || existing?.note || '');
   const [aspect, setAspect] = useState<'1:1' | '9:16'>('1:1');
   const [cardTheme, setCardTheme] = useState<'light' | 'dark' | 'accent'>('light');
   const [watermark, setWatermark] = useState(true);
@@ -43,23 +43,30 @@ export function BookmarkQuoteSheet() {
     if (existing) {
       setLabel(existing.label);
       setNote(existing.note);
-      if (existing.quoteText) setQuoteText(existing.quoteText);
+      setTrimmedMs(existing.positionMs);
+      setQuoteText(existing.quoteText || existing.note || '');
+    } else {
+      setTrimmedMs(positionMs);
     }
-  }, [existing]);
+  }, [existing?.id]);
 
   const handleSaveBookmark = async () => {
     if (!currentBook) return;
     if (existing) {
-      await updateBookmark(currentBook.bookId, existing.id, { label, note, quoteText });
+      await updateBookmark(currentBook.bookId, existing.id, { label, note, quoteText, positionMs: trimmedMs });
       showToast('Bookmark updated');
     } else {
-      await addBookmark(label || `Ch ${currentChapterIndex + 1} mark`, note, quoteText);
+      await addBookmark(label || `Ch ${currentChapterIndex + 1} mark`, note, quoteText, trimmedMs);
     }
     closeSheet();
   };
 
   const handleExportQuote = async () => {
     if (!currentBook) return;
+    if (!quoteText.trim()) {
+      showToast('Enter a quote first');
+      return;
+    }
     setExporting(true);
     try {
       const ch = currentBook.chapters[currentChapterIndex];
@@ -68,15 +75,16 @@ export function BookmarkQuoteSheet() {
         bookTitle: currentBook.title,
         author: currentBook.author,
         chapterLabel: ch?.name || `Chapter ${currentChapterIndex + 1}`,
-        timestampLabel: formatTimecode(existing?.positionMs ?? positionMs),
+        timestampLabel: formatTimecode(trimmedMs),
         aspect,
         theme: cardTheme,
         showWatermark: watermark
       });
+      const slug = currentBook.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `${currentBook.title.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-quote.png`;
+      a.download = `${slug || 'vibeaudio'}-quote.png`;
       a.click();
       URL.revokeObjectURL(url);
       showToast('Quote card PNG saved!');
@@ -125,16 +133,19 @@ export function BookmarkQuoteSheet() {
                 {currentBook.chapters[currentChapterIndex]?.name || `Chapter ${currentChapterIndex + 1}`}
               </span>
               <span className="font-mono-num font-bold text-[var(--accent)]">
-                {formatTimecode(existing?.positionMs ?? positionMs)}
+                {formatTimecode(trimmedMs)}
               </span>
             </div>
             <div className="flex items-center justify-center gap-4">
               <button
                 type="button"
-                onClick={() => previewSeek(-5000)}
+                onClick={() => {
+                  setTrimmedMs((t) => Math.max(0, t - 5000));
+                  previewSeek(-5000);
+                }}
                 className="flex h-11 items-center gap-1 rounded-full bg-[var(--surface-sunken)] px-4 text-[12px] font-bold text-[var(--ink-primary)]"
               >
-                <RotateCcw className="h-4 w-4" /> -5s
+                <RotateCcw className="h-4 w-4 shrink-0" /> -5s
               </button>
               <button
                 type="button"
@@ -142,26 +153,31 @@ export function BookmarkQuoteSheet() {
                 className="flex h-12 w-12 items-center justify-center rounded-full bg-[var(--accent)] text-[var(--accent-ink)]"
                 aria-label={isPlaying ? 'Pause' : 'Play'}
               >
-                {isPlaying ? <Pause className="h-5 w-5 fill-current" /> : <Play className="ml-0.5 h-5 w-5 fill-current" />}
+                {isPlaying ? <Pause className="h-5 w-5 shrink-0 fill-current" /> : <Play className="ml-0.5 h-5 w-5 shrink-0 fill-current" />}
               </button>
               <button
                 type="button"
-                onClick={() => previewSeek(5000)}
+                onClick={() => {
+                  setTrimmedMs((t) => t + 5000);
+                  previewSeek(5000);
+                }}
                 className="flex h-11 items-center gap-1 rounded-full bg-[var(--surface-sunken)] px-4 text-[12px] font-bold text-[var(--ink-primary)]"
               >
-                +5s <RotateCw className="h-4 w-4" />
+                +5s <RotateCw className="h-4 w-4 shrink-0" />
               </button>
             </div>
           </div>
 
           <input
             type="text"
+            aria-label="Bookmark title"
             value={label}
             onChange={(e) => setLabel(e.target.value)}
-            placeholder="Bookmark title (e.g. Stoic Citadel)"
+            placeholder="Bookmark title (e.g. Key moment)"
             className="h-11 rounded-full bg-[var(--surface-sunken)] px-4 text-[13.5px] text-[var(--ink-primary)] focus:outline-none"
           />
           <textarea
+            aria-label="Bookmark note"
             value={note}
             onChange={(e) => setNote(e.target.value)}
             placeholder="Note or excerpt (supports English & हिंदी)..."
@@ -196,32 +212,35 @@ export function BookmarkQuoteSheet() {
 
       {tab === 'quote' && (
         <div className="flex flex-col gap-3">
-          {/* Live Editorial Preview */}
+          {/* Live Editorial Preview matching export aspect */}
           <div
-            className={`flex flex-col justify-between rounded-[22px] p-5 transition-colors ${
+            className={`mx-auto flex w-full flex-col justify-between rounded-[22px] p-5 transition-colors ${
               cardTheme === 'dark'
                 ? 'bg-[#161311] text-[#F5EFE6]'
                 : cardTheme === 'accent'
-                  ? 'bg-[#A93F10] text-[#FAF6EE]'
+                  ? 'bg-[#96370D] text-[#FAF6EE]'
                   : 'border border-[var(--hairline)] bg-[#F8F4EC] text-[#1C1814]'
-            } ${aspect === '9:16' ? 'min-h-[250px]' : 'min-h-[190px]'}`}
+            } ${aspect === '9:16' ? 'aspect-[9/16] max-w-[210px]' : 'aspect-square max-w-[260px]'}`}
           >
-            <span className="font-display text-[36px] leading-none opacity-60">“</span>
-            <p className="font-display my-2 text-[18px] leading-snug font-medium">{quoteText}</p>
+            <span className="font-display text-[34px] leading-none opacity-60">“</span>
+            <p className="font-display my-2 text-[17px] leading-[1.35] font-medium">
+              {quoteText || 'Write or paste a memorable line…'}
+            </p>
             <div className="flex items-end justify-between text-[11px] opacity-80">
               <div>
                 <p className="font-display font-semibold">{currentBook.title}</p>
-                <p className="font-mono-num">{formatTimecode(existing?.positionMs ?? positionMs)}</p>
+                <p className="font-mono-num">{formatTimecode(trimmedMs)}</p>
               </div>
               {watermark && <span className="font-bold tracking-widest uppercase">VibeAudio</span>}
             </div>
           </div>
 
           <textarea
+            aria-label="Quote text"
             value={quoteText}
             onChange={(e) => setQuoteText(e.target.value)}
             rows={2}
-            placeholder="Quote text..."
+            placeholder="Paste or type a quote (EN / हिंदी)..."
             className="rounded-[16px] bg-[var(--surface-sunken)] p-3 text-[13px] text-[var(--ink-primary)] focus:outline-none"
           />
 
@@ -256,10 +275,10 @@ export function BookmarkQuoteSheet() {
             </div>
           </div>
 
-          <label className="flex items-center gap-2 text-[12px] text-[var(--ink-secondary)]">
-            <input type="checkbox" checked={watermark} onChange={(e) => setWatermark(e.target.checked)} />
-            Show subtle VibeAudio watermark
-          </label>
+          <div className="flex items-center justify-between">
+            <span className="text-[12.5px] font-medium text-[var(--ink-secondary)]">Show subtle VibeAudio watermark</span>
+            <VibeToggle checked={watermark} onChange={setWatermark} label="Toggle watermark" />
+          </div>
 
           <button
             type="button"
@@ -267,7 +286,7 @@ export function BookmarkQuoteSheet() {
             onClick={handleExportQuote}
             className="inline-flex h-11 items-center justify-center gap-2 rounded-full bg-[var(--accent)] text-[13.5px] font-semibold text-[var(--accent-ink)]"
           >
-            <Download className="h-4 w-4" /> {exporting ? 'Rendering PNG...' : 'Save Quote Card PNG'}
+            <Download className="h-4 w-4 shrink-0" /> {exporting ? 'Rendering PNG...' : 'Save Quote Card PNG'}
           </button>
         </div>
       )}
@@ -276,8 +295,7 @@ export function BookmarkQuoteSheet() {
         <div className="paper-card flex flex-col gap-2 rounded-[20px] p-5 text-center">
           <p className="font-display text-[19px] font-medium text-[var(--ink-primary)]">Audio Clip Export (15–60s)</p>
           <p className="text-[12.5px] text-[var(--ink-secondary)]">
-            Native .m4a / .opus stream clipping via dev.ffmpegkit-maintained:ffmpeg-kit-full:8.1.7 unlocks in
-            Phase 2 to keep Prototype v1 APK lean.
+            Cut and share short audio snippets directly from any chapter. Coming in a future update.
           </p>
         </div>
       )}

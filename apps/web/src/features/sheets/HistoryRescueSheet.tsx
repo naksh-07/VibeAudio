@@ -1,8 +1,22 @@
 import { formatTimecode } from '@vibeaudio/core';
 import { useVibeStore } from '../../stores/useVibeStore.ts';
 
+function formatRelativeTime(iso: string): string {
+  const mins = Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 60000));
+  if (mins === 0) return 'just now';
+  if (mins < 60) return `${mins}m ago`;
+  const hrs = Math.round(mins / 60);
+  if (hrs < 48) return `${hrs}h ago`;
+  return `${Math.round(hrs / 24)}d ago`;
+}
+
 export function HistoryRescueSheet() {
-  const { historyStack, catalog, localBooks, openBook, seekTo, closeSheet } = useVibeStore();
+  const historyStack = useVibeStore((s) => s.historyStack);
+  const catalog = useVibeStore((s) => s.catalog);
+  const localBooks = useVibeStore((s) => s.localBooks);
+  const openBook = useVibeStore((s) => s.openBook);
+  const seekTo = useVibeStore((s) => s.seekTo);
+  const closeSheet = useVibeStore((s) => s.closeSheet);
   const allBooks = [...localBooks, ...catalog];
 
   if (historyStack.length === 0) {
@@ -17,34 +31,34 @@ export function HistoryRescueSheet() {
     <div className="flex flex-col gap-2">
       {historyStack.map((ev) => {
         const book = allBooks.find((b) => b.bookId === ev.bookId);
-        const minsAgo = Math.max(0, Math.round((Date.now() - Date.parse(ev.timestamp)) / 60000));
         return (
           <div key={ev.id} className="paper-card flex items-center justify-between gap-3 rounded-[16px] px-3.5 py-3">
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-2">
-                <span className="rounded-full bg-[var(--accent-soft)] px-2 py-0.5 text-[9.5px] font-bold uppercase text-[var(--accent)]">
-                  {ev.reason.replace('_', ' ')}
+                <span className="rounded-full bg-[var(--accent-soft)] px-2.5 py-0.5 text-[11px] font-bold uppercase text-[var(--accent)]">
+                  {ev.reason.replaceAll('_', ' ')}
                 </span>
-                <span className="font-mono-num text-[10.5px] text-[var(--ink-tertiary)]">
-                  {minsAgo === 0 ? 'just now' : `${minsAgo}m ago`}
+                <span className="font-mono-num text-[11px] text-[var(--ink-tertiary)]">
+                  {formatRelativeTime(ev.timestamp)}
                 </span>
               </div>
-              <p className="font-display mt-1 truncate text-[15px] font-semibold text-[var(--ink-primary)]">
-                {book?.title ?? 'Audiobook'} · Ch {ev.chapterIndex + 1}
+              <p className="font-display mt-1 truncate text-[15px] leading-[1.3] font-semibold text-[var(--ink-primary)]">
+                {book?.title ?? 'Book unavailable'} · Ch {ev.chapterIndex + 1}
               </p>
-              <p className="font-mono-num text-[11px] text-[var(--ink-secondary)]">{formatTimecode(ev.positionMs)}</p>
+              <p className="font-mono-num text-[11.5px] text-[var(--ink-secondary)]">{formatTimecode(ev.positionMs)}</p>
             </div>
             <button
               type="button"
+              disabled={!book}
               onClick={() => {
                 if (book) {
                   openBook(book, ev.chapterIndex, true).then(() => seekTo(ev.positionMs, false));
                   closeSheet();
                 }
               }}
-              className="h-9 shrink-0 rounded-full bg-[var(--accent)] px-3.5 text-[11.5px] font-semibold text-[var(--accent-ink)]"
+              className="h-10 shrink-0 rounded-full bg-[var(--accent)] px-3.5 text-[12px] font-semibold text-[var(--accent-ink)] disabled:opacity-40"
             >
-              Jump Here
+              {book ? 'Jump' : 'Removed'}
             </button>
           </div>
         );

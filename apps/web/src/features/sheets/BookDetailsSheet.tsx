@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { Download, Sparkles, Upload } from 'lucide-react';
+import { Download, FileDown, Play, Trash2, Upload, Wand2 } from 'lucide-react';
+import { isAndroidNative } from '../../adapters/capacitor-native-adapter.ts';
 import { lookupOpenLibraryMetadata, type EnrichedBookPreview } from '../../adapters/metadata-enrichment.ts';
 import { HardcoverJacket } from '../../components/HardcoverJacket.tsx';
 import { useVibeStore } from '../../stores/useVibeStore.ts';
@@ -11,6 +12,11 @@ export function BookDetailsSheet() {
     localBooks,
     catalog,
     progressMap,
+    offlineMap,
+    openBook,
+    closeSheet,
+    downloadChapter,
+    deleteOfflineBook,
     updateBookMetadata,
     setManualBookStatus,
     addToQueue,
@@ -45,6 +51,10 @@ export function BookDetailsSheet() {
   }
 
   const prog = progressMap[book.bookId];
+  const activeStatus = prog?.status ?? 'new';
+  const hasOffline = Object.keys(offlineMap).some(
+    (k) => k.startsWith(`${book.bookId}:`) && offlineMap[k].status === 'downloaded'
+  );
 
   const handleEnrich = async () => {
     setLoadingMeta(true);
@@ -103,15 +113,52 @@ export function BookDetailsSheet() {
         </div>
       </div>
 
+      {/* Primary Play & Offline Controls */}
+      <div className="flex gap-2">
+        <button
+          type="button"
+          onClick={() => {
+            openBook(book, undefined, true);
+            closeSheet();
+          }}
+          className="inline-flex h-11 flex-1 items-center justify-center gap-2 rounded-full bg-[var(--accent)] text-[13px] font-semibold text-[var(--accent-ink)]"
+        >
+          <Play className="h-4 w-4 shrink-0 fill-current" /> {prog ? 'Continue Listening' : 'Play Audiobook'}
+        </button>
+        {book.sourceKind === 'cloud' && isAndroidNative() && (
+          hasOffline ? (
+            <button
+              type="button"
+              onClick={() => deleteOfflineBook(book.bookId)}
+              aria-label="Remove offline files"
+              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[var(--danger-soft)] text-[var(--danger)]"
+            >
+              <Trash2 className="h-4.5 w-4.5 shrink-0" />
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => downloadChapter(book, prog?.chapterIndex ?? 0)}
+              aria-label="Download current chapter offline"
+              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[var(--surface-sunken)] text-[var(--ink-primary)]"
+            >
+              <Download className="h-4.5 w-4.5 shrink-0" />
+            </button>
+          )
+        )}
+      </div>
+
       {/* State & Queue */}
-      <div className="flex gap-1.5">
+      <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="Book status">
         {(['new', 'started', 'finished'] as const).map((st) => (
           <button
             key={st}
             type="button"
+            role="tab"
+            aria-selected={activeStatus === st}
             onClick={() => setManualBookStatus(book.bookId, st)}
-            className={`h-9 flex-1 rounded-full text-[11.5px] font-semibold capitalize ${
-              prog?.status === st
+            className={`min-h-[38px] flex-1 rounded-full text-[12px] font-semibold capitalize ${
+              activeStatus === st
                 ? 'bg-[var(--accent)] text-[var(--accent-ink)]'
                 : 'bg-[var(--surface-sunken)] text-[var(--ink-secondary)]'
             }`}
@@ -122,7 +169,7 @@ export function BookDetailsSheet() {
         <button
           type="button"
           onClick={() => addToQueue(book.bookId)}
-          className="h-9 rounded-full bg-[var(--accent-soft)] px-3 text-[11.5px] font-bold text-[var(--accent)]"
+          className="min-h-[38px] rounded-full bg-[var(--accent-soft)] px-3.5 text-[12px] font-bold text-[var(--accent)]"
         >
           + Queue
         </button>
@@ -134,28 +181,39 @@ export function BookDetailsSheet() {
           type="button"
           disabled={loadingMeta}
           onClick={handleEnrich}
-          className="inline-flex h-10 flex-1 items-center justify-center gap-1.5 rounded-full bg-[var(--accent)] text-[12.5px] font-semibold text-[var(--accent-ink)] disabled:opacity-50"
+          className="inline-flex h-11 flex-1 items-center justify-center gap-1.5 rounded-full bg-[var(--surface-sunken)] text-[12.5px] font-semibold text-[var(--ink-primary)] disabled:opacity-50"
         >
-          <Sparkles className="h-3.5 w-3.5" /> {loadingMeta ? 'Fetching...' : 'Enrich (OpenLibrary)'}
+          <Wand2 className="h-4 w-4 shrink-0 text-[var(--accent)]" /> {loadingMeta ? 'Fetching...' : 'Lookup Metadata'}
         </button>
         <button
           type="button"
           onClick={() => setEditing(!editing)}
-          className="h-10 rounded-full bg-[var(--surface-sunken)] px-4 text-[12.5px] font-semibold text-[var(--ink-primary)]"
+          className="h-11 rounded-full bg-[var(--surface-sunken)] px-4 text-[12.5px] font-semibold text-[var(--ink-primary)]"
         >
           {editing ? 'Cancel' : 'Edit Tags'}
         </button>
       </div>
 
       {preview && (
-        <div className="paper-card flex flex-col gap-2.5 rounded-[18px] border border-[var(--accent)]/35 p-3.5">
+        <div className="paper-card flex flex-col gap-2.5 rounded-[20px] border border-[var(--accent)]/35 p-3.5">
           <p className="text-[11px] font-bold tracking-wider text-[var(--accent)] uppercase">
             OpenLibrary Match Preview
           </p>
-          <p className="font-display text-[17px] font-semibold text-[var(--ink-primary)]">
-            {preview.title} {preview.publishYear ? `(${preview.publishYear})` : ''}
-          </p>
-          {preview.author && <p className="text-[12px] text-[var(--ink-secondary)]">{preview.author}</p>}
+          <div className="flex items-start gap-3">
+            {preview.coverUrl && (
+              <img
+                src={preview.coverUrl}
+                alt={preview.title || 'Preview cover'}
+                className="h-16 w-11 shrink-0 rounded-[6px] object-cover"
+              />
+            )}
+            <div className="min-w-0 flex-1">
+              <p className="font-display text-[17px] font-semibold text-[var(--ink-primary)]">
+                {preview.title} {preview.publishYear ? `(${preview.publishYear})` : ''}
+              </p>
+              {preview.author && <p className="text-[12px] text-[var(--ink-secondary)]">{preview.author}</p>}
+            </div>
+          </div>
           {preview.description && (
             <p className="line-clamp-3 text-[12px] leading-relaxed text-[var(--ink-secondary)]">{preview.description}</p>
           )}
@@ -187,18 +245,18 @@ export function BookDetailsSheet() {
       )}
 
       {editing && (
-        <div className="paper-card flex flex-col gap-2 rounded-[18px] p-3.5">
-          <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Title" className="h-9 rounded-full bg-[var(--surface-sunken)] px-3.5 text-[13px] text-[var(--ink-primary)]" />
-          <input value={author} onChange={(e) => setAuthor(e.target.value)} placeholder="Author" className="h-9 rounded-full bg-[var(--surface-sunken)] px-3.5 text-[13px] text-[var(--ink-primary)]" />
-          <input value={narrator} onChange={(e) => setNarrator(e.target.value)} placeholder="Narrator" className="h-9 rounded-full bg-[var(--surface-sunken)] px-3.5 text-[13px] text-[var(--ink-primary)]" />
-          <input value={series} onChange={(e) => setSeries(e.target.value)} placeholder="Series name" className="h-9 rounded-full bg-[var(--surface-sunken)] px-3.5 text-[13px] text-[var(--ink-primary)]" />
+        <div className="paper-card flex flex-col gap-2 rounded-[20px] p-3.5">
+          <input aria-label="Book title" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Title" className="h-10 rounded-full bg-[var(--surface-sunken)] px-3.5 text-[13px] text-[var(--ink-primary)]" />
+          <input aria-label="Author" value={author} onChange={(e) => setAuthor(e.target.value)} placeholder="Author" className="h-10 rounded-full bg-[var(--surface-sunken)] px-3.5 text-[13px] text-[var(--ink-primary)]" />
+          <input aria-label="Narrator" value={narrator} onChange={(e) => setNarrator(e.target.value)} placeholder="Narrator" className="h-10 rounded-full bg-[var(--surface-sunken)] px-3.5 text-[13px] text-[var(--ink-primary)]" />
+          <input aria-label="Series name" value={series} onChange={(e) => setSeries(e.target.value)} placeholder="Series name" className="h-10 rounded-full bg-[var(--surface-sunken)] px-3.5 text-[13px] text-[var(--ink-primary)]" />
           <button
             type="button"
             onClick={async () => {
               await updateBookMetadata(book.bookId, { title, author, narrator, series });
               setEditing(false);
             }}
-            className="h-10 rounded-full bg-[var(--accent)] text-[12.5px] font-semibold text-[var(--accent-ink)]"
+            className="h-11 rounded-full bg-[var(--accent)] text-[13px] font-semibold text-[var(--accent-ink)]"
           >
             Save Metadata
           </button>
@@ -213,22 +271,22 @@ export function BookDetailsSheet() {
       )}
 
       {/* SABP Sidecar Migration */}
-      <div className="paper-card flex flex-col gap-2.5 rounded-[18px] p-3.5">
-        <p className="text-[12px] font-semibold text-[var(--ink-primary)]">SABP XML Sidecars (Portable)</p>
+      <div className="paper-card flex flex-col gap-2.5 rounded-[20px] p-3.5">
+        <p className="text-[12.5px] font-semibold text-[var(--ink-primary)]">SABP XML Sidecars (Portable)</p>
         <div className="grid grid-cols-2 gap-2">
           <button
             type="button"
             onClick={() => handleExportXml('bookmarks')}
-            className="inline-flex h-9 items-center justify-center gap-1 rounded-full bg-[var(--surface-sunken)] text-[11.5px] font-semibold text-[var(--ink-primary)]"
+            className="inline-flex h-10 items-center justify-center gap-1 rounded-full bg-[var(--surface-sunken)] text-[12px] font-semibold text-[var(--ink-primary)]"
           >
-            <Download className="h-3.5 w-3.5" /> Bookmarks XML
+            <FileDown className="h-3.5 w-3.5 shrink-0" /> Bookmarks XML
           </button>
           <button
             type="button"
             onClick={() => handleExportXml('characters')}
-            className="inline-flex h-9 items-center justify-center gap-1 rounded-full bg-[var(--surface-sunken)] text-[11.5px] font-semibold text-[var(--ink-primary)]"
+            className="inline-flex h-10 items-center justify-center gap-1 rounded-full bg-[var(--surface-sunken)] text-[12px] font-semibold text-[var(--ink-primary)]"
           >
-            <Download className="h-3.5 w-3.5" /> Characters XML
+            <FileDown className="h-3.5 w-3.5 shrink-0" /> Characters XML
           </button>
         </div>
         <input
@@ -239,10 +297,14 @@ export function BookDetailsSheet() {
           onChange={async (e) => {
             const file = e.target.files?.[0];
             if (file) {
-              const xml = await file.text();
-              const kind = xml.includes('<character>') ? 'characters' : 'bookmarks';
-              const n = await importSabpXmlForBook(book.bookId, kind, xml);
-              showToast(`Imported ${n} ${kind} from SABP XML`);
+              try {
+                const xml = await file.text();
+                const kind = xml.includes('<character') ? 'characters' : 'bookmarks';
+                const n = await importSabpXmlForBook(book.bookId, kind, xml);
+                showToast(n > 0 ? `Imported ${n} ${kind} from SABP XML` : 'No valid entries found in XML');
+              } catch {
+                showToast('Could not read XML file');
+              }
             }
             e.target.value = '';
           }}
@@ -250,9 +312,9 @@ export function BookDetailsSheet() {
         <button
           type="button"
           onClick={() => xmlRef.current?.click()}
-          className="inline-flex h-9 items-center justify-center gap-1.5 rounded-full bg-[var(--accent-soft)] text-[11.5px] font-semibold text-[var(--accent)]"
+          className="inline-flex h-10 items-center justify-center gap-1.5 rounded-full bg-[var(--accent-soft)] text-[12px] font-semibold text-[var(--accent)]"
         >
-          <Upload className="h-3.5 w-3.5" /> Import *.sabp.xml
+          <Upload className="h-3.5 w-3.5 shrink-0" /> Import *.sabp.xml
         </button>
       </div>
     </div>

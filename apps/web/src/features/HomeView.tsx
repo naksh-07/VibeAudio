@@ -4,9 +4,9 @@ import {
   ArrowUp,
   Bookmark,
   FolderPlus,
+  History,
   Moon,
   Play,
-  RotateCcw,
   Search,
   Sparkles,
   Sun,
@@ -26,6 +26,7 @@ function dateStamp(): string {
 
 export function HomeView() {
   const catalog = useVibeStore((s) => s.catalog);
+  const catalogLoading = useVibeStore((s) => s.catalogLoading);
   const localBooks = useVibeStore((s) => s.localBooks);
   const safFolders = useVibeStore((s) => s.safFolders);
   const queueBookIds = useVibeStore((s) => s.queueBookIds);
@@ -59,6 +60,7 @@ export function HomeView() {
 
   // Local-first priority: active book -> started local -> first local -> started cloud -> first cloud
   const heroBook = currentBook || startedLocal[0] || localBooks[0] || startedAll[0] || catalog[0] || null;
+  const pickedUpBooks = startedAll.filter((b) => b.bookId !== heroBook?.bookId);
   const heroProg = heroBook ? progressMap[heroBook.bookId] : undefined;
   const heroRatio =
     heroProg && heroProg.durationMs > 0 ? Math.min(1, heroProg.positionMs / heroProg.durationMs) : 0;
@@ -88,10 +90,10 @@ export function HomeView() {
 
         <header className="relative z-10 flex items-end justify-between">
           <div>
-            <p className="text-[10px] font-bold tracking-[0.18em] text-[var(--ink-tertiary)] uppercase">
+            <p className="text-[11px] font-bold tracking-[0.16em] text-[var(--ink-tertiary)] uppercase">
               {dateStamp()}
             </p>
-            <h1 className="font-display mt-0.5 text-[36px] leading-[1.0] font-medium text-[var(--ink-primary)]">
+            <h1 className="font-display mt-0.5 text-[36px] leading-[1.05] font-medium text-[var(--ink-primary)]">
               Listen<span className="text-[var(--accent)]">.</span>
             </h1>
           </div>
@@ -115,12 +117,19 @@ export function HomeView() {
           </div>
         </header>
 
-        {/* Subtle streak & time-saved pill */}
-        {(uniqueDays > 0 || totalSavedMs > 60_000) && (
+        {/* Streak & time-saved pills rendered independently so "0d streak" never shows */}
+        {(uniqueDays > 0 || totalSavedMs >= 60_000) && (
           <div className="relative z-10 mt-2.5 flex flex-wrap gap-2">
-            <span className="font-mono-num inline-flex items-center gap-1.5 rounded-full bg-[var(--accent-soft)] px-3 py-1 text-[10.5px] font-bold text-[var(--accent)]">
-              {uniqueDays}d streak{totalSavedMs >= 60_000 ? ` · ${formatDurationCompact(totalSavedMs)} saved` : ''}
-            </span>
+            {uniqueDays > 0 && (
+              <span className="font-mono-num inline-flex items-center gap-1.5 rounded-full bg-[var(--accent-soft)] px-3 py-1 text-[11px] font-bold text-[var(--accent)]">
+                {uniqueDays}d streak
+              </span>
+            )}
+            {totalSavedMs >= 60_000 && (
+              <span className="font-mono-num inline-flex items-center gap-1.5 rounded-full bg-[var(--surface-sunken)] px-3 py-1 text-[11px] font-semibold text-[var(--ink-secondary)]">
+                {formatDurationCompact(totalSavedMs)} saved
+              </span>
+            )}
           </div>
         )}
 
@@ -143,12 +152,12 @@ export function HomeView() {
               />
             </button>
 
-            <div className="flex min-w-0 flex-1 flex-col gap-2 pb-1">
-              <p className="text-[10px] font-bold tracking-[0.16em] text-[var(--accent)] uppercase">
+            <div className="flex min-w-0 flex-1 flex-col gap-1.5 pb-0.5">
+              <p className="text-[11px] font-bold tracking-[0.14em] text-[var(--accent)] uppercase">
                 {heroBook.sourceKind === 'local' ? 'On Phone' : 'Cloud'} ·{' '}
                 {heroProg ? `Ch ${heroProg.chapterIndex + 1}` : 'Ready'}
               </p>
-              <h2 className="font-display line-clamp-2 text-[26px] leading-[1.06] font-semibold text-[var(--ink-primary)]">
+              <h2 className="font-display line-clamp-2 text-[24px] leading-[1.2] font-semibold text-[var(--ink-primary)]">
                 {heroBook.title}
               </h2>
               <p className="font-display truncate text-[14px] italic text-[var(--ink-secondary)]">
@@ -156,7 +165,7 @@ export function HomeView() {
               </p>
 
               {heroProg && (
-                <div className="flex flex-col gap-1.5 pt-0.5">
+                <div className="flex flex-col gap-1 pt-0.5">
                   <div className="h-[2.5px] w-full overflow-hidden rounded-full bg-[var(--rule-strong)]">
                     <div
                       className="h-full rounded-full bg-[var(--accent)]"
@@ -166,7 +175,7 @@ export function HomeView() {
                   <button
                     type="button"
                     onClick={cycleReadoutMode}
-                    className="font-mono-num w-fit text-[10.5px] font-medium text-[var(--ink-tertiary)] underline decoration-dotted underline-offset-2"
+                    className="font-mono-num min-h-[30px] w-fit text-left text-[11px] font-medium text-[var(--ink-tertiary)] underline decoration-dotted underline-offset-2"
                     title="Tap to toggle chapter / book time left"
                   >
                     {formatProgressReadout({
@@ -182,38 +191,37 @@ export function HomeView() {
               )}
 
               {lastAutoRewindFeedback && Date.now() < lastAutoRewindFeedback.expiresAtMs && (
-                <span className="font-mono-num inline-flex w-fit items-center gap-1 rounded-full bg-[var(--surface-sunken)] px-2.5 py-0.5 text-[10px] font-semibold text-[var(--accent)]">
-                  <RotateCcw className="h-2.5 w-2.5" /> Auto-rewound {lastAutoRewindFeedback.rewindSec}s
+                <span className="font-mono-num inline-flex w-fit items-center gap-1 rounded-full bg-[var(--surface-sunken)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--accent)]">
+                  <History className="h-3 w-3 shrink-0" /> Auto-rewound {lastAutoRewindFeedback.rewindSec}s
                 </span>
               )}
 
-              <div className="mt-1 flex items-center gap-1.5">
+              <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
                 <button
                   type="button"
                   onClick={() => openBook(heroBook, undefined, true)}
-                  className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-full bg-[var(--accent)] px-4 text-[12.5px] font-semibold text-[var(--accent-ink)] shadow-[0_8px_20px_var(--accent-glow)] transition active:scale-95"
+                  className="inline-flex h-11 shrink-0 items-center gap-1.5 rounded-full bg-[var(--accent)] px-4 text-[13px] font-semibold text-[var(--accent-ink)] shadow-[0_8px_20px_var(--accent-glow)] transition active:scale-95"
                 >
                   <Play className="h-3.5 w-3.5 shrink-0 fill-current" />
                   {heroProg ? 'Continue' : 'Begin'}
                 </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (currentBook) addBookmark();
-                    else openBook(heroBook, undefined, false);
-                  }}
-                  className="liquid-glass flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-[var(--ink-primary)]"
-                  aria-label="Quick bookmark"
-                >
-                  <Bookmark className="h-4 w-4" />
-                </button>
+                {currentBook && (
+                  <button
+                    type="button"
+                    onClick={() => addBookmark()}
+                    className="liquid-glass flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-[var(--ink-primary)]"
+                    aria-label="Quick bookmark"
+                  >
+                    <Bookmark className="h-4 w-4 shrink-0" />
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => openSheet('subai', 'ai')}
-                  className="liquid-glass flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-[var(--accent)]"
+                  className="liquid-glass flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-[var(--accent)]"
                   aria-label="Subtitles and AI Companion"
                 >
-                  <Sparkles className="h-4 w-4" />
+                  <Sparkles className="h-4 w-4 shrink-0" />
                 </button>
               </div>
             </div>
@@ -227,8 +235,8 @@ export function HomeView() {
       <section className="flex flex-col gap-3 px-5">
         <div className="flex items-baseline justify-between">
           <div>
-            <p className="text-[9.5px] font-bold tracking-[0.16em] text-[var(--ink-tertiary)] uppercase">
-              On This Phone · {safFolders.length} folder{safFolders.length === 1 ? '' : 's'} · {catalog.length} cloud
+            <p className="text-[11px] font-bold tracking-[0.14em] text-[var(--ink-tertiary)] uppercase">
+              On This Phone · {safFolders.length} folder{safFolders.length === 1 ? '' : 's'}
             </p>
             <h2 className="font-display text-[21px] leading-tight font-medium text-[var(--ink-primary)]">
               Local Library
@@ -237,7 +245,7 @@ export function HomeView() {
           <button
             type="button"
             onClick={() => setTab('library')}
-            className="min-h-[40px] text-[12px] font-semibold text-[var(--accent)]"
+            className="min-h-[44px] text-[12px] font-semibold text-[var(--accent)]"
           >
             {localBooks.length > 0 ? `All ${localBooks.length}` : 'Open Library'}
           </button>
@@ -280,20 +288,20 @@ export function HomeView() {
         )}
       </section>
 
-      {/* Started Books Rail */}
-      {startedAll.length > 0 && (
-        <section className="flex flex-col gap-4">
+      {/* Started Books Rail (deduplicated from Hero) */}
+      {pickedUpBooks.length > 0 && (
+        <section className="flex flex-col gap-3">
           <div className="flex items-baseline justify-between px-5">
             <div>
-              <p className="text-[9.5px] font-bold tracking-[0.16em] text-[var(--ink-tertiary)] uppercase">In Progress</p>
-              <h2 className="font-display text-[23px] leading-tight font-medium text-[var(--ink-primary)]">Picked Up</h2>
+              <p className="text-[11px] font-bold tracking-[0.14em] text-[var(--ink-tertiary)] uppercase">In Progress</p>
+              <h2 className="font-display text-[22px] leading-tight font-medium text-[var(--ink-primary)]">Picked Up</h2>
             </div>
-            <button type="button" onClick={() => setTab('library')} className="text-[12px] font-semibold text-[var(--accent)]">
+            <button type="button" onClick={() => setTab('library')} className="min-h-[44px] text-[12px] font-semibold text-[var(--accent)]">
               Manage
             </button>
           </div>
-          <div className="no-scrollbar flex gap-4 overflow-x-auto px-5 pb-3">
-            {startedAll.slice(0, 12).map((b) => (
+          <div className="no-scrollbar flex gap-4 overflow-x-auto px-5 pb-2">
+            {pickedUpBooks.slice(0, 12).map((b) => (
               <BookCard
                 key={b.bookId}
                 book={b}
@@ -331,27 +339,27 @@ export function HomeView() {
                     type="button"
                     disabled={idx === 0}
                     onClick={() => moveQueueItem(b.bookId, -1)}
-                    className="flex h-8 w-8 items-center justify-center rounded-full bg-[var(--surface-sunken)] text-[var(--ink-secondary)] disabled:opacity-30"
+                    className="flex h-10 w-10 items-center justify-center rounded-full bg-[var(--surface-sunken)] text-[var(--ink-secondary)] disabled:opacity-30"
                     aria-label="Move up"
                   >
-                    <ArrowUp className="h-3.5 w-3.5" />
+                    <ArrowUp className="h-4 w-4 shrink-0" />
                   </button>
                   <button
                     type="button"
                     disabled={idx === queueBooks.length - 1}
                     onClick={() => moveQueueItem(b.bookId, 1)}
-                    className="flex h-8 w-8 items-center justify-center rounded-full bg-[var(--surface-sunken)] text-[var(--ink-secondary)] disabled:opacity-30"
+                    className="flex h-10 w-10 items-center justify-center rounded-full bg-[var(--surface-sunken)] text-[var(--ink-secondary)] disabled:opacity-30"
                     aria-label="Move down"
                   >
-                    <ArrowDown className="h-3.5 w-3.5" />
+                    <ArrowDown className="h-4 w-4 shrink-0" />
                   </button>
                   <button
                     type="button"
                     onClick={() => removeFromQueue(b.bookId)}
-                    className="flex h-8 w-8 items-center justify-center rounded-full text-[var(--danger)]"
+                    className="flex h-10 w-10 items-center justify-center rounded-full text-[var(--danger)]"
                     aria-label="Remove from queue"
                   >
-                    <Trash2 className="h-3.5 w-3.5" />
+                    <Trash2 className="h-4 w-4 shrink-0" />
                   </button>
                 </div>
               </div>
@@ -362,22 +370,32 @@ export function HomeView() {
 
       <div className="mx-5 h-px bg-[var(--hairline)]" />
 
-      {/* Secondary Cloud Shelf */}
-      <section className="flex flex-col gap-4 px-5">
+      {/* Cloud Library Shelf */}
+      <section className="flex flex-col gap-3 px-5">
         <div className="flex items-baseline justify-between">
           <div>
-            <p className="text-[9.5px] font-bold tracking-[0.16em] text-[var(--ink-tertiary)] uppercase">
-              Secondary · Cloud Catalog
+            <p className="text-[11px] font-bold tracking-[0.14em] text-[var(--ink-tertiary)] uppercase">
+              Cloud Library
             </p>
-            <h2 className="font-display text-[23px] leading-tight font-medium text-[var(--ink-primary)]">
+            <h2 className="font-display text-[22px] leading-tight font-medium text-[var(--ink-primary)]">
               Curated Shelf
             </h2>
           </div>
-          <button type="button" onClick={() => setTab('library')} className="text-[12px] font-semibold text-[var(--accent)]">
+          <button type="button" onClick={() => setTab('library')} className="min-h-[44px] text-[12px] font-semibold text-[var(--accent)]">
             Browse
           </button>
         </div>
-        {catalogError && catalog.length === 0 ? (
+        {catalogLoading && catalog.length === 0 ? (
+          <div className="grid grid-cols-3 gap-x-3.5 gap-y-6">
+            {Array.from({ length: 6 }).map((_, idx) => (
+              <div key={idx} className="flex flex-col gap-2">
+                <div className="aspect-[2/3] w-full animate-pulse rounded-[8px] bg-[var(--surface-sunken)]" />
+                <div className="h-3 w-4/5 animate-pulse rounded bg-[var(--surface-sunken)]" />
+                <div className="h-2.5 w-3/5 animate-pulse rounded bg-[var(--surface-sunken)]" />
+              </div>
+            ))}
+          </div>
+        ) : catalogError && catalog.length === 0 ? (
           <div className="paper-card flex items-center justify-between gap-3 rounded-[18px] p-4">
             <p className="text-[12.5px] text-[var(--ink-secondary)]">Couldn&apos;t load cloud catalog (offline?)</p>
             <button

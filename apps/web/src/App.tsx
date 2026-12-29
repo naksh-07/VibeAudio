@@ -100,20 +100,28 @@ export function App() {
           )}
 
           <main className="relative z-10">
-            {activeTab === 'listen' && <HomeView />}
-            {activeTab === 'library' && <LibraryView />}
-            {activeTab === 'notes' && <NotesView />}
-            {activeTab === 'you' && <StatsSettingsView />}
+            <div className={activeTab === 'listen' ? '' : 'hidden'}>
+              <HomeView />
+            </div>
+            <div className={activeTab === 'library' ? '' : 'hidden'}>
+              <LibraryView />
+            </div>
+            <div className={activeTab === 'notes' ? '' : 'hidden'}>
+              <NotesView />
+            </div>
+            <div className={activeTab === 'you' ? '' : 'hidden'}>
+              <StatsSettingsView />
+            </div>
           </main>
 
-          {/* Clean bottom chrome floor eliminating leaked content between/under dock, tab bar & 3-button nav */}
+          {/* Smooth multi-stop bottom floor eliminating leaks & harsh banding */}
           {!playerOpen && !driveModeOpen && (
             <div
               aria-hidden="true"
               className="pointer-events-none fixed inset-x-0 bottom-0 z-30"
               style={{
-                height: 'calc(182px + var(--safe-bottom))',
-                background: 'linear-gradient(180deg, transparent 0%, var(--canvas) 22%, var(--canvas) 100%)'
+                height: 'calc(184px + var(--safe-bottom))',
+                background: 'linear-gradient(180deg, transparent 0%, color-mix(in srgb, var(--canvas) 78%, transparent) 38%, var(--canvas) 74%, var(--canvas) 100%)'
               }}
             />
           )}
@@ -123,21 +131,25 @@ export function App() {
 
           <AnimatePresence>{playerOpen && <NowPlayingView />}</AnimatePresence>
           <AnimatePresence>{activeSheet && <PlayerSheets />}</AnimatePresence>
-          {driveModeOpen && <DriveModeView />}
+          <AnimatePresence>{driveModeOpen && <DriveModeView />}</AnimatePresence>
 
           {toastMessage && (
             <div
               role="status"
               aria-live="polite"
-              className="liquid-glass fixed left-1/2 z-[80] flex -translate-x-1/2 items-center gap-3 rounded-full px-4 py-2 text-[12.5px] font-semibold text-[var(--ink-primary)] whitespace-nowrap"
-              style={{ bottom: playerOpen ? 'calc(92px + var(--safe-bottom))' : 'calc(158px + var(--safe-bottom))' }}
+              className="liquid-glass fixed left-1/2 z-[80] flex max-w-[calc(100vw-32px)] -translate-x-1/2 items-center gap-2.5 rounded-[22px] px-4 py-2 text-center text-[12.5px] leading-snug font-semibold text-[var(--ink-primary)]"
+              style={
+                playerOpen
+                  ? { top: 'calc(66px + var(--safe-top))' }
+                  : { bottom: 'calc(162px + var(--safe-bottom))' }
+              }
             >
               <span>{toastMessage}</span>
               {toastAction && (
                 <button
                   type="button"
                   onClick={toastAction.onClick}
-                  className="rounded-full bg-[var(--accent)] px-2.5 py-0.5 text-[11px] font-bold text-[var(--accent-ink)]"
+                  className="min-h-[34px] shrink-0 rounded-full bg-[var(--accent)] px-3 text-[11.5px] font-bold text-[var(--accent-ink)]"
                 >
                   {toastAction.label}
                 </button>
