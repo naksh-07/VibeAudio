@@ -175,7 +175,7 @@ export function LibraryView() {
           {sourceTab === 'local' ? 'No local audiobooks added yet.' : 'No books match your filter.'}
         </div>
       ) : layout === 'grid' ? (
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid grid-cols-3 gap-x-3.5 gap-y-6">
           {filtered.map((b) => (
             <BookCard
               key={b.bookId}

@@ -2,6 +2,7 @@ import { useRef } from 'react';
 import { FolderPlus, ImagePlus, RefreshCw, Trash2 } from 'lucide-react';
 import { isAndroidNative } from '../adapters/capacitor-native-adapter.ts';
 import { buildFallbackCoverSvg } from '../domain/cover-palette.ts';
+import { VibeToggle } from '../components/StudioControls.tsx';
 import { useVibeStore } from '../stores/useVibeStore.ts';
 
 function formatBytes(bytes: number): string {
@@ -59,18 +60,17 @@ export function OnDeviceView() {
         <div className="h-2 w-full overflow-hidden rounded-full bg-[var(--surface-sunken)]">
           <div className="h-full rounded-full bg-[var(--accent)] transition-[width]" style={{ width: `${Math.max(2, pct)}%` }} />
         </div>
-        <label className="flex cursor-pointer items-center justify-between pt-1">
+        <div className="flex items-center justify-between pt-1">
           <div>
             <p className="text-[13.5px] font-semibold text-[var(--ink-primary)]">Auto-delete finished chapters</p>
             <p className="text-[11.5px] text-[var(--ink-secondary)]">Off by default (manual delete)</p>
           </div>
-          <input
-            type="checkbox"
+          <VibeToggle
             checked={autoDeleteFinished}
-            onChange={(e) => setStoragePrefs({ autoDeleteFinished: e.target.checked })}
-            className="h-5 w-5 accent-[var(--accent)]"
+            onChange={(v) => setStoragePrefs({ autoDeleteFinished: v })}
+            label="Toggle auto-delete finished chapters"
           />
-        </label>
+        </div>
         <div className="flex items-center justify-between pt-1">
           <span className="text-[13px] font-medium text-[var(--ink-secondary)]">Cache cap</span>
           <div className="flex gap-1.5">

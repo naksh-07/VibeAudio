@@ -1,5 +1,5 @@
-import { formatTimecode } from '@vibeaudio/core';
 import { motion } from 'framer-motion';
+import { Haptics, ImpactStyle } from '@capacitor/haptics';
 import {
   Bookmark,
   Car,
@@ -17,7 +17,9 @@ import {
   Undo2,
   Users
 } from 'lucide-react';
-import { buildFallbackCoverSvg } from '../domain/cover-palette.ts';
+import { AuroraBackdrop } from '../components/AuroraBackdrop.tsx';
+import { HardcoverJacket } from '../components/HardcoverJacket.tsx';
+import { RulerScrubber } from '../components/RulerScrubber.tsx';
 import { useVibeStore } from '../stores/useVibeStore.ts';
 
 export function NowPlayingView() {
@@ -30,7 +32,6 @@ export function NowPlayingView() {
     playbackSpeed,
     effects,
     sleep,
-    ambientGlow,
     resolvedTheme,
     offlineMap,
     lastUndoAvailable,
@@ -50,148 +51,186 @@ export function NowPlayingView() {
   if (!currentBook) return null;
 
   const ch = currentBook.chapters[currentChapterIndex];
-  const remainingMs = Math.max(0, durationMs - positionMs);
-  const progressPct = durationMs > 0 ? Math.min(100, (positionMs / durationMs) * 100) : 0;
-  const coverSrc = currentBook.cover || buildFallbackCoverSvg(currentBook.title, currentBook.author);
   const offState = offlineMap[`${currentBook.bookId}:${currentChapterIndex}`];
 
   const cycleSpeed = () => {
+    Haptics.impact({ style: ImpactStyle.Light }).catch(() => {});
     const steps = [0.75, 1.0, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0];
     const idx = steps.findIndex((s) => Math.abs(s - playbackSpeed) < 0.05);
-    const next = steps[(idx + 1) % steps.length];
-    setSpeed(next).catch(() => {});
+    setSpeed(steps[(idx + 1) % steps.length]).catch(() => {});
   };
 
   return (
     <motion.div
-      initial={{ y: '100%' }}
-      animate={{ y: 0 }}
-      exit={{ y: '100%' }}
-      transition={{ type: 'spring', stiffness: 320, damping: 34 }}
-      className="fixed inset-0 z-50 flex flex-col justify-between overflow-y-auto bg-[var(--canvas)] px-5 pb-6"
+      layoutId="va-player-surface"
+      initial={{ opacity: 0.9, y: '18%' }}
+      animate={{ opacity: 1, y: 0 }}
+      exit={{ opacity: 0, y: '100%' }}
+      transition={{ type: 'spring', stiffness: 310, damping: 32, mass: 0.9 }}
+      drag="y"
+      dragConstraints={{ top: 0, bottom: 0 }}
+      dragElastic={{ top: 0, bottom: 0.45 }}
+      onDragEnd={(_, info) => {
+        if (info.offset.y > 110 || info.velocity.y > 650) {
+          Haptics.impact({ style: ImpactStyle.Light }).catch(() => {});
+          setPlayerOpen(false);
+        }
+      }}
+      className="fixed inset-0 z-50 flex flex-col justify-between overflow-hidden bg-[var(--canvas)] px-6"
       style={{
-        paddingTop: 'calc(12px + var(--safe-top))',
-        paddingBottom: 'calc(20px + var(--safe-bottom))',
-        backgroundImage: `radial-gradient(circle at 50% 22%, ${
-          resolvedTheme === 'dark' ? ambientGlow.dark : ambientGlow.light
-        }, transparent 62%)`
+        paddingTop: 'calc(10px + var(--safe-top))',
+        paddingBottom: 'calc(18px + var(--safe-bottom))'
       }}
     >
-      {/* Header */}
-      <header className="mx-auto flex w-full max-w-[440px] items-center justify-between">
-        <button
-          type="button"
-          onClick={() => setPlayerOpen(false)}
-          className="flex h-10 w-10 items-center justify-center rounded-full bg-[var(--surface-sunken)]/70 text-[var(--ink-primary)] backdrop-blur-md transition active:scale-90"
-          aria-label="Close player"
-        >
-          <ChevronDown className="h-5 w-5" />
-        </button>
-        <div className="text-center">
-          <p className="text-[10.5px] font-bold tracking-[0.14em] text-[var(--ink-tertiary)] uppercase">
-            Chapter {currentChapterIndex + 1} of {currentBook.chapters.length}
-          </p>
-          <p className="font-mono-num text-[11px] font-medium text-[var(--ink-secondary)]">
-            {currentBook.sourceKind === 'local' ? 'On Phone · Local' : offState?.status === 'downloaded' ? 'Downloaded Offline' : 'Streaming'}
-          </p>
-        </div>
-        <button
-          type="button"
-          onClick={() => downloadChapter(currentBook, currentChapterIndex)}
-          disabled={currentBook.sourceKind === 'local' || offState?.status === 'downloaded'}
-          className="flex h-10 w-10 items-center justify-center rounded-full bg-[var(--surface-sunken)]/70 text-[var(--ink-primary)] backdrop-blur-md disabled:opacity-40"
-          aria-label="Download chapter offline"
-        >
-          <Download className="h-4.5 w-4.5" />
-        </button>
-      </header>
+      {/* Apple Music 3-Blob Drifting Cover-Art Aurora */}
+      <AuroraBackdrop coverUrl={currentBook.cover} theme={resolvedTheme} />
 
-      {/* Center cover + title */}
-      <div className="mx-auto my-4 flex w-full max-w-[440px] flex-col items-center">
-        <div className="relative aspect-[2/3] w-[min(62vw,236px)] overflow-hidden rounded-[18px] cover-jacket">
-          <img
-            src={coverSrc}
-            alt={currentBook.title}
-            className="h-full w-full object-cover"
-            onError={(e) => {
-              const img = e.currentTarget;
-              if (!img.src.startsWith('data:')) img.src = buildFallbackCoverSvg(currentBook.title, currentBook.author);
-            }}
+      {/* Drag pill + Minimal Header */}
+      <div className="relative z-10 mx-auto w-full max-w-[440px]">
+        <div className="mx-auto mb-3 h-[4px] w-10 rounded-full bg-[var(--ink-tertiary)]/35" />
+        <header className="flex items-center justify-between">
+          <button
+            type="button"
+            onClick={() => setPlayerOpen(false)}
+            className="liquid-glass flex h-9 w-9 items-center justify-center rounded-full text-[var(--ink-primary)] transition active:scale-90"
+            aria-label="Close player"
+          >
+            <ChevronDown className="h-5 w-5" />
+          </button>
+          <div className="text-center">
+            <p className="text-[10px] font-bold tracking-[0.18em] text-[var(--ink-tertiary)] uppercase">
+              {currentBook.sourceKind === 'local'
+                ? 'On Device · Local'
+                : offState?.status === 'downloaded'
+                  ? 'Downloaded Offline'
+                  : 'Now Listening'}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => downloadChapter(currentBook, currentChapterIndex)}
+            disabled={currentBook.sourceKind === 'local' || offState?.status === 'downloaded'}
+            className="liquid-glass flex h-9 w-9 items-center justify-center rounded-full text-[var(--ink-primary)] disabled:opacity-40"
+            aria-label="Download chapter offline"
+          >
+            <Download className="h-4 w-4" />
+          </button>
+        </header>
+      </div>
+
+      {/* Centered 3D Hardcover Jacket + Editorial Metadata */}
+      <div className="relative z-10 mx-auto my-2 flex w-full max-w-[440px] flex-col items-center">
+        <motion.div
+          animate={{ scale: isPlaying ? 1 : 0.94 }}
+          transition={{ type: 'spring', stiffness: 260, damping: 24 }}
+        >
+          <HardcoverJacket
+            layoutId="va-player-cover"
+            src={currentBook.cover}
+            title={currentBook.title}
+            author={currentBook.author}
+            size="player"
+            isLocal={currentBook.sourceKind === 'local'}
           />
-        </div>
+        </motion.div>
 
-        <div className="mt-6 w-full text-center">
-          <h1 className="font-display line-clamp-2 text-[28px] leading-[1.12] font-semibold text-[var(--ink-primary)]">
+        <div className="mt-7 w-full text-left">
+          <p className="truncate text-[11px] font-bold tracking-[0.14em] text-[var(--accent)] uppercase">
+            {ch?.name || `Chapter ${currentChapterIndex + 1}`}
+          </p>
+          <motion.h1
+            layoutId="va-player-title"
+            className="font-display mt-1 line-clamp-2 text-[30px] leading-[1.06] font-semibold text-[var(--ink-primary)]"
+          >
             {currentBook.title}
-          </h1>
-          <p className="mt-1 text-[14px] font-medium text-[var(--ink-secondary)]">{currentBook.author}</p>
-          <p className="mt-1 truncate text-[12.5px] font-medium text-[var(--accent)]">{ch?.name}</p>
+          </motion.h1>
+          <p className="font-display mt-0.5 text-[15px] italic text-[var(--ink-secondary)]">
+            {currentBook.author}
+          </p>
         </div>
       </div>
 
-      {/* Scrubber & main transport deck */}
-      <div className="mx-auto flex w-full max-w-[440px] flex-col gap-5">
-        <div className="flex flex-col gap-1.5">
-          <div className="relative flex h-6 items-center">
-            <div className="h-[5px] w-full overflow-hidden rounded-full bg-[var(--surface-sunken)]">
-              <div className="h-full rounded-full bg-[var(--accent)]" style={{ width: `${progressPct}%` }} />
-            </div>
-            <input
-              type="range"
-              min={0}
-              max={Math.max(1, Math.round(durationMs))}
-              value={Math.min(Math.round(durationMs), Math.round(positionMs))}
-              onChange={(e) => seekTo(Number(e.target.value), true)}
-              className="vibe-range absolute inset-0 h-full w-full opacity-100"
-              aria-label="Seek audio position"
-            />
-          </div>
-          <div className="font-mono-num flex justify-between text-[12px] font-medium text-[var(--ink-tertiary)]">
-            <span>{formatTimecode(positionMs)}</span>
-            <span>-{formatTimecode(remainingMs)}</span>
-          </div>
-        </div>
+      {/* Ruler Scrubber + Tactile Transport Deck */}
+      <div className="relative z-10 mx-auto flex w-full max-w-[440px] flex-col gap-5">
+        <RulerScrubber
+          positionMs={positionMs}
+          durationMs={durationMs}
+          playbackSpeed={playbackSpeed}
+          chapterCount={currentBook.chapters.length}
+          chapterIndex={currentChapterIndex}
+          onSeek={(ms) => seekTo(ms, true)}
+        />
 
-        {/* Transport buttons */}
-        <div className="flex items-center justify-between px-2">
+        {/* Sculpted Transport */}
+        <div className="flex items-center justify-between px-1">
           <button
             type="button"
-            onClick={() => changeChapter(currentChapterIndex - 1, true)}
+            onClick={() => {
+              Haptics.impact({ style: ImpactStyle.Light }).catch(() => {});
+              changeChapter(currentChapterIndex - 1, true);
+            }}
             disabled={currentChapterIndex === 0}
             className="flex h-11 w-11 items-center justify-center rounded-full text-[var(--ink-secondary)] transition active:scale-90 disabled:opacity-30"
             aria-label="Previous chapter"
           >
             <SkipBack className="h-6 w-6" />
           </button>
+
           <button
             type="button"
-            onClick={() => skipBy(-effects.skipBackSec)}
-            className="relative flex h-13 w-13 flex-col items-center justify-center rounded-full text-[var(--ink-primary)] transition active:scale-90"
+            onClick={() => {
+              Haptics.impact({ style: ImpactStyle.Light }).catch(() => {});
+              skipBy(-effects.skipBackSec);
+            }}
+            className="flex h-13 w-13 flex-col items-center justify-center rounded-full text-[var(--ink-primary)] transition active:scale-88"
             aria-label={`Rewind ${effects.skipBackSec} seconds`}
           >
             <RotateCcw className="h-6 w-6" />
             <span className="font-mono-num text-[9.5px] font-semibold">{effects.skipBackSec}</span>
           </button>
+
+          <div className="relative flex items-center justify-center">
+            {isPlaying && (
+              <span
+                aria-hidden="true"
+                className="play-halo-active pointer-events-none absolute h-[92px] w-[92px] rounded-full bg-[var(--accent-glow)] blur-md"
+              />
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                Haptics.impact({ style: ImpactStyle.Medium }).catch(() => {});
+                togglePlayPause();
+              }}
+              className="relative flex h-[76px] w-[76px] items-center justify-center rounded-full text-[var(--accent-ink)] shadow-[0_16px_38px_var(--accent-glow)] transition active:scale-92"
+              style={{
+                background: 'linear-gradient(145deg, var(--accent-2) 0%, var(--accent) 68%)'
+              }}
+              aria-label={isPlaying ? 'Pause playback' : 'Start playback'}
+            >
+              {isPlaying ? <Pause className="h-8 w-8 fill-current" /> : <Play className="ml-1 h-8 w-8 fill-current" />}
+            </button>
+          </div>
+
           <button
             type="button"
-            onClick={() => togglePlayPause()}
-            className="flex h-[74px] w-[74px] items-center justify-center rounded-full bg-[var(--accent)] text-[var(--accent-ink)] shadow-[0_14px_34px_var(--accent-glow)] transition active:scale-92"
-            aria-label={isPlaying ? 'Pause playback' : 'Start playback'}
-          >
-            {isPlaying ? <Pause className="h-8 w-8 fill-current" /> : <Play className="ml-1 h-8 w-8 fill-current" />}
-          </button>
-          <button
-            type="button"
-            onClick={() => skipBy(effects.skipForwardSec)}
-            className="relative flex h-13 w-13 flex-col items-center justify-center rounded-full text-[var(--ink-primary)] transition active:scale-90"
+            onClick={() => {
+              Haptics.impact({ style: ImpactStyle.Light }).catch(() => {});
+              skipBy(effects.skipForwardSec);
+            }}
+            className="flex h-13 w-13 flex-col items-center justify-center rounded-full text-[var(--ink-primary)] transition active:scale-88"
             aria-label={`Forward ${effects.skipForwardSec} seconds`}
           >
             <RotateCw className="h-6 w-6" />
             <span className="font-mono-num text-[9.5px] font-semibold">{effects.skipForwardSec}</span>
           </button>
+
           <button
             type="button"
-            onClick={() => changeChapter(currentChapterIndex + 1, true)}
+            onClick={() => {
+              Haptics.impact({ style: ImpactStyle.Light }).catch(() => {});
+              changeChapter(currentChapterIndex + 1, true);
+            }}
             disabled={currentChapterIndex >= currentBook.chapters.length - 1}
             className="flex h-11 w-11 items-center justify-center rounded-full text-[var(--ink-secondary)] transition active:scale-90 disabled:opacity-30"
             aria-label="Next chapter"
@@ -200,15 +239,15 @@ export function NowPlayingView() {
           </button>
         </div>
 
-        {/* Liquid Glass quick utility strip */}
-        <div className="no-scrollbar -mx-5 flex gap-2 overflow-x-auto px-5 py-1">
+        {/* Liquid Glass Utility Pill Strip */}
+        <div className="no-scrollbar -mx-6 flex gap-2 overflow-x-auto px-6 py-0.5">
           <button
             type="button"
             onClick={cycleSpeed}
             className="liquid-glass flex h-9 shrink-0 items-center gap-1.5 rounded-full px-3.5 text-[12px] font-semibold text-[var(--ink-primary)]"
           >
             <Gauge className="h-3.5 w-3.5 text-[var(--accent)]" />
-            <span className="font-mono-num">{playbackSpeed.toFixed(2).replace(/\.00$/, '')}x</span>
+            <span className="font-mono-num">{playbackSpeed.toFixed(2).replace(/\.00$/, '')}×</span>
           </button>
           <button
             type="button"
@@ -227,7 +266,7 @@ export function NowPlayingView() {
             onClick={() => setActiveSheet('eq')}
             className="liquid-glass flex h-9 shrink-0 items-center gap-1.5 rounded-full px-3.5 text-[12px] font-semibold text-[var(--ink-primary)]"
           >
-            <Sliders className="h-3.5 w-3.5 text-[var(--accent)]" /> EQ
+            <Sliders className="h-3.5 w-3.5 text-[var(--accent)]" /> Studio
           </button>
           <button
             type="button"
@@ -240,7 +279,7 @@ export function NowPlayingView() {
             type="button"
             onClick={() => undoLastJump()}
             disabled={!lastUndoAvailable}
-            className="liquid-glass flex h-9 shrink-0 items-center gap-1.5 rounded-full px-3.5 text-[12px] font-semibold text-[var(--ink-primary)] disabled:opacity-40"
+            className="liquid-glass flex h-9 shrink-0 items-center gap-1.5 rounded-full px-3.5 text-[12px] font-semibold text-[var(--ink-primary)] disabled:opacity-35"
           >
             <Undo2 className="h-3.5 w-3.5" /> Undo
           </button>
@@ -260,14 +299,14 @@ export function NowPlayingView() {
           </button>
         </div>
 
-        {/* Bottom peek triggers for Chapters / Bookmarks / Characters */}
-        <div className="grid grid-cols-3 gap-2 pt-1">
+        {/* Hairline Peek Row */}
+        <div className="flex items-center justify-around border-t border-[var(--hairline)] pt-2.5">
           {(['chapters', 'bookmarks', 'characters'] as const).map((tab) => (
             <button
               key={tab}
               type="button"
               onClick={() => setActiveSheet(tab)}
-              className="paper-card h-10 rounded-full text-[12px] font-semibold capitalize text-[var(--ink-secondary)] transition active:scale-95"
+              className="text-[11px] font-bold tracking-[0.14em] text-[var(--ink-secondary)] uppercase transition active:text-[var(--accent)]"
             >
               {tab}
             </button>
