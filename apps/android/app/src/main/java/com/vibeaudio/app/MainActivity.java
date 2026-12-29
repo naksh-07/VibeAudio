@@ -15,6 +15,8 @@ import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
 import androidx.media3.common.util.UnstableApi;
+import com.vibeaudio.app.ai.VibeAiPlugin;
+import com.vibeaudio.app.tools.VibeToolsPlugin;
 import com.getcapacitor.BridgeActivity;
 
 public class MainActivity extends BridgeActivity {
@@ -29,6 +31,8 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(Media3AudioPlugin.class);
         registerPlugin(SafLibraryPlugin.class);
         registerPlugin(VibeDownloaderPlugin.class);
+        registerPlugin(VibeAiPlugin.class);
+        registerPlugin(VibeToolsPlugin.class);
         super.onCreate(savedInstanceState);
 
         // Apply default portrait lock if preference enabled (default: true for phone ergonomics)

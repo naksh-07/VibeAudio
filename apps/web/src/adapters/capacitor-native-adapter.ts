@@ -1,12 +1,13 @@
 import { Capacitor, registerPlugin } from '@capacitor/core';
 import { semitonesToPitchRatio, type AudioEffectsConfig, type HistoryJumpEntry, type PerBookRules } from '@vibeaudio/core';
-import { MODEL_PACK_CATALOG } from '../domain/model-catalog.ts';
 import type {
   AudioEngineAdapter,
   AudioTrackMeta,
   DownloadProgressEvent,
   LocalLibraryAdapter,
+  ModelPackState,
   PlaybackSnapshot,
+  RagSearchHit,
   SafFolderRecord,
   ScannedLocalBook,
   VibeAiAdapter,
@@ -138,6 +139,60 @@ export const isAndroidNative = () => Capacitor.isNativePlatform() && Capacitor.g
 export const Media3Audio = registerPlugin<Media3PluginInterface>('Media3Audio');
 export const SafLibrary = registerPlugin<SafLibraryPluginInterface>('SafLibrary');
 export const VibeDownloader = registerPlugin<DownloadPluginInterface>('VibeDownloader');
+
+interface VibeAiPluginInterface {
+  listModelPacks(): Promise<{
+    supported: boolean;
+    packs: Array<{ id: string; status: 'ready' | 'not_downloaded'; downloadedBytes: number }>;
+    denoiseMode: string;
+  }>;
+  downloadModelPack(opts: { id: string }): Promise<{ ok: boolean; started?: boolean; reason?: string }>;
+  cancelModelDownload(opts: { id: string }): Promise<{ ok: boolean }>;
+  deleteModelPack(opts: { id: string }): Promise<{ ok: boolean }>;
+  setDenoiseMode(opts: { mode: string }): Promise<{ ok: boolean; mode: string; reason?: string }>;
+  getCachedSrt(opts: { bookId: string; chapterIndex: number }): Promise<{ found: boolean; srt?: string }>;
+  startLookaheadSubtitles(opts: {
+    bookId: string;
+    chapterIndex: number;
+    fileUri: string;
+    lang: string;
+    modelId: string;
+    startMs: number;
+    lookaheadSec: number;
+  }): Promise<{ ok: boolean; reason?: string }>;
+  stopLookaheadSubtitles(): Promise<{ ok: boolean }>;
+  indexBookCues(opts: {
+    bookId: string;
+    chapterIndex: number;
+    cues: Array<{ startMs: number; endMs: number; text: string }>;
+  }): Promise<{ indexed: number }>;
+  querySpoilerFreeRag(opts: {
+    bookId: string;
+    maxChapterIndex: number;
+    maxPositionMs: number;
+    query: string;
+    limit?: number;
+  }): Promise<{ supported: boolean; totalIndexed: number; answer: string; hits: RagSearchHit[] }>;
+  addListener(
+    eventName: 'modelDownloadProgress' | 'subtitleCue' | 'subtitleStatus',
+    cb: (data: unknown) => void
+  ): Promise<{ remove: () => Promise<void> }>;
+}
+
+interface VibeToolsPluginInterface {
+  exportAudioClip(opts: {
+    fileUri: string;
+    startMs: number;
+    endMs: number;
+    format: 'm4a' | 'opus';
+    share?: boolean;
+  }): Promise<{ ok: boolean; fileUri?: string; sizeBytes?: number; durationMs?: number; reason?: string }>;
+  convertMp3ToOpus(opts: { folderUri: string; bitrateKbps: number; keepExtension: boolean; minBatteryPct: number }): Promise<{ ok: boolean; reason?: string }>;
+  runUsbBackup(opts: { rootUri: string; targetUri: string }): Promise<{ ok: boolean; reason?: string }>;
+}
+
+export const VibeAi = registerPlugin<VibeAiPluginInterface>('VibeAi');
+export const VibeTools = registerPlugin<VibeToolsPluginInterface>('VibeTools');
 
 /**
  * Native Android Media3 1.8.0 ExoPlayer Foreground MediaLibraryService adapter.
@@ -497,35 +552,167 @@ export function createLocalLibraryAdapter(): LocalLibraryAdapter {
   };
 }
 
+const aiDownloadListeners = new Set<
+  (ev: { id: string; percent: number; status: 'downloading' | 'ready' | 'error'; downloadedBytes?: number; error?: string }) => void
+>();
+const aiCueListeners = new Set<
+  (ev: { bookId: string; chapterIndex: number; index: number; startMs: number; endMs: number; text: string }) => void
+>();
+const aiStatusListeners = new Set<
+  (ev: { bookId: string; chapterIndex: number; status: string; message: string }) => void
+>();
+let aiListenersBound = false;
+
+async function ensureAiListeners() {
+  if (!isAndroidNative() || aiListenersBound) return;
+  aiListenersBound = true;
+  await VibeAi.addListener('modelDownloadProgress', (raw) => {
+    const ev = raw as { id: string; percent: number; status: 'downloading' | 'ready' | 'error'; downloadedBytes?: number; error?: string };
+    aiDownloadListeners.forEach((fn) => fn(ev));
+  });
+  await VibeAi.addListener('subtitleCue', (raw) => {
+    const ev = raw as { bookId: string; chapterIndex: number; index: number; startMs: number; endMs: number; text: string };
+    aiCueListeners.forEach((fn) => fn(ev));
+  });
+  await VibeAi.addListener('subtitleStatus', (raw) => {
+    const ev = raw as { bookId: string; chapterIndex: number; status: string; message: string };
+    aiStatusListeners.forEach((fn) => fn(ev));
+  });
+}
+
 export const vibeAiAdapter: VibeAiAdapter = {
-  supported: false,
+  get supported() {
+    return isAndroidNative();
+  },
   async listModelPacks() {
-    return MODEL_PACK_CATALOG;
+    if (!isAndroidNative()) {
+      return { supported: false, states: {}, denoiseMode: 'off' };
+    }
+    try {
+      const res = await VibeAi.listModelPacks();
+      const states: Record<string, ModelPackState> = {};
+      for (const p of res.packs || []) {
+        states[p.id] = { id: p.id, status: p.status, downloadedBytes: p.downloadedBytes };
+      }
+      return { supported: Boolean(res.supported), states, denoiseMode: res.denoiseMode || 'off' };
+    } catch {
+      return { supported: false, states: {}, denoiseMode: 'off' };
+    }
   },
-  async downloadModelPack() {
-    return { ok: false, reason: 'On-device sherpa-onnx runtime ships in Phase 2.' };
+  async downloadModelPack(id) {
+    if (!isAndroidNative()) {
+      return { ok: false, reason: 'On-demand model downloads require the Android app.' };
+    }
+    await ensureAiListeners();
+    try {
+      return await VibeAi.downloadModelPack({ id });
+    } catch (e) {
+      return { ok: false, reason: e instanceof Error ? e.message : 'Download failed' };
+    }
   },
-  async deleteModelPack() {
-    return { ok: false };
+  async cancelModelDownload(id) {
+    if (!isAndroidNative()) return { ok: false };
+    return VibeAi.cancelModelDownload({ id }).catch(() => ({ ok: false }));
   },
-  async startLookaheadSubtitles() {
-    return { ok: false, reason: 'Import a local .srt file now; live AI ASR ships in Phase 2.' };
+  async deleteModelPack(id) {
+    if (!isAndroidNative()) return { ok: false };
+    return VibeAi.deleteModelPack({ id }).catch(() => ({ ok: false }));
   },
-  async stopLookaheadSubtitles() {},
-  async querySpoilerFreeRag() {
-    return { supported: false, answer: 'Spoiler-free FTS5 + sqlite-vec RAG ships in Phase 2 native build.' };
+  async setDenoiseMode(mode) {
+    if (!isAndroidNative()) {
+      return { ok: false, mode: 'off', reason: 'Neural denoising runs natively on Android.' };
+    }
+    try {
+      return await VibeAi.setDenoiseMode({ mode });
+    } catch {
+      return { ok: false, mode: 'off', reason: 'Failed to toggle denoiser.' };
+    }
+  },
+  async getCachedSrt(bookId, chapterIndex) {
+    if (!isAndroidNative()) return { found: false };
+    return VibeAi.getCachedSrt({ bookId, chapterIndex }).catch(() => ({ found: false }));
+  },
+  async startLookaheadSubtitles(opts) {
+    if (!isAndroidNative()) {
+      return { ok: false, reason: 'Import a local .srt file in browser; live AI subtitles run on Android.' };
+    }
+    await ensureAiListeners();
+    try {
+      return await VibeAi.startLookaheadSubtitles(opts);
+    } catch (e) {
+      return { ok: false, reason: e instanceof Error ? e.message : 'Unable to start AI subtitles' };
+    }
+  },
+  async stopLookaheadSubtitles() {
+    if (!isAndroidNative()) return;
+    await VibeAi.stopLookaheadSubtitles().catch(() => {});
+  },
+  async indexBookCues(bookId, chapterIndex, cues) {
+    if (!isAndroidNative() || !cues.length) return 0;
+    try {
+      const res = await VibeAi.indexBookCues({ bookId, chapterIndex, cues });
+      return res?.indexed ?? 0;
+    } catch {
+      return 0;
+    }
+  },
+  async querySpoilerFreeRag(opts) {
+    if (!isAndroidNative()) {
+      return { supported: false, answer: 'SQLite FTS5 search runs natively on Android (browser uses in-memory .srt search).', totalIndexed: 0, hits: [] };
+    }
+    try {
+      return await VibeAi.querySpoilerFreeRag(opts);
+    } catch {
+      return { supported: false, answer: 'Search unavailable.', totalIndexed: 0, hits: [] };
+    }
+  },
+  onDownloadProgress(listener) {
+    aiDownloadListeners.add(listener);
+    ensureAiListeners().catch(() => {});
+    return () => {
+      aiDownloadListeners.delete(listener);
+    };
+  },
+  onSubtitleCue(listener) {
+    aiCueListeners.add(listener);
+    ensureAiListeners().catch(() => {});
+    return () => {
+      aiCueListeners.delete(listener);
+    };
+  },
+  onSubtitleStatus(listener) {
+    aiStatusListeners.add(listener);
+    ensureAiListeners().catch(() => {});
+    return () => {
+      aiStatusListeners.delete(listener);
+    };
   }
 };
 
 export const vibeToolsAdapter: VibeToolsAdapter = {
-  supported: false,
-  async exportAudioClip() {
-    return { ok: false, reason: 'FFmpegKit 8.1.7 clip export ships in Phase 2.' };
+  get supported() {
+    return isAndroidNative();
   },
-  async convertMp3ToOpus() {
-    return { ok: false, reason: 'MP3 → 32 kbps Opus batch converter ships in Phase 3.' };
+  async exportAudioClip(opts) {
+    if (!isAndroidNative()) {
+      return { ok: false, reason: 'Audio clip export requires the Android app (FFmpeg).' };
+    }
+    try {
+      return await VibeTools.exportAudioClip(opts);
+    } catch (e) {
+      return { ok: false, reason: e instanceof Error ? e.message : 'Clip export failed' };
+    }
   },
-  async runUsbBackup() {
-    return { ok: false, reason: 'USB incremental backup ships in Phase 3.' };
+  async convertMp3ToOpus(opts) {
+    if (!isAndroidNative()) {
+      return { ok: false, reason: 'MP3 → 32 kbps Opus batch converter ships in Phase 3.' };
+    }
+    return VibeTools.convertMp3ToOpus(opts).catch(() => ({ ok: false, reason: 'Not yet enabled' }));
+  },
+  async runUsbBackup(opts) {
+    if (!isAndroidNative()) {
+      return { ok: false, reason: 'USB incremental backup ships in Phase 3.' };
+    }
+    return VibeTools.runUsbBackup(opts).catch(() => ({ ok: false, reason: 'Not yet enabled' }));
   }
 };

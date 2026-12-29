@@ -1,0 +1,271 @@
+package com.vibeaudio.app.ai
+
+import com.getcapacitor.JSArray
+import com.getcapacitor.JSObject
+import com.getcapacitor.Plugin
+import com.getcapacitor.PluginCall
+import com.getcapacitor.PluginMethod
+import com.getcapacitor.annotation.CapacitorPlugin
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+
+/**
+ * Native Capacitor bridge for VibeAudio Phase 2 AI stack:
+ * - On-demand resumable HuggingFace / k2-fsa model packs (zero base APK weight bloat)
+ * - Lookahead `sherpa-onnx` v2.0.4 ASR (EN+HI Whisper, IndicConformer Hindi) + Silero VAD + `.srt` cache
+ * - GTCRN neural speech denoising engine
+ * - 100% offline SQLite FTS5 Spoiler-Free RAG ("Ask Book")
+ */
+@CapacitorPlugin(name = "VibeAi")
+class VibeAiPlugin : Plugin() {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private lateinit var downloader: ModelPackDownloader
+    private lateinit var ragIndex: RagIndexManager
+    private lateinit var asrWorker: LookaheadAsrWorker
+    private lateinit var denoiser: NeuralDenoiserEngine
+
+    override fun load() {
+        super.load()
+        downloader = ModelPackDownloader(context)
+        ragIndex = RagIndexManager(context)
+        asrWorker = LookaheadAsrWorker(context, downloader, ragIndex)
+        denoiser = NeuralDenoiserEngine(downloader)
+        activeDenoiser = denoiser
+    }
+
+    @PluginMethod
+    fun listModelPacks(call: PluginCall) {
+        val arr = JSArray()
+        for (spec in ModelPackCatalog.ALL) {
+            val ready = downloader.isPackReady(spec.id)
+            val bytes = downloader.getDownloadedBytes(spec.id)
+            arr.put(JSObject().apply {
+                put("id", spec.id)
+                put("name", spec.name)
+                put("script", spec.script)
+                put("runtime", spec.runtime)
+                put("sizeMb", spec.sizeMb)
+                put("chargingOnly", spec.chargingOnly)
+                put("status", if (ready) "ready" else "not_downloaded")
+                put("downloadedBytes", bytes)
+            })
+        }
+        call.resolve(JSObject().apply {
+            put("supported", true)
+            put("packs", arr)
+            put("denoiseMode", denoiser.getMode())
+        })
+    }
+
+    @PluginMethod
+    fun downloadModelPack(call: PluginCall) {
+        val id = call.getString("id") ?: return call.reject("Missing model pack id")
+        if (ModelPackCatalog.find(id) == null) return call.resolve(
+            JSObject().put("ok", false).put("reason", "Unknown model pack: $id")
+        )
+        call.resolve(JSObject().put("ok", true).put("started", true))
+
+        scope.launch {
+            notifyListeners("modelDownloadProgress", JSObject().apply {
+                put("id", id)
+                put("percent", 0)
+                put("status", "downloading")
+                put("downloadedBytes", 0L)
+            })
+            val result = downloader.downloadPack(id) { pct, dlBytes, totalBytes, fileName ->
+                notifyListeners("modelDownloadProgress", JSObject().apply {
+                    put("id", id)
+                    put("percent", pct)
+                    put("status", if (pct >= 100) "ready" else "downloading")
+                    put("downloadedBytes", dlBytes)
+                    put("totalBytes", totalBytes)
+                    put("fileName", fileName)
+                })
+            }
+            if (result.isFailure) {
+                val msg = result.exceptionOrNull()?.message ?: "Download failed"
+                notifyListeners("modelDownloadProgress", JSObject().apply {
+                    put("id", id)
+                    put("percent", 0)
+                    put("status", "error")
+                    put("error", msg)
+                })
+            }
+        }
+    }
+
+    @PluginMethod
+    fun cancelModelDownload(call: PluginCall) {
+        val id = call.getString("id") ?: return call.resolve(JSObject().put("ok", false))
+        downloader.cancelDownload(id)
+        call.resolve(JSObject().put("ok", true))
+    }
+
+    @PluginMethod
+    fun deleteModelPack(call: PluginCall) {
+        val id = call.getString("id") ?: return call.resolve(JSObject().put("ok", false))
+        if (id == "gtcrn-denoise") denoiser.setMode("off")
+        val deleted = downloader.deletePack(id)
+        call.resolve(JSObject().put("ok", deleted))
+    }
+
+    @PluginMethod
+    fun setDenoiseMode(call: PluginCall) {
+        val mode = call.getString("mode") ?: "off"
+        if (mode != "off" && !denoiser.isReady()) {
+            return call.resolve(
+                JSObject()
+                    .put("ok", false)
+                    .put("mode", "off")
+                    .put("reason", "Download the GTCRN Speech Denoiser pack (0.5 MB) first.")
+            )
+        }
+        val ok = denoiser.setMode(mode)
+        if (ok) {
+            com.vibeaudio.app.VibeServiceActions.denoiseResetHook?.invoke()
+        }
+        call.resolve(JSObject().put("ok", ok).put("mode", denoiser.getMode()))
+    }
+
+    @PluginMethod
+    fun getCachedSrt(call: PluginCall) {
+        val bookId = call.getString("bookId") ?: return call.resolve(JSObject().put("found", false))
+        val chIdx = call.getInt("chapterIndex", 0) ?: 0
+        val file = asrWorker.cacheFile(bookId, chIdx)
+        if (!file.exists()) return call.resolve(JSObject().put("found", false))
+        call.resolve(JSObject().put("found", true).put("srt", file.readText()))
+    }
+
+    @PluginMethod
+    fun startLookaheadSubtitles(call: PluginCall) {
+        val bookId = call.getString("bookId") ?: return call.resolve(JSObject().put("ok", false).put("reason", "Missing bookId"))
+        val chapterIndex = call.getInt("chapterIndex", 0) ?: 0
+        val fileUri = call.getString("fileUri") ?: return call.resolve(JSObject().put("ok", false).put("reason", "Only local or offline-downloaded chapters support on-device AI subtitles."))
+        val modelId = call.getString("modelId") ?: "whisper-base-en-hi"
+        val lang = call.getString("lang") ?: "auto"
+        val startMs = call.getLong("startMs") ?: 0L
+        val lookaheadSec = call.getInt("lookaheadSec", 60) ?: 60
+
+        if (!fileUri.startsWith("file://") && !fileUri.startsWith("content://")) {
+            return call.resolve(
+                JSObject()
+                    .put("ok", false)
+                    .put("reason", "Download this chapter offline first (or play a local file) for on-device AI subtitles.")
+            )
+        }
+        if (!downloader.isPackReady(modelId)) {
+            return call.resolve(
+                JSObject()
+                    .put("ok", false)
+                    .put("reason", "Download '$modelId' in Model Packs first.")
+            )
+        }
+
+        asrWorker.start(
+            bookId = bookId,
+            chapterIndex = chapterIndex,
+            fileUri = fileUri,
+            modelId = modelId,
+            lang = lang,
+            startMs = startMs,
+            lookaheadSec = lookaheadSec,
+            onCue = { index, cueStart, cueEnd, text ->
+                notifyListeners("subtitleCue", JSObject().apply {
+                    put("bookId", bookId)
+                    put("chapterIndex", chapterIndex)
+                    put("index", index)
+                    put("startMs", cueStart)
+                    put("endMs", cueEnd)
+                    put("text", text)
+                })
+            },
+            onStatus = { status, message ->
+                notifyListeners("subtitleStatus", JSObject().apply {
+                    put("bookId", bookId)
+                    put("chapterIndex", chapterIndex)
+                    put("status", status)
+                    put("message", message)
+                })
+            }
+        )
+        call.resolve(JSObject().put("ok", true))
+    }
+
+    @PluginMethod
+    fun stopLookaheadSubtitles(call: PluginCall) {
+        asrWorker.stop()
+        call.resolve(JSObject().put("ok", true))
+    }
+
+    @PluginMethod
+    fun indexBookCues(call: PluginCall) {
+        val bookId = call.getString("bookId") ?: return call.reject("Missing bookId")
+        val chapterIndex = call.getInt("chapterIndex", 0) ?: 0
+        val rawCues = call.getArray("cues") ?: return call.resolve(JSObject().put("indexed", 0))
+        val rows = mutableListOf<RagCueRow>()
+        for (i in 0 until rawCues.length()) {
+            val obj = rawCues.optJSONObject(i) ?: continue
+            rows.add(
+                RagCueRow(
+                    chapterIndex = chapterIndex,
+                    startMs = obj.optLong("startMs", 0L),
+                    endMs = obj.optLong("endMs", 0L),
+                    text = obj.optString("text", "")
+                )
+            )
+        }
+        scope.launch {
+            ragIndex.indexChapterCues(bookId, chapterIndex, rows)
+            call.resolve(JSObject().put("indexed", rows.size))
+        }
+    }
+
+    @PluginMethod
+    fun querySpoilerFreeRag(call: PluginCall) {
+        val bookId = call.getString("bookId") ?: return call.reject("Missing bookId")
+        val maxChapter = call.getInt("maxChapterIndex", 0) ?: 0
+        val maxPosMs = call.getLong("maxPositionMs") ?: 0L
+        val query = call.getString("query") ?: ""
+        val limit = call.getInt("limit", 6) ?: 6
+
+        scope.launch {
+            val totalIndexed = ragIndex.countIndexedCues(bookId)
+            val hits = ragIndex.searchSpoilerFree(bookId, maxChapter, maxPosMs, query, limit)
+            val arr = JSArray()
+            hits.forEach { h ->
+                arr.put(JSObject().apply {
+                    put("chapterIndex", h.chapterIndex)
+                    put("startMs", h.startMs)
+                    put("endMs", h.endMs)
+                    put("text", h.text)
+                })
+            }
+            val answer = when {
+                totalIndexed == 0 -> "No transcript indexed yet for this book. Import a .srt file or run Live AI Subtitles first."
+                hits.isEmpty() -> "No matches found strictly before your current position (spoiler-guarded)."
+                else -> "Found ${hits.size} spoiler-free moment${if (hits.size == 1) "" else "s"} from earlier playback."
+            }
+            call.resolve(JSObject().apply {
+                put("supported", true)
+                put("totalIndexed", totalIndexed)
+                put("answer", answer)
+                put("hits", arr)
+            })
+        }
+    }
+
+    override fun handleOnDestroy() {
+        asrWorker.release()
+        denoiser.release()
+        activeDenoiser = null
+        scope.cancel()
+        super.handleOnDestroy()
+    }
+
+    companion object {
+        @Volatile var activeDenoiser: NeuralDenoiserEngine? = null
+    }
+}

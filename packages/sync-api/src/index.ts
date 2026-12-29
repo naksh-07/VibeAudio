@@ -80,7 +80,68 @@ app.use('*', async (c, next) => {
 });
 
 app.get('/health', (c) => {
-  return c.json({ ok: true, service: 'vibeaudio-sync-api', version: '2.0.0' });
+  return c.json({ ok: true, service: 'vibeaudio-sync-api', version: '2.1.0' });
+});
+
+/** Edge-cached public metadata enrichment (Audnexus by ASIN + OpenLibrary search fallback, 24h TTL). */
+app.get('/api/metadata/asin/:asin', async (c) => {
+  const asin = c.req.param('asin').trim().toUpperCase();
+  if (!/^[A-Z0-9]{10}$/.test(asin)) {
+    return c.json({ error: 'Invalid ASIN' }, 400);
+  }
+  const cache = caches.default;
+  const cacheKey = new Request(c.req.url, { method: 'GET' });
+  const hit = await cache.match(cacheKey);
+  if (hit) return hit;
+
+  const upstream = await fetch(`https://api.audnex.us/books/${asin}`, {
+    headers: { Accept: 'application/json' },
+    signal: AbortSignal.timeout(7000)
+  }).catch(() => null);
+  if (!upstream || !upstream.ok) {
+    return c.json({ error: 'Metadata not found' }, 404);
+  }
+  const data = await upstream.json();
+  const res = c.json({ source: 'audnexus', book: data });
+  res.headers.set('Cache-Control', 'public, max-age=86400');
+  c.executionCtx.waitUntil(cache.put(cacheKey, res.clone()));
+  return res;
+});
+
+app.get('/api/metadata/search', async (c) => {
+  const title = (c.req.query('title') || '').trim().slice(0, 140);
+  const author = (c.req.query('author') || '').trim().slice(0, 100);
+  if (!title) return c.json({ error: 'Missing title' }, 400);
+
+  const cache = caches.default;
+  const cacheKey = new Request(c.req.url, { method: 'GET' });
+  const hit = await cache.match(cacheKey);
+  if (hit) return hit;
+
+  const params = new URLSearchParams({ title, limit: '3' });
+  if (author) params.set('author', author);
+  const upstream = await fetch(`https://openlibrary.org/search.json?${params.toString()}`, {
+    headers: { Accept: 'application/json' },
+    signal: AbortSignal.timeout(7000)
+  }).catch(() => null);
+  if (!upstream || !upstream.ok) {
+    return c.json({ source: 'openlibrary', docs: [] });
+  }
+  const body = (await upstream.json()) as {
+    docs?: Array<{ title?: string; author_name?: string[]; first_publish_year?: number; cover_i?: number; subject?: string[]; key?: string }>;
+  };
+  const docs = (body.docs || []).slice(0, 3).map((d) => ({
+    title: d.title,
+    author: d.author_name?.[0],
+    publishYear: d.first_publish_year,
+    coverUrl: d.cover_i ? `https://covers.openlibrary.org/b/id/${d.cover_i}-L.jpg` : undefined,
+    subjects: d.subject?.slice(0, 6),
+    workKey: d.key
+  }));
+  const res = c.json({ source: 'openlibrary', docs });
+  res.headers.set('Cache-Control', 'public, max-age=86400');
+  c.executionCtx.waitUntil(cache.put(cacheKey, res.clone()));
+  return res;
 });
 
 // Require valid Bearer Personal Sync Passkey on all /v1/* endpoints

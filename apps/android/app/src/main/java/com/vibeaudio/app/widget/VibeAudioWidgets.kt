@@ -9,6 +9,10 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.RectF
 import android.net.Uri
 import android.util.LruCache
 import android.view.View
@@ -62,8 +66,55 @@ object VibeWidgetUpdater {
         val manager = AppWidgetManager.getInstance(context)
         val compactIds = manager.getAppWidgetIds(ComponentName(context, VibeAudioWidgetCompact::class.java))
         val wideIds = manager.getAppWidgetIds(ComponentName(context, VibeAudioWidgetWide::class.java))
+        val microIds = manager.getAppWidgetIds(ComponentName(context, VibeAudioWidgetMicro::class.java))
         if (compactIds.isNotEmpty()) updateCompact(context, manager, compactIds)
         if (wideIds.isNotEmpty()) updateWide(context, manager, wideIds)
+        if (microIds.isNotEmpty()) updateMicro(context, manager, microIds)
+    }
+
+    private fun drawProgressArcBitmap(progressPct: Int): Bitmap {
+        val size = 192
+        val stroke = 14f
+        val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bmp)
+        val pad = stroke / 2f + 8f
+        val oval = RectF(pad, pad, size - pad, size - pad)
+
+        val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = stroke
+            color = Color.argb(65, 245, 239, 230)
+            strokeCap = Paint.Cap.ROUND
+        }
+        val arcPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = stroke
+            color = Color.parseColor("#E89B54")
+            strokeCap = Paint.Cap.ROUND
+        }
+        canvas.drawOval(oval, trackPaint)
+        val sweep = (progressPct.coerceIn(0, 100) / 100f) * 360f
+        if (sweep > 0f) canvas.drawArc(oval, -90f, sweep, false, arcPaint)
+        return bmp
+    }
+
+    fun updateMicro(context: Context, manager: AppWidgetManager, ids: IntArray) {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val playing = prefs.getBoolean("playing", false)
+        val progress = prefs.getInt("progress", 0)
+        val arcBmp = drawProgressArcBitmap(progress)
+
+        for (id in ids) {
+            val rv = RemoteViews(context.packageName, R.layout.widget_micro)
+            rv.setImageViewBitmap(R.id.widget_arc, arcBmp)
+            rv.setImageViewResource(
+                R.id.widget_play_btn,
+                if (playing) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play
+            )
+            rv.setOnClickPendingIntent(R.id.widget_root, openAppIntent(context))
+            rv.setOnClickPendingIntent(R.id.widget_play_btn, actionPendingIntent(context, "playPause", 5))
+            manager.updateAppWidget(id, rv)
+        }
     }
 
     private fun decodeCoverThumb(context: Context, coverStr: String): Bitmap? {
@@ -215,5 +266,11 @@ class VibeAudioWidgetCompact : AppWidgetProvider() {
 class VibeAudioWidgetWide : AppWidgetProvider() {
     override fun onUpdate(context: Context, manager: AppWidgetManager, appWidgetIds: IntArray) {
         VibeWidgetUpdater.updateWide(context, manager, appWidgetIds)
+    }
+}
+
+class VibeAudioWidgetMicro : AppWidgetProvider() {
+    override fun onUpdate(context: Context, manager: AppWidgetManager, appWidgetIds: IntArray) {
+        VibeWidgetUpdater.updateMicro(context, manager, appWidgetIds)
     }
 }

@@ -1,39 +1,187 @@
+import { useEffect, useState } from 'react';
+import { Download, Loader2, Trash2, X } from 'lucide-react';
+import { vibeAiAdapter } from '../../adapters/capacitor-native-adapter.ts';
+import type { ModelPackState } from '../../adapters/contracts.ts';
+import { db } from '../../adapters/local-db.ts';
 import { MODEL_PACK_CATALOG } from '../../domain/model-catalog.ts';
+import { useVibeStore } from '../../stores/useVibeStore.ts';
 
 export function ModelPacksSheet() {
+  const showToast = useVibeStore((s) => s.showToast);
+  const [nativeSupported, setNativeSupported] = useState(vibeAiAdapter.supported);
+  const [states, setStates] = useState<Record<string, ModelPackState>>({});
+
+  useEffect(() => {
+    let active = true;
+    vibeAiAdapter.listModelPacks().then((res) => {
+      if (!active) return;
+      setNativeSupported(res.supported);
+      setStates(res.states);
+      Object.values(res.states).forEach((st) => {
+        if (st.status === 'ready' || st.status === 'not_downloaded') {
+          db.modelPacks
+            .put({
+              id: st.id,
+              status: st.status === 'ready' ? 'ready' : 'not_downloaded',
+              downloadedBytes: st.downloadedBytes,
+              updatedAt: new Date().toISOString()
+            })
+            .catch(() => {});
+        }
+      });
+    });
+
+    const unsub = vibeAiAdapter.onDownloadProgress((ev) => {
+      setStates((prev) => ({
+        ...prev,
+        [ev.id]: {
+          id: ev.id,
+          status: ev.status,
+          downloadedBytes: ev.downloadedBytes ?? prev[ev.id]?.downloadedBytes ?? 0,
+          percent: ev.percent,
+          error: ev.error
+        }
+      }));
+      if (ev.status === 'ready') {
+        db.modelPacks
+          .put({
+            id: ev.id,
+            status: 'ready',
+            downloadedBytes: ev.downloadedBytes ?? 0,
+            updatedAt: new Date().toISOString()
+          })
+          .catch(() => {});
+        showToast('Model pack ready offline!');
+      } else if (ev.status === 'error' && ev.error) {
+        showToast(ev.error);
+      }
+    });
+
+    return () => {
+      active = false;
+      unsub();
+    };
+  }, [showToast]);
+
+  const handleDownload = async (id: string) => {
+    setStates((prev) => ({
+      ...prev,
+      [id]: { id, status: 'downloading', downloadedBytes: prev[id]?.downloadedBytes ?? 0, percent: 0 }
+    }));
+    const res = await vibeAiAdapter.downloadModelPack(id);
+    if (!res.ok) {
+      setStates((prev) => ({
+        ...prev,
+        [id]: { id, status: 'error', downloadedBytes: 0, error: res.reason }
+      }));
+      showToast(res.reason || 'Unable to download model pack');
+    }
+  };
+
+  const handleDelete = async (id: string) => {
+    const res = await vibeAiAdapter.deleteModelPack(id);
+    if (res.ok) {
+      setStates((prev) => ({
+        ...prev,
+        [id]: { id, status: 'not_downloaded', downloadedBytes: 0 }
+      }));
+      await db.modelPacks
+        .put({ id, status: 'not_downloaded', downloadedBytes: 0, updatedAt: new Date().toISOString() })
+        .catch(() => {});
+      showToast('Model pack removed');
+    }
+  };
+
   return (
     <div className="flex flex-col gap-3">
       <div className="rounded-[18px] bg-[var(--accent-soft)] p-3.5 text-[12.5px] leading-relaxed text-[var(--ink-primary)]">
-        <strong>Device Tip:</strong> Quantized CPU models run fast and cool with zero GPU driver quirks.
-        On-demand downloads arrive in a future update so this app stays ultra-lean.
+        <strong>Device Tip:</strong> Quantized INT8 CPU models run 4 threads fast and cool via{' '}
+        <span className="font-mono-num">sherpa-onnx</span> — zero weights bundled inside the APK.
+        {!nativeSupported && ' Open on Android to download packs.'}
       </div>
 
-      {MODEL_PACK_CATALOG.map((m) => (
-        <div key={m.id} className="paper-card flex flex-col gap-2 rounded-[20px] p-4">
-          <div className="flex items-start justify-between gap-2">
-            <div className="min-w-0 flex-1">
-              <p className="font-display text-[17px] leading-[1.28] font-semibold text-[var(--ink-primary)]">{m.name}</p>
-              <p className="truncate text-[11px] font-medium text-[var(--ink-tertiary)]">{m.script.toUpperCase()} · {m.license.replace('*', '')}</p>
+      {MODEL_PACK_CATALOG.map((m) => {
+        const st = states[m.id];
+        const status = st?.status ?? 'not_downloaded';
+        const pct = st?.percent ?? 0;
+
+        return (
+          <div key={m.id} className="paper-card flex flex-col gap-2 rounded-[20px] p-4">
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0 flex-1">
+                <p className="font-display text-[17px] leading-[1.28] font-semibold text-[var(--ink-primary)]">
+                  {m.name}
+                </p>
+                <p className="truncate text-[11px] font-medium text-[var(--ink-tertiary)]">
+                  {m.script.toUpperCase()} · {m.quant} · {m.license}
+                </p>
+              </div>
+              <span className="font-mono-num shrink-0 rounded-full bg-[var(--surface-sunken)] px-2.5 py-0.5 text-[11px] font-bold text-[var(--accent)]">
+                {m.sizeMb} MB
+              </span>
             </div>
-            <span className="font-mono-num shrink-0 rounded-full bg-[var(--surface-sunken)] px-2.5 py-0.5 text-[11px] font-bold text-[var(--accent)]">
-              {m.sizeMb} MB
-            </span>
-          </div>
-          <p className="text-[12.5px] leading-snug text-[var(--ink-secondary)]">{m.description}</p>
-          <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-            <div className="flex flex-wrap gap-1.5">
-              {m.chargingOnly && (
-                <span className="rounded-full bg-[var(--warning-soft)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--warning)]">
-                  Charging recommended
-                </span>
+
+            <p className="text-[12.5px] leading-snug text-[var(--ink-secondary)]">{m.description}</p>
+
+            {status === 'downloading' && (
+              <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--surface-sunken)]">
+                <div
+                  className="h-full rounded-full bg-[var(--accent)] transition-all duration-200"
+                  style={{ width: `${Math.max(4, pct)}%` }}
+                />
+              </div>
+            )}
+
+            {status === 'error' && st?.error && (
+              <p className="text-[11px] font-medium text-[var(--danger-ink)]">{st.error}</p>
+            )}
+
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+              <div className="flex flex-wrap gap-1.5">
+                {m.chargingOnly && (
+                  <span className="rounded-full bg-[var(--warning-soft)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--warning)]">
+                    Charging recommended
+                  </span>
+                )}
+                {status === 'ready' && (
+                  <span className="rounded-full bg-[var(--success-soft)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--success-ink)]">
+                    Ready Offline
+                  </span>
+                )}
+              </div>
+
+              {status === 'ready' ? (
+                <button
+                  type="button"
+                  onClick={() => handleDelete(m.id)}
+                  className="inline-flex min-h-[36px] items-center gap-1 rounded-full bg-[var(--danger-soft)] px-3 text-[11.5px] font-semibold text-[var(--danger-ink)]"
+                >
+                  <Trash2 className="h-3.5 w-3.5 shrink-0" /> Delete
+                </button>
+              ) : status === 'downloading' ? (
+                <button
+                  type="button"
+                  onClick={() => vibeAiAdapter.cancelModelDownload(m.id)}
+                  className="inline-flex min-h-[36px] items-center gap-1 rounded-full bg-[var(--surface-sunken)] px-3 text-[11.5px] font-semibold text-[var(--ink-primary)]"
+                >
+                  <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" />
+                  <span className="font-mono-num">{pct}%</span>
+                  <X className="h-3.5 w-3.5 shrink-0" />
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  disabled={!nativeSupported}
+                  onClick={() => handleDownload(m.id)}
+                  className="inline-flex min-h-[36px] items-center gap-1 rounded-full bg-[var(--accent)] px-3.5 text-[11.5px] font-semibold text-[var(--accent-ink)] disabled:opacity-40"
+                >
+                  <Download className="h-3.5 w-3.5 shrink-0" /> Download
+                </button>
               )}
             </div>
-            <span className="rounded-full bg-[var(--surface-sunken)] px-3 py-1 text-[11px] font-semibold text-[var(--ink-tertiary)]">
-              Coming Soon
-            </span>
           </div>
-        </div>
-      ))}
+        );
+      })}
     </div>
   );
 }

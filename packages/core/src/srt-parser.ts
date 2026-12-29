@@ -103,3 +103,32 @@ export function findActiveCue(cues: SubtitleCue[], positionMs: number): Subtitle
   const idx = findActiveCueIndex(cues, positionMs);
   return idx >= 0 ? cues[idx] : null;
 }
+
+/**
+ * Pure spoiler-free cue search matching native SQLite FTS5 guard:
+ * NEVER returns any cue with `endMs > maxPositionMs`.
+ */
+export function searchSpoilerFreeCues(
+  cues: SubtitleCue[],
+  maxPositionMs: number,
+  query: string,
+  limit = 6
+): SubtitleCue[] {
+  const safeCap = Math.max(0, maxPositionMs);
+  const eligible = cues.filter((c) => c.endMs <= safeCap);
+  const q = query.trim().toLowerCase();
+  if (!q || q.includes('recap')) {
+    return eligible.slice(-Math.max(1, limit));
+  }
+  const terms = q
+    .replace(/[^\p{L}\p{M}\p{N}\s]/gu, ' ')
+    .split(/\s+/)
+    .filter((w) => w.length >= 2);
+  if (!terms.length) return eligible.slice(-Math.max(1, limit));
+  return eligible
+    .filter((c) => {
+      const hay = c.text.toLowerCase();
+      return terms.some((t) => hay.includes(t));
+    })
+    .slice(0, Math.max(1, limit));
+}

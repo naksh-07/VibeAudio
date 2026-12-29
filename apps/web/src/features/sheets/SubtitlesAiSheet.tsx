@@ -1,6 +1,8 @@
-import { useRef, useState } from 'react';
-import { findActiveCueIndex, formatTimecode } from '@vibeaudio/core';
-import { Cpu, ShieldCheck, Upload } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { findActiveCueIndex, formatSrt, formatTimecode, parseSrt, searchSpoilerFreeCues, type SubtitleCue } from '@vibeaudio/core';
+import { Cpu, ShieldCheck, Sparkles, Square, Upload } from 'lucide-react';
+import { vibeAiAdapter } from '../../adapters/capacitor-native-adapter.ts';
+import type { RagSearchHit } from '../../adapters/contracts.ts';
 import { useVibeStore } from '../../stores/useVibeStore.ts';
 
 export function SubtitlesAiSheet() {
@@ -10,6 +12,7 @@ export function SubtitlesAiSheet() {
     currentChapterIndex,
     positionMs,
     subtitleMap,
+    offlineMap,
     importSrtText,
     seekTo,
     addBookmark,
@@ -21,7 +24,14 @@ export function SubtitlesAiSheet() {
   const [search, setSearch] = useState('');
   const [prompt, setPrompt] = useState('');
   const [showAllCues, setShowAllCues] = useState(false);
+  const [aiModel, setAiModel] = useState<'whisper-base-en-hi' | 'indic-conformer-hi' | 'whisper-small-en-hi'>('whisper-base-en-hi');
+  const [aiStatus, setAiStatus] = useState<string>('');
+  const [aiRunning, setAiRunning] = useState(false);
+  const [ragAnswer, setRagAnswer] = useState<string>('');
+  const [ragHits, setRagHits] = useState<RagSearchHit[]>([]);
+  const [ragLoading, setRagLoading] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
+  const liveCuesRef = useRef<SubtitleCue[]>([]);
 
   const key = currentBook ? `${currentBook.bookId}:${currentChapterIndex}` : '';
   const track = key ? subtitleMap[key] : undefined;
@@ -31,6 +41,122 @@ export function SubtitlesAiSheet() {
     ? cues.filter((c) => c.text.toLowerCase().includes(search.trim().toLowerCase()))
     : cues;
   const visibleCues = showAllCues ? filteredCues : filteredCues.slice(0, 120);
+
+  useEffect(() => {
+    if (!currentBook) return;
+    // Restore cached native .srt if Dexie has none yet
+    if (vibeAiAdapter.supported && cues.length === 0) {
+      vibeAiAdapter.getCachedSrt(currentBook.bookId, currentChapterIndex).then((res) => {
+        if (res.found && res.srt) {
+          importSrtText(currentBook.bookId, currentChapterIndex, res.srt, 'ai').catch(() => {});
+        }
+      });
+    }
+  }, [currentBook?.bookId, currentChapterIndex]);
+
+  useEffect(() => {
+    const unsubCue = vibeAiAdapter.onSubtitleCue((ev) => {
+      if (!currentBook || ev.bookId !== currentBook.bookId || ev.chapterIndex !== currentChapterIndex) return;
+      liveCuesRef.current = [
+        ...liveCuesRef.current,
+        { index: ev.index, startMs: ev.startMs, endMs: ev.endMs, text: ev.text, lang: aiModel === 'indic-conformer-hi' ? 'hi' : 'auto' }
+      ];
+      importSrtText(currentBook.bookId, currentChapterIndex, formatSrt(liveCuesRef.current), aiModel === 'indic-conformer-hi' ? 'hi' : 'auto').catch(() => {});
+    });
+    const unsubStatus = vibeAiAdapter.onSubtitleStatus((ev) => {
+      if (!currentBook || ev.bookId !== currentBook.bookId || ev.chapterIndex !== currentChapterIndex) return;
+      setAiStatus(ev.message);
+      if (ev.status === 'done' || ev.status === 'error' || ev.status === 'paused') {
+        setAiRunning(false);
+      }
+    });
+    return () => {
+      unsubCue();
+      unsubStatus();
+    };
+  }, [currentBook?.bookId, currentChapterIndex, aiModel, importSrtText]);
+
+  const resolvePlayableLocalUri = (): string | null => {
+    if (!currentBook) return null;
+    const off = offlineMap[`${currentBook.bookId}:${currentChapterIndex}`];
+    if (off?.status === 'downloaded' && off.localUri) return off.localUri;
+    const ch = currentBook.chapters[currentChapterIndex];
+    if (ch?.sourceUri && (ch.sourceUri.startsWith('content://') || ch.sourceUri.startsWith('file://'))) {
+      return ch.sourceUri;
+    }
+    if (ch?.url && (ch.url.startsWith('content://') || ch.url.startsWith('file://'))) {
+      return ch.url;
+    }
+    return null;
+  };
+
+  const handleGenerateAi = async () => {
+    if (!currentBook) return;
+    if (aiRunning) {
+      await vibeAiAdapter.stopLookaheadSubtitles();
+      setAiRunning(false);
+      setAiStatus('Stopped.');
+      return;
+    }
+    const localUri = resolvePlayableLocalUri();
+    if (!localUri) {
+      showToast('Download this chapter offline or open a local book first');
+      return;
+    }
+    liveCuesRef.current = [];
+    setAiRunning(true);
+    setAiStatus('Starting on-device sherpa-onnx...');
+    const res = await vibeAiAdapter.startLookaheadSubtitles({
+      bookId: currentBook.bookId,
+      chapterIndex: currentChapterIndex,
+      fileUri: localUri,
+      lang: aiModel === 'indic-conformer-hi' ? 'hi' : 'auto',
+      modelId: aiModel,
+      startMs: positionMs,
+      lookaheadSec: 90
+    });
+    if (!res.ok) {
+      setAiRunning(false);
+      setAiStatus(res.reason || '');
+      showToast(res.reason || 'Unable to start AI subtitles');
+    }
+  };
+
+  const runAskBook = async (rawQuery: string) => {
+    const q = rawQuery.trim();
+    if (!currentBook || !q) return;
+    setRagLoading(true);
+    try {
+      if (vibeAiAdapter.supported) {
+        // Ensure current chapter cues are indexed before searching
+        if (cues.length > 0) {
+          await vibeAiAdapter.indexBookCues(currentBook.bookId, currentChapterIndex, cues);
+        }
+        const res = await vibeAiAdapter.querySpoilerFreeRag({
+          bookId: currentBook.bookId,
+          maxChapterIndex: currentChapterIndex,
+          maxPositionMs: positionMs,
+          query: q,
+          limit: 6
+        });
+        setRagAnswer(res.answer);
+        setRagHits(res.hits || []);
+      } else {
+        // Clean browser fallback strictly obeying `endMs <= positionMs` spoiler guard
+        const matched = searchSpoilerFreeCues(cues, positionMs, q, 6);
+        setRagHits(matched.map((m) => ({ chapterIndex: currentChapterIndex, startMs: m.startMs, endMs: m.endMs, text: m.text })));
+        setRagAnswer(
+          cues.length === 0
+            ? 'Import a .srt file first to search spoiler-free.'
+            : matched.length
+              ? `Found ${matched.length} spoiler-free cue${matched.length === 1 ? '' : 's'} up to ${formatTimecode(positionMs)}.`
+              : 'No matches found before your current position.'
+        );
+      }
+    } finally {
+      setRagLoading(false);
+    }
+  };
 
   return (
     <div className="flex flex-col gap-3.5">
@@ -86,7 +212,12 @@ export function SubtitlesAiSheet() {
                   const file = e.target.files?.[0];
                   if (file && currentBook) {
                     const txt = await file.text();
-                    await importSrtText(currentBook.bookId, currentChapterIndex, txt, 'auto');
+                    const parsedCount = parseSrt(txt).length;
+                    if (parsedCount > 0) {
+                      await importSrtText(currentBook.bookId, currentChapterIndex, txt, 'auto');
+                    } else {
+                      showToast('No valid subtitle cues found in file');
+                    }
                   }
                   e.target.value = '';
                 }}
@@ -100,6 +231,55 @@ export function SubtitlesAiSheet() {
                 <Upload className="h-3.5 w-3.5 shrink-0" /> Import .srt
               </button>
             </div>
+          </div>
+
+          {/* Phase 2 Live On-Device ASR Controls */}
+          <div className="paper-card flex flex-col gap-2 rounded-[18px] p-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex gap-1">
+                {(
+                  [
+                    { id: 'whisper-base-en-hi', label: 'EN+HI' },
+                    { id: 'indic-conformer-hi', label: 'हिंदी' },
+                    { id: 'whisper-small-en-hi', label: 'Small' }
+                  ] as const
+                ).map((m) => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => setAiModel(m.id)}
+                    className={`min-h-[32px] rounded-full px-2.5 text-[11px] font-semibold ${
+                      aiModel === m.id
+                        ? 'bg-[var(--ink-primary)] text-[var(--canvas)]'
+                        : 'bg-[var(--surface-sunken)] text-[var(--ink-secondary)]'
+                    }`}
+                  >
+                    {m.label}
+                  </button>
+                ))}
+              </div>
+              <button
+                type="button"
+                disabled={!currentBook}
+                onClick={handleGenerateAi}
+                className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-full px-3 text-[11.5px] font-semibold ${
+                  aiRunning
+                    ? 'bg-[var(--danger-soft)] text-[var(--danger-ink)]'
+                    : 'bg-[var(--accent-soft)] text-[var(--accent)]'
+                } disabled:opacity-40`}
+              >
+                {aiRunning ? (
+                  <>
+                    <Square className="h-3 w-3 shrink-0 fill-current" /> Stop AI
+                  </>
+                ) : (
+                  <>
+                    <Sparkles className="h-3.5 w-3.5 shrink-0" /> Generate +90s
+                  </>
+                )}
+              </button>
+            </div>
+            {aiStatus && <p className="text-[11px] font-medium text-[var(--ink-secondary)]">{aiStatus}</p>}
           </div>
 
           {cues.length > 0 ? (
@@ -162,18 +342,17 @@ export function SubtitlesAiSheet() {
           ) : (
             <div className="paper-card flex flex-col items-center gap-2.5 rounded-[20px] p-6 text-center">
               <p className="font-display text-[19px] font-medium text-[var(--ink-primary)]">
-                Sync .srt subtitles offline
+                Sync .srt or generate offline
               </p>
               <p className="text-[12.5px] leading-relaxed text-[var(--ink-secondary)]">
-                Import any English, Hindi (Devanagari), or Hinglish .srt / .vtt file now. Live on-device
-                AI transcription arrives in a future update.
+                Import any English/Hindi .srt file, or download a model pack and tap Generate +90s for on-device captions cached permanently.
               </p>
               <button
                 type="button"
                 onClick={() => openSheet('models')}
                 className="mt-1 min-h-[40px] rounded-full bg-[var(--surface-sunken)] px-4 text-[12px] font-semibold text-[var(--ink-primary)]"
               >
-                Preview AI Model Packs (8–848 MB)
+                Manage AI Model Packs
               </button>
             </div>
           )}
@@ -182,19 +361,19 @@ export function SubtitlesAiSheet() {
 
       {tab === 'ai' && (
         <div className="flex flex-col gap-3">
-          <div className="inline-flex w-fit items-center gap-1.5 rounded-full bg-[var(--success-soft)] px-3 py-1 text-[11.5px] font-semibold text-[var(--success)]">
+          <div className="inline-flex w-fit items-center gap-1.5 rounded-full bg-[var(--success-soft)] px-3 py-1 text-[11.5px] font-semibold text-[var(--success-ink)]">
             <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
-            Spoiler-guarded up to {formatTimecode(positionMs)}
+            Spoiler-guarded up to Ch {currentChapterIndex + 1} · {formatTimecode(positionMs)}
           </div>
 
           <div className="flex flex-wrap gap-1.5">
-            {['Who is this character?', 'Recap last 30 min', 'Find a quote'].map((q) => (
+            {['Recap last cues', 'Character name', 'Key quote'].map((q) => (
               <button
                 key={q}
                 type="button"
                 onClick={() => {
                   setPrompt(q);
-                  showToast('On-device book Q&A is coming soon');
+                  runAskBook(q);
                 }}
                 className="min-h-[36px] rounded-full bg-[var(--surface-sunken)] px-3 text-[11.5px] font-semibold text-[var(--ink-primary)]"
               >
@@ -203,34 +382,62 @@ export function SubtitlesAiSheet() {
             ))}
           </div>
 
-          <div className="paper-card rounded-[20px] p-4">
-            <p className="font-display text-[17px] font-medium text-[var(--ink-primary)]">
-              Spoiler-Free Companion
-            </p>
-            <p className="mt-1 text-[12.5px] leading-relaxed text-[var(--ink-secondary)]">
-              When live transcription is enabled in an upcoming update, every question will search strictly up to your
-              current playback position — completely offline and spoiler-free.
-            </p>
-          </div>
-
           <div className="flex gap-2">
             <input
               type="text"
               aria-label="Ask about the book"
               value={prompt}
               onChange={(e) => setPrompt(e.target.value)}
-              placeholder="Ask anything up to current position..."
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && prompt.trim()) runAskBook(prompt);
+              }}
+              placeholder="Search earlier quotes or names..."
               className="h-11 min-w-0 flex-1 rounded-full bg-[var(--surface-sunken)] px-4 text-[13px] text-[var(--ink-primary)] focus:outline-none"
             />
             <button
               type="button"
-              disabled={!prompt.trim()}
-              onClick={() => showToast('On-device book Q&A is coming soon')}
+              disabled={!prompt.trim() || ragLoading || !currentBook}
+              onClick={() => runAskBook(prompt)}
               className="h-11 shrink-0 rounded-full bg-[var(--accent)] px-4 text-[12.5px] font-semibold text-[var(--accent-ink)] disabled:opacity-40"
             >
-              Ask
+              {ragLoading ? '...' : 'Ask'}
             </button>
           </div>
+
+          {ragAnswer && (
+            <p className="text-[12px] font-medium text-[var(--ink-secondary)]">{ragAnswer}</p>
+          )}
+
+          {ragHits.length > 0 ? (
+            <div className="flex flex-col gap-2">
+              {ragHits.map((hit, idx) => (
+                <button
+                  key={`${hit.chapterIndex}-${hit.startMs}-${idx}`}
+                  type="button"
+                  onClick={() => seekTo(hit.startMs, false)}
+                  className="paper-card flex flex-col gap-1 rounded-[16px] p-3.5 text-left transition active:scale-[0.99]"
+                >
+                  <span className="font-mono-num text-[11px] font-semibold text-[var(--accent)]">
+                    Ch {hit.chapterIndex + 1} · {formatTimecode(hit.startMs)}
+                  </span>
+                  <span className="font-display text-[15px] leading-[1.35] text-[var(--ink-primary)]">
+                    {hit.text}
+                  </span>
+                </button>
+              ))}
+            </div>
+          ) : (
+            !ragAnswer && (
+              <div className="paper-card rounded-[20px] p-4">
+                <p className="font-display text-[17px] font-medium text-[var(--ink-primary)]">
+                  Offline Spoiler-Free Search
+                </p>
+                <p className="mt-1 text-[12.5px] leading-relaxed text-[var(--ink-secondary)]">
+                  Uses SQLite FTS5 locally — every query enforces a hard cap at your current chapter &amp; timestamp so future plot points never leak.
+                </p>
+              </div>
+            )
+          )}
         </div>
       )}
     </div>

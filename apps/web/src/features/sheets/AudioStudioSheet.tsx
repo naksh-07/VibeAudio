@@ -1,5 +1,11 @@
 import { useState } from 'react';
-import { createDefaultBookRules, type EndOfBookAction, type RepeatMode, type SkipSilenceLevel } from '@vibeaudio/core';
+import {
+  createDefaultBookRules,
+  type DenoiseMode,
+  type EndOfBookAction,
+  type RepeatMode,
+  type SkipSilenceLevel
+} from '@vibeaudio/core';
 import { StudioEqualizer, SpeedRuler, VibeToggle } from '../../components/StudioControls.tsx';
 import { VibeSelect } from '../../components/VibeSelect.tsx';
 import { useVibeStore } from '../../stores/useVibeStore.ts';
@@ -18,7 +24,8 @@ export function AudioStudioSheet() {
     setEffects,
     applyEqPreset,
     saveCustomEqPreset,
-    setBookRules
+    setBookRules,
+    openSheet
   } = useVibeStore();
 
   const [tab, setTab] = useState<'voice' | 'eq' | 'res'>(
@@ -198,14 +205,44 @@ export function AudioStudioSheet() {
 
           <div className="paper-card flex flex-col divide-y divide-[var(--hairline)] rounded-[20px] px-4">
             <div className="flex flex-col gap-2 py-3.5">
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between gap-2">
                 <span className="text-[13px] font-semibold text-[var(--ink-primary)]">Neural Noise Reduction</span>
-                <span className="rounded-full bg-[var(--surface-sunken)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--ink-tertiary)]">
-                  Coming Soon
-                </span>
+                <button
+                  type="button"
+                  onClick={() => openSheet('models')}
+                  className="rounded-full bg-[var(--accent-soft)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--accent)]"
+                >
+                  GTCRN · 0.5 MB
+                </button>
               </div>
-              <p className="text-[11.5px] text-[var(--ink-secondary)]">
-                On-device AI voice denoising is coming in a future update.
+              <div className="flex rounded-full bg-[var(--surface-sunken)] p-1" role="tablist" aria-label="Neural denoise mode">
+                {(
+                  [
+                    { id: 'off', label: 'Off' },
+                    { id: 'light', label: 'GTCRN On' }
+                  ] as Array<{ id: DenoiseMode; label: string }>
+                ).map((m) => {
+                  const active = m.id === 'off' ? effects.denoiseMode === 'off' : effects.denoiseMode !== 'off';
+                  return (
+                    <button
+                      key={m.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={active}
+                      onClick={() => setEffects({ denoiseMode: m.id })}
+                      className={`min-h-[36px] flex-1 rounded-full text-[11.5px] font-semibold transition ${
+                        active
+                          ? 'bg-[var(--surface-elevated)] text-[var(--ink-primary)] shadow-sm'
+                          : 'text-[var(--ink-secondary)]'
+                      }`}
+                    >
+                      {m.label}
+                    </button>
+                  );
+                })}
+              </div>
+              <p className="text-[11px] text-[var(--ink-secondary)]">
+                On-device sherpa-onnx speech enhancement with auto-bypass safety if CPU spikes.
               </p>
             </div>
 

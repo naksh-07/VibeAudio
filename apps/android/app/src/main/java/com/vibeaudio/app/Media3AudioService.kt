@@ -409,6 +409,7 @@ class Media3AudioService : MediaLibraryService() {
     override fun onCreate() {
         super.onCreate()
         instance = this
+        VibeServiceActions.denoiseResetHook = { audioProcessor.resetDenoiseBypass() }
         ensureNotificationChannel()
 
         serviceShakeDetector = ShakeDetector(this) {

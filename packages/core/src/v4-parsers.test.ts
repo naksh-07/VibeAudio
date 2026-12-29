@@ -13,6 +13,7 @@ import {
   parseSabpCharactersXml,
   parseSrt,
   pushHistoryJump,
+  searchSpoilerFreeCues,
   semitonesToPitchRatio,
   serializeSabpBookmarksXml,
   serializeSabpCharactersXml
@@ -134,5 +135,21 @@ FILE "book.mp3" MP3
       });
     }
     expect(stack).toHaveLength(50);
+  });
+
+  it('enforces hard spoiler-free guard (endMs <= maxPositionMs) in Ask Book search', () => {
+    const cues = [
+      { index: 1, startMs: 1_000, endMs: 5_000, text: 'Arjun met Mira in Lucknow.' },
+      { index: 2, startMs: 10_000, endMs: 15_000, text: 'Mira hid the brass key.' },
+      { index: 3, startMs: 25_000, endMs: 30_000, text: 'SPOILER: Mira betrayed Arjun at the station.' }
+    ];
+    const hits = searchSpoilerFreeCues(cues, 16_000, 'Mira Arjun');
+    expect(hits.map((h) => h.index)).toEqual([1, 2]);
+    expect(hits.some((h) => h.text.includes('SPOILER'))).toBe(false);
+    const edgeHits = searchSpoilerFreeCues(cues, 29_999, 'SPOILER');
+    expect(edgeHits).toHaveLength(0);
+    const recapHits = searchSpoilerFreeCues(cues, 16_000, 'Recap last cues', 5);
+    expect(recapHits).toHaveLength(2);
+    expect(recapHits.every((h) => h.endMs <= 16_000)).toBe(true);
   });
 });

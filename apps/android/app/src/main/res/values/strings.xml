@@ -6,6 +6,8 @@
     <string name="custom_url_scheme">com.vibeaudio.app</string>
     <string name="widget_compact_label">VibeAudio Compact</string>
     <string name="widget_wide_label">VibeAudio Player</string>
+    <string name="widget_micro_label">VibeAudio Micro</string>
+    <string name="widget_micro_desc">Book progress ring</string>
     <string name="widget_cover_desc">Book cover</string>
     <string name="widget_default_title">VibeAudio</string>
     <string name="widget_tap_to_listen">Tap to listen</string>

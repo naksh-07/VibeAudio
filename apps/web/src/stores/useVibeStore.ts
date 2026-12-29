@@ -40,6 +40,7 @@ import {
   createLocalLibraryAdapter,
   isAndroidNative,
   NativeMedia3AudioEngine,
+  vibeAiAdapter,
   VibeDownloader
 } from '../adapters/capacitor-native-adapter.ts';
 import type { AudioEngineAdapter, SafFolderRecord } from '../adapters/contracts.ts';
@@ -1113,6 +1114,15 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
     set({ effects: next });
     await setSetting('audioEffects', next);
     await engine.applyEffects(next);
+    if (typeof partial.denoiseMode === 'string' && isAndroidNative()) {
+      const res = await vibeAiAdapter.setDenoiseMode(next.denoiseMode);
+      if (!res.ok && next.denoiseMode !== 'off') {
+        const reverted: AudioEffectsConfig = { ...next, denoiseMode: 'off' };
+        set({ effects: reverted });
+        await setSetting('audioEffects', reverted);
+        get().showToast(res.reason || 'Download GTCRN Denoiser in Model Packs first');
+      }
+    }
     if (typeof partial.pitchSemitones === 'number') {
       await engine.setSpeed(get().playbackSpeed, semitonesToPitchRatio(next.pitchSemitones));
     }
@@ -1351,6 +1361,9 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
     };
     await db.subtitles.put(record);
     set((s) => ({ subtitleMap: { ...s.subtitleMap, [key]: record }, subtitleOverlayOpen: true }));
+    if (isAndroidNative()) {
+      vibeAiAdapter.indexBookCues(bookId, chapterIndex, cues).catch(() => {});
+    }
     get().showToast(`Loaded ${cues.length} subtitle cues`);
     return cues.length;
   },

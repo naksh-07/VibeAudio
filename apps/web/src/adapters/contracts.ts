@@ -4,7 +4,6 @@ import type {
   ChapterItem,
   CompanionDoc,
   HistoryJumpEntry,
-  ModelPackDescriptor,
   PerBookRules
 } from '@vibeaudio/core';
 
@@ -91,21 +90,69 @@ export interface DownloadProgressEvent {
   error?: string;
 }
 
-/** Phase 2 native contract for `k2-fsa/sherpa-onnx` + Silero VAD + GTCRN/DeepFilterNet3 + Spoiler-Free RAG. */
-export interface VibeAiAdapter {
-  readonly supported: boolean;
-  listModelPacks(): Promise<ModelPackDescriptor[]>;
-  downloadModelPack(id: string): Promise<{ ok: boolean; reason?: string }>;
-  deleteModelPack(id: string): Promise<{ ok: boolean }>;
-  startLookaheadSubtitles(opts: { fileUri: string; lang: string; modelId: string; lookaheadSec: number }): Promise<{ ok: boolean; reason?: string }>;
-  stopLookaheadSubtitles(): Promise<void>;
-  querySpoilerFreeRag(opts: { bookId: string; maxPositionMs: number; query: string }): Promise<{ supported: boolean; answer: string }>;
+export interface ModelPackState {
+  id: string;
+  status: 'not_downloaded' | 'downloading' | 'ready' | 'error';
+  downloadedBytes: number;
+  percent?: number;
+  error?: string;
 }
 
-/** Phase 2/3 native contract for `ffmpeg-kit-maintained:8.1.7`, Tag Editor, and USB Drive backup. */
+export interface RagSearchHit {
+  chapterIndex: number;
+  startMs: number;
+  endMs: number;
+  text: string;
+}
+
+/** Phase 2 native contract for `k2-fsa/sherpa-onnx` + Silero VAD + GTCRN + Spoiler-Free FTS5 RAG. */
+export interface VibeAiAdapter {
+  readonly supported: boolean;
+  listModelPacks(): Promise<{ supported: boolean; states: Record<string, ModelPackState>; denoiseMode: string }>;
+  downloadModelPack(id: string): Promise<{ ok: boolean; reason?: string }>;
+  cancelModelDownload(id: string): Promise<{ ok: boolean }>;
+  deleteModelPack(id: string): Promise<{ ok: boolean }>;
+  setDenoiseMode(mode: 'off' | 'light' | 'studio'): Promise<{ ok: boolean; mode: string; reason?: string }>;
+  getCachedSrt(bookId: string, chapterIndex: number): Promise<{ found: boolean; srt?: string }>;
+  startLookaheadSubtitles(opts: {
+    bookId: string;
+    chapterIndex: number;
+    fileUri: string;
+    lang: string;
+    modelId: string;
+    startMs: number;
+    lookaheadSec: number;
+  }): Promise<{ ok: boolean; reason?: string }>;
+  stopLookaheadSubtitles(): Promise<void>;
+  indexBookCues(bookId: string, chapterIndex: number, cues: Array<{ startMs: number; endMs: number; text: string }>): Promise<number>;
+  querySpoilerFreeRag(opts: {
+    bookId: string;
+    maxChapterIndex: number;
+    maxPositionMs: number;
+    query: string;
+    limit?: number;
+  }): Promise<{ supported: boolean; answer: string; totalIndexed: number; hits: RagSearchHit[] }>;
+  onDownloadProgress(
+    listener: (ev: { id: string; percent: number; status: 'downloading' | 'ready' | 'error'; downloadedBytes?: number; error?: string }) => void
+  ): () => void;
+  onSubtitleCue(
+    listener: (ev: { bookId: string; chapterIndex: number; index: number; startMs: number; endMs: number; text: string }) => void
+  ): () => void;
+  onSubtitleStatus(
+    listener: (ev: { bookId: string; chapterIndex: number; status: string; message: string }) => void
+  ): () => void;
+}
+
+/** Phase 2/3 native contract for `ffmpeg-kit-audio:8.1.7`, Tag Editor, and USB Drive backup. */
 export interface VibeToolsAdapter {
   readonly supported: boolean;
-  exportAudioClip(opts: { fileUri: string; startMs: number; endMs: number; format: 'm4a' | 'opus' }): Promise<{ ok: boolean; reason?: string }>;
+  exportAudioClip(opts: {
+    fileUri: string;
+    startMs: number;
+    endMs: number;
+    format: 'm4a' | 'opus';
+    share?: boolean;
+  }): Promise<{ ok: boolean; fileUri?: string; sizeBytes?: number; durationMs?: number; reason?: string }>;
   convertMp3ToOpus(opts: { folderUri: string; bitrateKbps: number; keepExtension: boolean; minBatteryPct: number }): Promise<{ ok: boolean; reason?: string }>;
   runUsbBackup(opts: { rootUri: string; targetUri: string }): Promise<{ ok: boolean; reason?: string }>;
 }

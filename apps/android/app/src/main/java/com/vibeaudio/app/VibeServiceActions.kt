@@ -28,4 +28,6 @@ object VibeServiceActions {
     const val ACTION_SLEEP_OFF = "com.vibeaudio.app.ACTION_SLEEP_OFF"
     const val ACTION_TOGGLE_SPEED = "com.vibeaudio.app.ACTION_TOGGLE_SPEED"
     const val ACTION_EXIT = "com.vibeaudio.app.ACTION_EXIT"
+
+    @Volatile var denoiseResetHook: (() -> Unit)? = null
 }

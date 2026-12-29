@@ -1,0 +1,161 @@
+package com.vibeaudio.app.ai
+
+import android.content.Context
+import android.media.MediaCodec
+import android.media.MediaExtractor
+import android.media.MediaFormat
+import android.net.Uri
+import java.nio.ByteOrder
+import kotlin.math.floor
+import kotlin.math.min
+
+/**
+ * Decodes local `file://` or `content://` (SAF) audio segments into 16 kHz mono float32 PCM (`[-1f, 1f]`)
+ * for sherpa-onnx Whisper / IndicConformer + Silero VAD without loading whole books into RAM.
+ */
+object PcmLookaheadDecoder {
+    const val TARGET_SAMPLE_RATE = 16_000
+
+    /**
+     * Streams decoded 16 kHz mono float chunks from `[startMs, endMs)` via [onChunk].
+     * Return `false` from [onChunk] to stop early (cancellation / lookahead cap reached).
+     */
+    fun decodeSegment(
+        context: Context,
+        uriStr: String,
+        startMs: Long,
+        endMs: Long,
+        onChunk: (samples: FloatArray, chunkStartMs: Long) -> Boolean
+    ) {
+        val extractor = MediaExtractor()
+        var codec: MediaCodec? = null
+        try {
+            val uri = Uri.parse(uriStr)
+            when (uri.scheme?.lowercase()) {
+                "file" -> extractor.setDataSource(uri.path ?: return)
+                "content" -> extractor.setDataSource(context, uri, null)
+                else -> return // Only local / SAF / cached offline files
+            }
+
+            var audioTrack = -1
+            var format: MediaFormat? = null
+            for (i in 0 until extractor.trackCount) {
+                val f = extractor.getTrackFormat(i)
+                val mime = f.getString(MediaFormat.KEY_MIME) ?: continue
+                if (mime.startsWith("audio/")) {
+                    audioTrack = i
+                    format = f
+                    break
+                }
+            }
+            if (audioTrack < 0 || format == null) return
+
+            extractor.selectTrack(audioTrack)
+            if (startMs > 0L) {
+                extractor.seekTo(startMs * 1000L, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
+            }
+
+            val mime = format.getString(MediaFormat.KEY_MIME) ?: return
+            var srcSampleRate = if (format.containsKey(MediaFormat.KEY_SAMPLE_RATE)) format.getInteger(MediaFormat.KEY_SAMPLE_RATE) else TARGET_SAMPLE_RATE
+            var srcChannels = if (format.containsKey(MediaFormat.KEY_CHANNEL_COUNT)) format.getInteger(MediaFormat.KEY_CHANNEL_COUNT) else 1
+
+            codec = MediaCodec.createDecoderByType(mime)
+            codec.configure(format, null, null, 0)
+            codec.start()
+
+            val info = MediaCodec.BufferInfo()
+            var inputEos = false
+            var outputEos = false
+            var currentOutMs = startMs
+            val accum = FloatArray(TARGET_SAMPLE_RATE * 2) // 2s emission buffer
+            var accumLen = 0
+            var accumStartMs = startMs
+            var resamplePhase = 0.0
+
+            while (!outputEos) {
+                if (!inputEos) {
+                    val inIdx = codec.dequeueInputBuffer(10_000L)
+                    if (inIdx >= 0) {
+                        val inBuf = codec.getInputBuffer(inIdx) ?: continue
+                        val sampleSize = extractor.readSampleData(inBuf, 0)
+                        val sampleTimeUs = extractor.sampleTime
+                        if (sampleSize < 0 || (endMs > startMs && sampleTimeUs > (endMs + 2000L) * 1000L)) {
+                            codec.queueInputBuffer(inIdx, 0, 0, 0L, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                            inputEos = true
+                        } else {
+                            codec.queueInputBuffer(inIdx, 0, sampleSize, sampleTimeUs, 0)
+                            extractor.advance()
+                        }
+                    }
+                }
+
+                val outIdx = codec.dequeueOutputBuffer(info, 10_000L)
+                when {
+                    outIdx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
+                        val outFmt = codec.outputFormat
+                        if (outFmt.containsKey(MediaFormat.KEY_SAMPLE_RATE)) {
+                            srcSampleRate = outFmt.getInteger(MediaFormat.KEY_SAMPLE_RATE).coerceAtLeast(8000)
+                        }
+                        if (outFmt.containsKey(MediaFormat.KEY_CHANNEL_COUNT)) {
+                            srcChannels = outFmt.getInteger(MediaFormat.KEY_CHANNEL_COUNT).coerceAtLeast(1)
+                        }
+                    }
+                    outIdx >= 0 -> {
+                        val ptsMs = info.presentationTimeUs / 1000L
+                        val outBuf = codec.getOutputBuffer(outIdx)
+                        if (outBuf != null && info.size > 0 && ptsMs >= startMs - 200L) {
+                            outBuf.position(info.offset)
+                            outBuf.limit(info.offset + info.size)
+                            outBuf.order(ByteOrder.LITTLE_ENDIAN)
+                            val shortBuf = outBuf.asShortBuffer()
+                            val totalFrames = shortBuf.remaining() / srcChannels
+                            if (totalFrames > 0) {
+                                val mono = FloatArray(totalFrames)
+                                for (i in 0 until totalFrames) {
+                                    var sum = 0f
+                                    for (c in 0 until srcChannels) {
+                                        sum += shortBuf.get().toFloat() / 32768f
+                                    }
+                                    mono[i] = (sum / srcChannels).coerceIn(-1f, 1f)
+                                }
+
+                                val step = srcSampleRate.toDouble() / TARGET_SAMPLE_RATE.toDouble()
+                                var pos = resamplePhase
+                                var frameMs = ptsMs.coerceAtLeast(currentOutMs)
+                                while (pos < totalFrames - 1) {
+                                    val i0 = floor(pos).toInt()
+                                    val frac = (pos - i0).toFloat()
+                                    val sample = mono[i0] * (1f - frac) + mono[min(i0 + 1, totalFrames - 1)] * frac
+                                    if (accumLen == 0) accumStartMs = frameMs
+                                    accum[accumLen++] = sample
+                                    if (accumLen >= accum.size) {
+                                        val keepGoing = onChunk(accum.copyOf(accumLen), accumStartMs)
+                                        accumLen = 0
+                                        if (!keepGoing) return
+                                    }
+                                    pos += step
+                                    frameMs = ptsMs + ((pos / srcSampleRate.toDouble()) * 1000.0).toLong()
+                                }
+                                resamplePhase = (pos - totalFrames).coerceAtLeast(0.0)
+                                currentOutMs = frameMs
+                            }
+                        }
+
+                        val isEos = (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0
+                        codec.releaseOutputBuffer(outIdx, false)
+                        if (isEos) outputEos = true
+                        if (endMs > startMs && currentOutMs >= endMs) outputEos = true
+                    }
+                }
+            }
+
+            if (accumLen > TARGET_SAMPLE_RATE / 4) {
+                onChunk(accum.copyOf(accumLen), accumStartMs)
+            }
+        } finally {
+            try { codec?.stop() } catch (_: Throwable) {}
+            try { codec?.release() } catch (_: Throwable) {}
+            try { extractor.release() } catch (_: Throwable) {}
+        }
+    }
+}
