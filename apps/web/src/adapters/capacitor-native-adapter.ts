@@ -1,5 +1,6 @@
 import { Capacitor, registerPlugin } from '@capacitor/core';
-import type { AudioEffectsConfig } from '@vibeaudio/core';
+import { semitonesToPitchRatio, type AudioEffectsConfig, type HistoryJumpEntry, type PerBookRules } from '@vibeaudio/core';
+import { MODEL_PACK_CATALOG } from '../domain/model-catalog.ts';
 import type {
   AudioEngineAdapter,
   AudioTrackMeta,
@@ -7,7 +8,9 @@ import type {
   LocalLibraryAdapter,
   PlaybackSnapshot,
   SafFolderRecord,
-  ScannedLocalBook
+  ScannedLocalBook,
+  VibeAiAdapter,
+  VibeToolsAdapter
 } from './contracts.ts';
 import { WebAudioEngine } from './web-audio-engine.ts';
 
@@ -29,15 +32,53 @@ interface Media3PluginInterface {
   play(): Promise<void>;
   pause(): Promise<void>;
   seekTo(opts: { ms: number }): Promise<void>;
-  setSpeed(opts: { speed: number }): Promise<void>;
+  setSpeed(opts: { speed: number; pitch?: number }): Promise<void>;
   setVolume(opts: { volume: number }): Promise<void>;
   applyEffects(opts: {
     bands: number[];
     volumeBoostDb: number;
+    voiceBoost: boolean;
+    mono: boolean;
+    balance: number;
+    antiBtClip: boolean;
     skipSilence: string;
+    autoRewindEnabled: boolean;
+    autoRewindMaxSec: number;
     shakeToResetSleep: boolean;
+    shakeSensitivityG: number;
+    shakeWindow: string;
+    flipToPause: boolean;
+    tiltLeftAction: string;
+    tiltRightAction: string;
+    fadeoutChime: boolean;
+    skipBackSec: number;
+    skipForwardSec: number;
+    skipBigBackSec: number;
+    skipBigForwardSec: number;
+    headsetMap: {
+      doubleTap: string;
+      tripleTap: string;
+      quadTap: string;
+      btSwap: boolean;
+    };
+    sleepSchedule: {
+      enabled: boolean;
+      startHHMM: string;
+      endHHMM: string;
+      offInAuto: boolean;
+    };
   }): Promise<void>;
+  setBookRules(opts: PerBookRules): Promise<void>;
+  setScrubbingMode(opts: { enabled: boolean }): Promise<void>;
+  previewSeek(opts: { deltaMs: number }): Promise<void>;
+  setKeepScreenOn(opts: { enabled: boolean }): Promise<void>;
   setSleepShakeActive(opts: { active: boolean }): Promise<void>;
+  setSleepTimer(opts: { minutes: number; endOfChapter: boolean }): Promise<void>;
+  extendSleepTimer(opts: { extraMinutes: number }): Promise<void>;
+  cancelSleepTimer(): Promise<void>;
+  setOrientationLock(opts: { locked: boolean }): Promise<void>;
+  getSystemInsets(): Promise<{ top: number; bottom: number }>;
+  syncLibrarySnapshot(opts: { booksJson: string }): Promise<void>;
   getState(): Promise<PlaybackSnapshot>;
   updateWidget(opts: {
     bookId: string;
@@ -47,9 +88,20 @@ interface Media3PluginInterface {
     coverUrl: string;
     isPlaying: boolean;
     progressRatio: number;
+    remainingText?: string;
   }): Promise<void>;
   addListener(
-    eventName: 'playbackState' | 'chapterEnded' | 'remoteCommand' | 'shakeDetected',
+    eventName:
+      | 'playbackState'
+      | 'chapterEnded'
+      | 'remoteCommand'
+      | 'shakeDetected'
+      | 'historyEvent'
+      | 'autoRewindApplied'
+      | 'gestureTriggered'
+      | 'headsetMultiPress'
+      | 'sleepStateChanged'
+      | 'playbackError',
     cb: (data: unknown) => void
   ): Promise<{ remove: () => Promise<void> }>;
 }
@@ -58,6 +110,11 @@ interface SafLibraryPluginInterface {
   pickFolder(): Promise<{ uri: string; label: string } | null>;
   scanFolder(opts: { uri: string }): Promise<{ books: ScannedLocalBook[] }>;
   importSingleFileCopy(opts: { uri: string; bookId: string }): Promise<{ localUri: string }>;
+  createNoMedia(opts: { rootUri: string }): Promise<{ ok: boolean }>;
+  fingerprintFile(opts: { uri: string }): Promise<{ fingerprint: string }>;
+  writeTextSidecar(opts: { folderUri: string; filename: string; content: string }): Promise<{ ok: boolean }>;
+  readTextSidecar(opts: { folderUri: string; filename: string }): Promise<{ content: string | null }>;
+  deleteFinishedFiles(opts: { uris: string[]; includeBookmarked: boolean }): Promise<{ deletedCount: number }>;
 }
 
 interface DownloadPluginInterface {
@@ -83,8 +140,7 @@ export const SafLibrary = registerPlugin<SafLibraryPluginInterface>('SafLibrary'
 export const VibeDownloader = registerPlugin<DownloadPluginInterface>('VibeDownloader');
 
 /**
- * Native Android Media3 ExoPlayer Foreground Service adapter.
- * Runs in Kotlin MediaSessionService — survives lockscreen, Doze, OEM kills.
+ * Native Android Media3 1.8.0 ExoPlayer Foreground MediaLibraryService adapter.
  */
 export class NativeMedia3AudioEngine implements AudioEngineAdapter {
   readonly kind = 'native-media3' as const;
@@ -101,8 +157,16 @@ export class NativeMedia3AudioEngine implements AudioEngineAdapter {
 
   private snapListeners = new Set<(snap: PlaybackSnapshot) => void>();
   private endListeners = new Set<() => void>();
-  private cmdListeners = new Set<(cmd: 'play' | 'pause' | 'next' | 'prev' | 'seekBack' | 'seekForward') => void>();
+  private cmdListeners = new Set<
+    (cmd: 'play' | 'pause' | 'next' | 'prev' | 'seekBack' | 'seekForward' | 'bookmark' | 'toggleSpeed') => void
+  >();
   private shakeListeners = new Set<() => void>();
+  private historyListeners = new Set<(ev: Omit<HistoryJumpEntry, 'id'>) => void>();
+  private autoRewindListeners = new Set<(rewindMs: number, pauseGapMs: number) => void>();
+  private gestureListeners = new Set<(action: string) => void>();
+  private sleepListeners = new Set<(ev: { active: boolean; mode: 'minutes' | 'end_of_chapter'; endsAtMs: number; graceUntilMs: number }) => void>();
+  private errorListeners = new Set<(message: string) => void>();
+  private lastRequestedSpeed = 1.0;
   private bound = false;
 
   private async ensureListeners() {
@@ -119,13 +183,85 @@ export class NativeMedia3AudioEngine implements AudioEngineAdapter {
     });
     await Media3Audio.addListener('remoteCommand', (raw) => {
       const cmd = (raw as { command?: string })?.command;
-      if (cmd && ['play', 'pause', 'next', 'prev', 'seekBack', 'seekForward'].includes(cmd)) {
-        this.cmdListeners.forEach((fn) => fn(cmd as 'play' | 'pause' | 'next' | 'prev' | 'seekBack' | 'seekForward'));
+      if (
+        cmd &&
+        ['play', 'pause', 'next', 'prev', 'seekBack', 'seekForward', 'bookmark', 'toggleSpeed'].includes(cmd)
+      ) {
+        this.cmdListeners.forEach((fn) =>
+          fn(cmd as 'play' | 'pause' | 'next' | 'prev' | 'seekBack' | 'seekForward' | 'bookmark' | 'toggleSpeed')
+        );
       }
     });
     await Media3Audio.addListener('shakeDetected', () => {
       this.shakeListeners.forEach((fn) => fn());
     });
+    await Media3Audio.addListener('historyEvent', (raw) => {
+      const ev = raw as Omit<HistoryJumpEntry, 'id'>;
+      if (ev && typeof ev.positionMs === 'number') {
+        this.historyListeners.forEach((fn) => fn(ev));
+      }
+    });
+    await Media3Audio.addListener('autoRewindApplied', (raw) => {
+      const ev = raw as { rewindMs?: number; pauseGapMs?: number };
+      if (ev.rewindMs && ev.rewindMs > 0) {
+        this.autoRewindListeners.forEach((fn) => fn(ev.rewindMs!, ev.pauseGapMs ?? 0));
+      }
+    });
+    await Media3Audio.addListener('gestureTriggered', (raw) => {
+      const action = (raw as { action?: string })?.action;
+      if (action) this.gestureListeners.forEach((fn) => fn(action));
+    });
+    await Media3Audio.addListener('sleepStateChanged', (raw) => {
+      const ev = raw as { active?: boolean; mode?: string; endsAtMs?: number; graceUntilMs?: number };
+      this.sleepListeners.forEach((fn) =>
+        fn({
+          active: Boolean(ev?.active),
+          mode: ev?.mode === 'end_of_chapter' ? 'end_of_chapter' : 'minutes',
+          endsAtMs: ev?.endsAtMs ?? 0,
+          graceUntilMs: ev?.graceUntilMs ?? 0
+        })
+      );
+    });
+    await Media3Audio.addListener('playbackError', (raw) => {
+      const msg = (raw as { message?: string })?.message;
+      if (msg) this.errorListeners.forEach((fn) => fn(msg));
+    });
+  }
+
+  onSleepStateChanged(
+    listener: (ev: { active: boolean; mode: 'minutes' | 'end_of_chapter'; endsAtMs: number; graceUntilMs: number }) => void
+  ): () => void {
+    this.sleepListeners.add(listener);
+    return () => this.sleepListeners.delete(listener);
+  }
+
+  onPlaybackError(listener: (message: string) => void): () => void {
+    this.errorListeners.add(listener);
+    return () => this.errorListeners.delete(listener);
+  }
+
+  async setSleepTimer(minutes: number, endOfChapter = false) {
+    await Media3Audio.setSleepTimer({ minutes, endOfChapter }).catch(() => {});
+  }
+
+  async extendSleepTimer(extraMinutes: number) {
+    await Media3Audio.extendSleepTimer({ extraMinutes }).catch(() => {});
+  }
+
+  async cancelSleepTimer() {
+    await Media3Audio.cancelSleepTimer().catch(() => {});
+  }
+
+  async setOrientationLock(locked: boolean) {
+    await Media3Audio.setOrientationLock({ locked }).catch(() => {});
+  }
+
+  async getSystemInsets(): Promise<{ top: number; bottom: number }> {
+    try {
+      return await Media3Audio.getSystemInsets();
+    } catch {
+      return { top: 0, bottom: 0 };
+    }
   }
 
   onShakeDetected(listener: () => void): () => void {
@@ -133,8 +269,43 @@ export class NativeMedia3AudioEngine implements AudioEngineAdapter {
     return () => this.shakeListeners.delete(listener);
   }
 
+  onHistoryEvent(listener: (ev: Omit<HistoryJumpEntry, 'id'>) => void): () => void {
+    this.historyListeners.add(listener);
+    return () => this.historyListeners.delete(listener);
+  }
+
+  onAutoRewindApplied(listener: (rewindMs: number, pauseGapMs: number) => void): () => void {
+    this.autoRewindListeners.add(listener);
+    return () => this.autoRewindListeners.delete(listener);
+  }
+
+  onGestureTriggered(listener: (action: string) => void): () => void {
+    this.gestureListeners.add(listener);
+    return () => this.gestureListeners.delete(listener);
+  }
+
   async setSleepShakeActive(active: boolean) {
     await Media3Audio.setSleepShakeActive({ active }).catch(() => {});
+  }
+
+  async setKeepScreenOn(enabled: boolean) {
+    await Media3Audio.setKeepScreenOn({ enabled }).catch(() => {});
+  }
+
+  async syncLibrarySnapshot(books: Array<{ bookId: string; title: string; author: string; status: string; cover: string; url: string; chapterName: string }>) {
+    await Media3Audio.syncLibrarySnapshot({ booksJson: JSON.stringify(books) }).catch(() => {});
+  }
+
+  async setBookRules(rules: PerBookRules): Promise<void> {
+    await Media3Audio.setBookRules(rules).catch(() => {});
+  }
+
+  async setScrubbingMode(enabled: boolean): Promise<void> {
+    await Media3Audio.setScrubbingMode({ enabled }).catch(() => {});
+  }
+
+  async previewSeek(deltaMs: number): Promise<void> {
+    await Media3Audio.previewSeek({ deltaMs }).catch(() => {});
   }
 
   async updateWidget(meta: {
@@ -145,6 +316,7 @@ export class NativeMedia3AudioEngine implements AudioEngineAdapter {
     coverUrl: string;
     isPlaying: boolean;
     progressRatio: number;
+    remainingText?: string;
   }) {
     await Media3Audio.updateWidget(meta).catch(() => {});
   }
@@ -180,8 +352,13 @@ export class NativeMedia3AudioEngine implements AudioEngineAdapter {
     await Media3Audio.seekTo({ ms: Math.max(0, Math.round(ms)) });
   }
 
-  async setSpeed(speed: number): Promise<void> {
-    await Media3Audio.setSpeed({ speed: Math.min(3.0, Math.max(0.5, speed)) });
+  async setSpeed(speed: number, pitchRatio = 1.0): Promise<void> {
+    const clampedSpeed = Math.min(3.0, Math.max(0.5, speed));
+    this.lastRequestedSpeed = clampedSpeed;
+    await Media3Audio.setSpeed({
+      speed: clampedSpeed,
+      pitch: Math.min(1.5, Math.max(0.65, pitchRatio))
+    });
   }
 
   async setVolume(volume: number): Promise<void> {
@@ -192,9 +369,32 @@ export class NativeMedia3AudioEngine implements AudioEngineAdapter {
     await Media3Audio.applyEffects({
       bands: [...config.bands],
       volumeBoostDb: config.volumeBoostDb,
+      voiceBoost: config.voiceBoost,
+      mono: config.mono,
+      balance: config.balance,
+      antiBtClip: config.antiBtClip,
       skipSilence: config.skipSilence,
-      shakeToResetSleep: config.shakeToResetSleep
+      autoRewindEnabled: config.autoRewindEnabled,
+      autoRewindMaxSec: config.autoRewindMaxSec,
+      shakeToResetSleep: config.shakeToResetSleep,
+      shakeSensitivityG: config.shakeSensitivityG,
+      shakeWindow: config.shakeWindow,
+      flipToPause: config.flipToPause,
+      tiltLeftAction: config.tiltLeftAction,
+      tiltRightAction: config.tiltRightAction,
+      fadeoutChime: config.fadeoutChime,
+      skipBackSec: config.skipBackSec,
+      skipForwardSec: config.skipForwardSec,
+      skipBigBackSec: config.skipBigBackSec,
+      skipBigForwardSec: config.skipBigForwardSec,
+      headsetMap: { ...config.headsetMap },
+      sleepSchedule: { ...config.sleepSchedule }
     });
+    const pitch = semitonesToPitchRatio(config.pitchSemitones);
+    await Media3Audio.setSpeed({
+      speed: this.lastRequestedSpeed,
+      pitch
+    }).catch(() => {});
   }
 
   getSnapshot(): PlaybackSnapshot {
@@ -213,7 +413,9 @@ export class NativeMedia3AudioEngine implements AudioEngineAdapter {
     return () => this.endListeners.delete(listener);
   }
 
-  onRemoteCommand(listener: (cmd: 'play' | 'pause' | 'next' | 'prev' | 'seekBack' | 'seekForward') => void): () => void {
+  onRemoteCommand(
+    listener: (cmd: 'play' | 'pause' | 'next' | 'prev' | 'seekBack' | 'seekForward' | 'bookmark' | 'toggleSpeed') => void
+  ): () => void {
     this.cmdListeners.add(listener);
     return () => this.cmdListeners.delete(listener);
   }
@@ -223,6 +425,9 @@ export class NativeMedia3AudioEngine implements AudioEngineAdapter {
     this.endListeners.clear();
     this.cmdListeners.clear();
     this.shakeListeners.clear();
+    this.historyListeners.clear();
+    this.autoRewindListeners.clear();
+    this.gestureListeners.clear();
   }
 }
 
@@ -245,7 +450,7 @@ export function createLocalLibraryAdapter(): LocalLibraryAdapter {
         };
       },
       async pickAudioFiles(): Promise<File[] | null> {
-        return null; // Native Android uses SAF folder picker
+        return null;
       },
       async scanFolder(folderUri: string): Promise<ScannedLocalBook[]> {
         const res = await SafLibrary.scanFolder({ uri: folderUri });
@@ -254,6 +459,26 @@ export function createLocalLibraryAdapter(): LocalLibraryAdapter {
       async importSingleFileCopy(uri: string, bookId: string): Promise<string | null> {
         const res = await SafLibrary.importSingleFileCopy({ uri, bookId });
         return res?.localUri ?? null;
+      },
+      async createNoMedia(rootUri: string): Promise<boolean> {
+        const res = await SafLibrary.createNoMedia({ rootUri });
+        return Boolean(res?.ok);
+      },
+      async fingerprintFile(uri: string): Promise<string | null> {
+        const res = await SafLibrary.fingerprintFile({ uri });
+        return res?.fingerprint ?? null;
+      },
+      async writeTextSidecar(folderUri: string, filename: string, content: string): Promise<boolean> {
+        const res = await SafLibrary.writeTextSidecar({ folderUri, filename, content });
+        return Boolean(res?.ok);
+      },
+      async readTextSidecar(folderUri: string, filename: string): Promise<string | null> {
+        const res = await SafLibrary.readTextSidecar({ folderUri, filename });
+        return res?.content ?? null;
+      },
+      async deleteFinishedFiles(uris: string[], includeBookmarked: boolean): Promise<number> {
+        const res = await SafLibrary.deleteFinishedFiles({ uris, includeBookmarked });
+        return res?.deletedCount ?? 0;
       }
     };
   }
@@ -271,3 +496,36 @@ export function createLocalLibraryAdapter(): LocalLibraryAdapter {
     }
   };
 }
+
+export const vibeAiAdapter: VibeAiAdapter = {
+  supported: false,
+  async listModelPacks() {
+    return MODEL_PACK_CATALOG;
+  },
+  async downloadModelPack() {
+    return { ok: false, reason: 'On-device sherpa-onnx runtime ships in Phase 2.' };
+  },
+  async deleteModelPack() {
+    return { ok: false };
+  },
+  async startLookaheadSubtitles() {
+    return { ok: false, reason: 'Import a local .srt file now; live AI ASR ships in Phase 2.' };
+  },
+  async stopLookaheadSubtitles() {},
+  async querySpoilerFreeRag() {
+    return { supported: false, answer: 'Spoiler-free FTS5 + sqlite-vec RAG ships in Phase 2 native build.' };
+  }
+};
+
+export const vibeToolsAdapter: VibeToolsAdapter = {
+  supported: false,
+  async exportAudioClip() {
+    return { ok: false, reason: 'FFmpegKit 8.1.7 clip export ships in Phase 2.' };
+  },
+  async convertMp3ToOpus() {
+    return { ok: false, reason: 'MP3 → 32 kbps Opus batch converter ships in Phase 3.' };
+  },
+  async runUsbBackup() {
+    return { ok: false, reason: 'USB incremental backup ships in Phase 3.' };
+  }
+};

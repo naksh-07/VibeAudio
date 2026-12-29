@@ -40,9 +40,9 @@ export function HardcoverJacket({
     size === 'thumb'
       ? 'h-11 w-8 rounded-[3px_6px_6px_3px]'
       : size === 'player'
-        ? 'aspect-[2/3] w-[min(62vw,246px)]'
+        ? 'aspect-[2/3] w-[min(52vw,204px)] max-h-[33dvh]'
         : size === 'hero'
-          ? 'aspect-[2/3] w-[124px] shrink-0'
+          ? 'aspect-[2/3] w-[112px] shrink-0'
           : 'aspect-[2/3] w-full';
 
   return (
@@ -71,7 +71,7 @@ export function HardcoverJacket({
         )}
 
         {isLocal && size !== 'thumb' && (
-          <span className="absolute top-2 left-3 z-[6] inline-flex items-center gap-1 rounded-full bg-[#1C1814]/72 px-1.5 py-0.5 text-[9px] font-bold tracking-wider text-[#F5EFE6] uppercase backdrop-blur-md">
+          <span className="absolute top-2 left-3 z-[6] inline-flex items-center gap-1 rounded-full bg-[#1C1814]/82 px-1.5 py-0.5 text-[9px] font-bold tracking-wider text-[#F5EFE6] uppercase">
             <FolderOpen className="h-2.5 w-2.5" /> M4B
           </span>
         )}

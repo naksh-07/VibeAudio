@@ -6,7 +6,9 @@ import type {
   CharacterEntry,
   HistoryJumpEntry,
   ListeningSession,
-  OfflineChapterState
+  OfflineChapterState,
+  PerBookRules,
+  SubtitleCue
 } from '@vibeaudio/core';
 
 export interface LocalBookRecord extends AudiobookItem {
@@ -33,6 +35,24 @@ export interface SyncQueueItem {
   updatedAt: string;
 }
 
+export interface SubtitleTrackRecord {
+  key: string; // `${bookId}:${chapterIndex}`
+  bookId: string;
+  chapterIndex: number;
+  lang: string;
+  source: 'imported' | 'ai';
+  cues: SubtitleCue[];
+  updatedAt: string;
+}
+
+export interface ModelPackRecord {
+  id: string;
+  status: 'not_downloaded' | 'downloading' | 'ready';
+  downloadedBytes: number;
+  localPath?: string;
+  updatedAt: string;
+}
+
 class VibeAudioDB extends Dexie {
   catalog!: Table<LocalBookRecord, string>;
   localBooks!: Table<LocalBookRecord, string>;
@@ -45,6 +65,9 @@ class VibeAudioDB extends Dexie {
   offlineChapters!: Table<OfflineChapterState, string>;
   settings!: Table<SettingEntry, string>;
   syncQueue!: Table<SyncQueueItem, string>;
+  subtitles!: Table<SubtitleTrackRecord, string>;
+  bookRules!: Table<PerBookRules, string>;
+  modelPacks!: Table<ModelPackRecord, string>;
 
   constructor() {
     super('vibeaudio_v2_db');
@@ -60,6 +83,11 @@ class VibeAudioDB extends Dexie {
       offlineChapters: '[bookId+chapterIndex], bookId, status',
       settings: 'key',
       syncQueue: 'id, kind, bookId, updatedAt'
+    });
+    this.version(2).stores({
+      subtitles: 'key, bookId, chapterIndex',
+      bookRules: 'bookId',
+      modelPacks: 'id, status'
     });
   }
 }

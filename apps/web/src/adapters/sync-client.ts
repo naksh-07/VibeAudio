@@ -3,19 +3,40 @@ import { db, getSetting, setSetting } from './local-db.ts';
 
 export const DEFAULT_SYNC_API_URL = 'https://vibeaudio-sync-api.riyasaksena502.workers.dev';
 
+const SENSITIVE_SETTINGS_KEYS = new Set(['syncPasskey', 'syncApiUrl']);
+
+export function isValidHttpsOriginUrl(raw: string): boolean {
+  try {
+    const parsed = new URL(raw.trim());
+    if (parsed.protocol !== 'https:') return false;
+    const host = parsed.hostname.toLowerCase();
+    if (host === 'localhost' || host === '127.0.0.1' || host.endsWith('.local')) return false;
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export interface SyncConfig {
   apiUrl: string;
   passkey: string;
 }
 
 export async function getSyncConfig(): Promise<SyncConfig> {
-  const apiUrl = await getSetting<string>('syncApiUrl', DEFAULT_SYNC_API_URL);
+  const storedUrl = await getSetting<string>('syncApiUrl', DEFAULT_SYNC_API_URL);
+  const apiUrl = isValidHttpsOriginUrl(storedUrl) ? storedUrl : DEFAULT_SYNC_API_URL;
   const passkey = await getSetting<string>('syncPasskey', '');
   return { apiUrl: apiUrl.replace(/\/+$/, ''), passkey };
 }
 
 export async function saveSyncConfig(config: Partial<SyncConfig>): Promise<void> {
-  if (typeof config.apiUrl === 'string') await setSetting('syncApiUrl', config.apiUrl.trim().replace(/\/+$/, ''));
+  if (typeof config.apiUrl === 'string') {
+    const cleaned = config.apiUrl.trim().replace(/\/+$/, '');
+    if (!isValidHttpsOriginUrl(cleaned)) {
+      throw new Error('Sync API URL must be a valid HTTPS URL');
+    }
+    await setSetting('syncApiUrl', cleaned);
+  }
   if (typeof config.passkey === 'string') await setSetting('syncPasskey', config.passkey.trim());
 }
 
@@ -31,8 +52,10 @@ async function authedFetch(path: string, init?: RequestInit): Promise<Response> 
 }
 
 export async function verifySyncPasskey(apiUrl: string, passkey: string): Promise<boolean> {
+  const cleaned = apiUrl.trim().replace(/\/+$/, '');
+  if (!isValidHttpsOriginUrl(cleaned)) return false;
   try {
-    const res = await fetch(`${apiUrl.replace(/\/+$/, '')}/v1/auth/verify`, {
+    const res = await fetch(`${cleaned}/v1/auth/verify`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${passkey.trim()}` }
     });
@@ -100,13 +123,32 @@ export async function pushAnnotationsToCloud(
 ): Promise<boolean> {
   const { passkey } = await getSyncConfig();
   if (!passkey) return false;
+  const enqueue = async () => {
+    await db.syncQueue.put({
+      id: `annotations:${bookId}`,
+      kind: 'annotations',
+      bookId,
+      payload: { bookId, bookmarks, characters },
+      updatedAt: new Date().toISOString()
+    });
+  };
+  if (typeof navigator !== 'undefined' && !navigator.onLine) {
+    await enqueue();
+    return false;
+  }
   try {
     const res = await authedFetch(`/v1/annotations/${encodeURIComponent(bookId)}`, {
       method: 'PUT',
       body: JSON.stringify({ bookmarks, characters })
     });
-    return res.ok;
+    if (res.ok) {
+      await db.syncQueue.delete(`annotations:${bookId}`);
+      return true;
+    }
+    await enqueue();
+    return false;
   } catch {
+    await enqueue();
     return false;
   }
 }
@@ -120,6 +162,12 @@ export async function flushSyncQueue(): Promise<number> {
     if (item.kind === 'progress') {
       const ok = await pushProgressToCloud(item.payload as BookProgress);
       if (ok) flushed += 1;
+    } else if (item.kind === 'annotations') {
+      const data = item.payload as { bookId: string; bookmarks: BookmarkItem[]; characters: CharacterEntry[] };
+      if (data?.bookId) {
+        const ok = await pushAnnotationsToCloud(data.bookId, data.bookmarks || [], data.characters || []);
+        if (ok) flushed += 1;
+      }
     }
   }
   return flushed;
@@ -135,8 +183,8 @@ export async function buildPortableBackup(): Promise<BackupPayload> {
   ]);
   const settings: Record<string, unknown> = {};
   for (const row of settingsRows) {
-    // Never export raw sync passkey inside shareable backups
-    if (row.key === 'syncPasskey') continue;
+    // CRITICAL: Never export passkey OR syncApiUrl inside portable/shareable backups
+    if (SENSITIVE_SETTINGS_KEYS.has(row.key)) continue;
     settings[row.key] = row.value;
   }
   return {
@@ -161,7 +209,8 @@ export async function restorePortableBackup(payload: BackupPayload): Promise<voi
     if (Array.isArray(payload.listeningSessions)) await db.sessions.bulkPut(payload.listeningSessions);
     if (payload.settings && typeof payload.settings === 'object') {
       for (const [key, value] of Object.entries(payload.settings)) {
-        if (key === 'syncPasskey') continue;
+        // CRITICAL: Never overwrite syncApiUrl or syncPasskey from an imported backup!
+        if (SENSITIVE_SETTINGS_KEYS.has(key)) continue;
         await db.settings.put({ key, value });
       }
     }

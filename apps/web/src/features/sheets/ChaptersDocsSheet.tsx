@@ -1,0 +1,284 @@
+import { useState } from 'react';
+import { computePageMatchTimestamp, formatTimecode } from '@vibeaudio/core';
+import { BookOpen, Check, Trash2 } from 'lucide-react';
+import { WaveformBars } from '../../components/StudioControls.tsx';
+import { useVibeStore } from '../../stores/useVibeStore.ts';
+
+export function ChaptersDocsSheet() {
+  const {
+    sheetSubTab,
+    currentBook,
+    currentChapterIndex,
+    isPlaying,
+    durationMs,
+    offlineMap,
+    bookmarksMap,
+    openBook,
+    seekTo,
+    deleteFinishedFiles,
+    closeSheet
+  } = useVibeStore();
+
+  const [tab, setTab] = useState<'chapters' | 'files' | 'match'>(
+    sheetSubTab === 'files' ? 'files' : sheetSubTab === 'match' ? 'match' : 'chapters'
+  );
+  const [search, setSearch] = useState('');
+  const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
+  const [includeBookmarked, setIncludeBookmarked] = useState(false); // Unchecked safety default!
+  const [pageNum, setPageNum] = useState('120');
+  const [totalPages, setTotalPages] = useState('320');
+
+  if (!currentBook) {
+    return <p className="py-10 text-center text-[13px] text-[var(--ink-secondary)]">Select a book first.</p>;
+  }
+
+  const totalBookDurationMs =
+    currentBook.chapters.reduce((sum, c) => sum + (c.durationMs ?? 0), 0) ||
+    Math.max(durationMs * currentBook.chapters.length, 3_600_000);
+  const pageTargetMs = computePageMatchTimestamp(Number(pageNum), Number(totalPages), totalBookDurationMs);
+  const finishedFiles = currentBook.chapters.slice(0, currentChapterIndex);
+  const bmCount = (bookmarksMap[currentBook.bookId] || []).length;
+
+  return (
+    <div className="flex flex-col gap-3.5">
+      <div className="flex rounded-full bg-[var(--surface-sunken)] p-1">
+        {(
+          [
+            { id: 'chapters', label: 'Chapters' },
+            { id: 'files', label: 'Files' },
+            { id: 'match', label: 'Docs & Match' }
+          ] as const
+        ).map((t) => (
+          <button
+            key={t.id}
+            type="button"
+            onClick={() => setTab(t.id)}
+            className={`h-8 flex-1 rounded-full text-[12px] font-semibold transition ${
+              tab === t.id
+                ? 'bg-[var(--surface-elevated)] text-[var(--ink-primary)] shadow-sm'
+                : 'text-[var(--ink-secondary)]'
+            }`}
+          >
+            {t.label}
+          </button>
+        ))}
+      </div>
+
+      {tab === 'chapters' && (
+        <div className="flex flex-col gap-1">
+          <input
+            type="search"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Find chapter..."
+            className="mb-2 h-10 w-full rounded-full bg-[var(--surface-sunken)] px-4 text-[13px] text-[var(--ink-primary)] focus:outline-none"
+          />
+          <div className="flex flex-col divide-y divide-[var(--hairline)]">
+            {currentBook.chapters
+              .filter((c) => !search.trim() || c.name.toLowerCase().includes(search.trim().toLowerCase()))
+              .map((c) => {
+                const active = c.index === currentChapterIndex;
+                const dl = offlineMap[`${currentBook.bookId}:${c.index}`]?.status === 'downloaded';
+                return (
+                  <button
+                    key={c.index}
+                    type="button"
+                    onClick={() => {
+                      openBook(currentBook, c.index, true);
+                      closeSheet();
+                    }}
+                    className="flex min-h-[48px] items-center justify-between gap-3 px-1 py-2.5 text-left"
+                  >
+                    <div className="flex min-w-0 flex-1 items-center gap-3">
+                      <span className="font-mono-num w-6 shrink-0 text-[11px] font-semibold text-[var(--ink-tertiary)]">
+                        {active ? <WaveformBars active={isPlaying} /> : String(c.index + 1).padStart(2, '0')}
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <p className={`truncate text-[14px] ${active ? 'font-semibold text-[var(--accent)]' : 'font-medium text-[var(--ink-primary)]'}`}>
+                          {c.name}
+                        </p>
+                        {c.sourceBadge && (
+                          <span className="text-[9.5px] font-bold tracking-wider text-[var(--ink-tertiary)] uppercase">
+                            {c.sourceBadge}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-2">
+                      {c.durationMs ? (
+                        <span className="font-mono-num text-[11px] text-[var(--ink-tertiary)]">
+                          {formatTimecode(c.durationMs)}
+                        </span>
+                      ) : null}
+                      {dl && <Check className="h-3.5 w-3.5 text-[var(--success)]" />}
+                    </div>
+                  </button>
+                );
+              })}
+          </div>
+        </div>
+      )}
+
+      {tab === 'files' && (
+        <div className="flex flex-col gap-3">
+          <div className="paper-card flex flex-col divide-y divide-[var(--hairline)] rounded-[18px] px-3.5">
+            {currentBook.chapters.slice(0, 60).map((c) => {
+              const done = c.index < currentChapterIndex;
+              return (
+                <div key={c.index} className="flex items-center justify-between py-2.5 text-[12.5px]">
+                  <span className={`truncate ${done ? 'text-[var(--ink-tertiary)] line-through' : 'text-[var(--ink-primary)]'}`}>
+                    {c.sourceUri || c.name}
+                  </span>
+                  <span className="font-mono-num ml-2 shrink-0 text-[10.5px] text-[var(--ink-tertiary)]">
+                    {done ? 'Done' : c.index === currentChapterIndex ? 'Playing' : 'Queued'}
+                  </span>
+                </div>
+              );
+            })}
+            {currentBook.chapters.length > 60 && (
+              <p className="py-2 text-center text-[11px] text-[var(--ink-tertiary)]">
+                Showing first 60 of {currentBook.chapters.length} files
+              </p>
+            )}
+          </div>
+
+          {currentBook.sourceKind === 'local' && finishedFiles.length > 0 && !deleteConfirmOpen && (
+            <button
+              type="button"
+              onClick={() => setDeleteConfirmOpen(true)}
+              className="inline-flex h-11 items-center justify-center gap-2 rounded-full bg-[var(--danger-soft)] text-[13px] font-semibold text-[var(--danger)]"
+            >
+              <Trash2 className="h-4 w-4" /> Delete {finishedFiles.length} Finished Files
+            </button>
+          )}
+
+          {deleteConfirmOpen && (
+            <div className="paper-card flex flex-col gap-3 rounded-[18px] border border-[var(--danger)]/35 p-4">
+              <p className="text-[13px] font-semibold text-[var(--danger)]">
+                Delete {finishedFiles.length} finished audio files?
+              </p>
+              <label className="flex items-center gap-2 text-[12.5px] text-[var(--ink-secondary)]">
+                <input
+                  type="checkbox"
+                  checked={includeBookmarked}
+                  onChange={(e) => setIncludeBookmarked(e.target.checked)}
+                />
+                Delete bookmarked files ({bmCount} bookmark{bmCount === 1 ? '' : 's'} guarded)
+              </label>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => setDeleteConfirmOpen(false)}
+                  className="h-10 flex-1 rounded-full bg-[var(--surface-sunken)] text-[12.5px] font-semibold text-[var(--ink-primary)]"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await deleteFinishedFiles(
+                      currentBook.bookId,
+                      finishedFiles.map((f) => f.url),
+                      includeBookmarked
+                    );
+                    setDeleteConfirmOpen(false);
+                  }}
+                  className="h-10 flex-1 rounded-full bg-[var(--danger)] text-[12.5px] font-semibold text-[#FAF6EE]"
+                >
+                  Confirm Delete
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {tab === 'match' && (
+        <div className="flex flex-col gap-3">
+          <div className="paper-card flex flex-col gap-3 rounded-[20px] p-4">
+            <div className="flex items-center gap-2">
+              <BookOpen className="h-4.5 w-4.5 text-[var(--accent)]" />
+              <span className="font-display text-[19px] font-semibold text-[var(--ink-primary)]">
+                Physical Book Page Match
+              </span>
+            </div>
+            <p className="text-[12px] text-[var(--ink-secondary)]">
+              Enter your physical book page to jump straight to the matching audio moment.
+            </p>
+            <div className="grid grid-cols-2 gap-2.5">
+              <label className="flex flex-col gap-1 text-[11px] font-semibold text-[var(--ink-secondary)]">
+                Current Page
+                <input
+                  type="number"
+                  min={1}
+                  value={pageNum}
+                  onChange={(e) => setPageNum(e.target.value)}
+                  className="font-mono-num h-10 rounded-full bg-[var(--surface-sunken)] px-3.5 text-[14px] text-[var(--ink-primary)] focus:outline-none"
+                />
+              </label>
+              <label className="flex flex-col gap-1 text-[11px] font-semibold text-[var(--ink-secondary)]">
+                Total Pages
+                <input
+                  type="number"
+                  min={1}
+                  value={totalPages}
+                  onChange={(e) => setTotalPages(e.target.value)}
+                  className="font-mono-num h-10 rounded-full bg-[var(--surface-sunken)] px-3.5 text-[14px] text-[var(--ink-primary)] focus:outline-none"
+                />
+              </label>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                // Jump using exact cumulative chapter durations so target matches displayed timecode
+                const hasRealDurs = currentBook.chapters.every((c) => (c.durationMs ?? 0) > 0);
+                let targetCh = 0;
+                let inChOffset = 0;
+                if (hasRealDurs) {
+                  let acc = 0;
+                  for (let i = 0; i < currentBook.chapters.length; i += 1) {
+                    const d = currentBook.chapters[i].durationMs ?? 0;
+                    if (pageTargetMs < acc + d || i === currentBook.chapters.length - 1) {
+                      targetCh = i;
+                      inChOffset = Math.max(0, Math.round(pageTargetMs - acc));
+                      break;
+                    }
+                    acc += d;
+                  }
+                } else {
+                  const chCount = currentBook.chapters.length;
+                  const ratio = Math.max(0, Math.min(0.999, (Number(pageNum) || 0) / Math.max(1, Number(totalPages) || 1)));
+                  targetCh = Math.min(chCount - 1, Math.floor(ratio * chCount));
+                  const chDur = currentBook.chapters[targetCh]?.durationMs ?? durationMs;
+                  inChOffset = Math.round((ratio * chCount - targetCh) * Math.max(0, chDur));
+                }
+                openBook(currentBook, targetCh, true).then(() => seekTo(inChOffset, true));
+                closeSheet();
+              }}
+              className="font-mono-num h-11 rounded-full bg-[var(--accent)] text-[13px] font-semibold text-[var(--accent-ink)]"
+            >
+              Jump to ~{formatTimecode(pageTargetMs)}
+            </button>
+          </div>
+
+          <div className="paper-card rounded-[18px] p-4">
+            <p className="text-[13px] font-semibold text-[var(--ink-primary)]">Companion Docs (.pdf / .epub / info.txt)</p>
+            {(currentBook.companionDocs ?? []).length > 0 ? (
+              <ul className="mt-2 flex flex-col gap-1.5 text-[12.5px] text-[var(--ink-secondary)]">
+                {currentBook.companionDocs!.map((d) => (
+                  <li key={d.uri} className="truncate font-medium">
+                    • {d.name} ({d.type.toUpperCase()})
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="mt-1 text-[12px] text-[var(--ink-tertiary)]">
+                No companion files detected in this folder. Live-synced EPUB reader is scheduled for the final phase.
+              </p>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

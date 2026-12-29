@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import { Haptics, ImpactStyle } from '@capacitor/haptics';
-import { formatTimecode } from '@vibeaudio/core';
+import { formatProgressReadout, formatTimecode, type ProgressReadoutMode } from '@vibeaudio/core';
 
 interface RulerScrubberProps {
   positionMs: number;
@@ -8,25 +8,32 @@ interface RulerScrubberProps {
   playbackSpeed: number;
   chapterCount: number;
   chapterIndex: number;
+  readoutMode: ProgressReadoutMode;
+  bookmarkPositionsMs?: number[];
+  skipIntroSec?: number;
+  skipOutroSec?: number;
+  disabled?: boolean;
   onSeek: (ms: number) => void;
+  onCycleReadout: () => void;
+  onScrubbingChange?: (active: boolean) => void;
 }
 
 const TOTAL_TICKS = 48;
 
-/**
- * Tactile graduated-ruler audiobook scrubber inspired by Pocket Casts & Castro.
- * - Vertical drag changes scrub gear ratio: 1× (normal) → 0.25× (fine) → 0.1× (sentence)
- * - Floating frosted pill readout while dragging
- * - Speed-adjusted remaining time display
- * - Crisp haptic ticks every 5% detent on Android
- */
 export function RulerScrubber({
   positionMs,
   durationMs,
   playbackSpeed,
   chapterCount,
   chapterIndex,
-  onSeek
+  readoutMode,
+  bookmarkPositionsMs = [],
+  skipIntroSec = 0,
+  skipOutroSec = 0,
+  disabled = false,
+  onSeek,
+  onCycleReadout,
+  onScrubbingChange
 }: RulerScrubberProps) {
   const trackRef = useRef<HTMLDivElement>(null);
   const [dragging, setDragging] = useState(false);
@@ -43,14 +50,15 @@ export function RulerScrubber({
   const activeMs = dragging && previewMs !== null ? previewMs : positionMs;
   const pct = Math.min(100, Math.max(0, (activeMs / safeDur) * 100));
 
-  const rawRemainingMs = Math.max(0, safeDur - activeMs);
-  const effectiveRemainingMs = playbackSpeed > 0 ? rawRemainingMs / playbackSpeed : rawRemainingMs;
+  const introPct = skipIntroSec > 0 ? Math.min(25, ((skipIntroSec * 1000) / safeDur) * 100) : 0;
+  const outroPct = skipOutroSec > 0 ? Math.min(25, ((skipOutroSec * 1000) / safeDur) * 100) : 0;
 
   const fireTick = () => {
     Haptics.impact({ style: ImpactStyle.Light }).catch(() => {});
   };
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (disabled) return;
     const rect = trackRef.current?.getBoundingClientRect();
     if (!rect) return;
     e.currentTarget.setPointerCapture(e.pointerId);
@@ -65,11 +73,12 @@ export function RulerScrubber({
     setDragging(true);
     setGear('normal');
     setPreviewMs(initialMs);
+    onScrubbingChange?.(true);
     fireTick();
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!dragging) return;
+    if (!dragging || disabled) return;
     const rect = trackRef.current?.getBoundingClientRect();
     if (!rect) return;
 
@@ -100,15 +109,24 @@ export function RulerScrubber({
     if (!dragging) return;
     setDragging(false);
     setGear('normal');
+    onScrubbingChange?.(false);
     if (previewMs !== null) {
       onSeek(previewMs);
     }
     setPreviewMs(null);
   };
 
+  const readoutText = formatProgressReadout({
+    mode: readoutMode,
+    positionMs: activeMs,
+    durationMs: safeDur,
+    chapterIndex,
+    totalChapters: chapterCount,
+    playbackSpeed
+  });
+
   return (
-    <div className="relative flex flex-col gap-1.5 select-none">
-      {/* Floating frosted precision readout pill while dragging */}
+    <div className={`relative flex flex-col gap-1.5 select-none ${disabled ? 'opacity-50' : ''}`}>
       {dragging && (
         <div
           className="liquid-glass pointer-events-none absolute -top-11 z-20 -translate-x-1/2 rounded-full px-3 py-1 whitespace-nowrap"
@@ -125,12 +143,12 @@ export function RulerScrubber({
         </div>
       )}
 
-      {/* Interactive ruler track */}
       <div
         ref={trackRef}
         role="slider"
-        tabIndex={0}
+        tabIndex={disabled ? -1 : 0}
         aria-label="Audiobook precision scrubber"
+        aria-disabled={disabled}
         aria-valuemin={0}
         aria-valuemax={Math.round(safeDur / 1000)}
         aria-valuenow={Math.round(activeMs / 1000)}
@@ -138,25 +156,52 @@ export function RulerScrubber({
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
         onPointerCancel={handlePointerUp}
-        className="relative flex h-11 cursor-grab touch-none items-center active:cursor-grabbing"
+        className={`relative flex h-11 touch-none items-center ${disabled ? 'cursor-not-allowed' : 'cursor-grab active:cursor-grabbing'}`}
       >
-        {/* Tick ruler strip */}
+        {/* Intro / Outro trim zones */}
+        {introPct > 0 && (
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute top-2 bottom-2 left-0 rounded-l bg-[var(--warning-soft)]"
+            style={{ width: `${introPct}%` }}
+          />
+        )}
+        {outroPct > 0 && (
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute top-2 bottom-2 right-0 rounded-r bg-[var(--warning-soft)]"
+            style={{ width: `${outroPct}%` }}
+          />
+        )}
+
+        {/* Bookmark amber pin markers */}
+        {bookmarkPositionsMs.map((posMs, idx) => {
+          const pinPct = Math.min(99, Math.max(1, (posMs / safeDur) * 100));
+          return (
+            <span
+              key={idx}
+              aria-hidden="true"
+              className="pointer-events-none absolute top-0.5 h-2 w-2 -translate-x-1/2 rounded-full bg-[var(--warning)] shadow-sm ring-1 ring-[var(--canvas)]"
+              style={{ left: `${pinPct}%` }}
+            />
+          );
+        })}
+
+        {/* 48-tick ruler strip */}
         <div className="pointer-events-none flex w-full items-center justify-between px-0.5">
           {Array.from({ length: TOTAL_TICKS }).map((_, i) => {
             const tickPct = (i / (TOTAL_TICKS - 1)) * 100;
             const isMajor = i % 8 === 0;
             const isMid = i % 4 === 0;
             const passed = tickPct <= pct;
-            const h = isMajor ? 14 : isMid ? 9 : 5;
+            const h = isMajor ? 15 : isMid ? 10 : 5;
             return (
               <span
                 key={i}
                 className="w-[1.5px] rounded-full transition-colors duration-100"
                 style={{
                   height: `${h}px`,
-                  backgroundColor: passed
-                    ? 'var(--accent)'
-                    : 'var(--rule-strong)'
+                  backgroundColor: passed ? 'var(--accent)' : 'var(--rule-strong)'
                 }}
               />
             );
@@ -166,10 +211,7 @@ export function RulerScrubber({
         {/* Luminous tall needle playhead */}
         <div
           className="pointer-events-none absolute top-1/2 -translate-x-1/2 -translate-y-1/2 transition-[height] duration-150"
-          style={{
-            left: `${pct}%`,
-            height: dragging ? '30px' : '22px'
-          }}
+          style={{ left: `${pct}%`, height: dragging ? '32px' : '24px' }}
         >
           <div
             className="h-full w-[3.5px] rounded-full bg-[var(--accent)]"
@@ -180,16 +222,17 @@ export function RulerScrubber({
         </div>
       </div>
 
-      {/* Contextual timecodes */}
-      <div className="font-mono-num flex items-center justify-between text-[11.5px] font-medium text-[var(--ink-tertiary)]">
+      {/* Tap-toggle remaining time pill */}
+      <div className="font-mono-num flex items-center justify-between text-[11.5px] font-medium text-[var(--ink-secondary)]">
         <span>{formatTimecode(activeMs)}</span>
-        <span className="text-[10px] font-semibold tracking-wider text-[var(--ink-tertiary)]/80 uppercase">
-          Ch {chapterIndex + 1}/{chapterCount}
-        </span>
-        <span>
-          -{formatTimecode(effectiveRemainingMs)}
-          {Math.abs(playbackSpeed - 1) > 0.04 ? ` · ${playbackSpeed.toFixed(2).replace(/\.00$/, '')}×` : ''}
-        </span>
+        <button
+          type="button"
+          onClick={onCycleReadout}
+          className="rounded-full bg-[var(--surface-sunken)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--ink-tertiary)] transition active:scale-95"
+          title="Tap to cycle Chapter left / Book left / % / Elapsed / Files"
+        >
+          {readoutText}
+        </button>
       </div>
     </div>
   );

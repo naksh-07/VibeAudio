@@ -1,0 +1,225 @@
+import type { BookmarkItem, CharacterEntry } from './types.js';
+
+export interface ParsedChapterMarker {
+  title: string;
+  startMs: number;
+  durationMs?: number;
+  sourceBadge: 'CUE' | 'OverDrive' | 'Libby';
+}
+
+function parseFlexibleTimeMs(raw: string): number {
+  const cleaned = raw.trim().replace(',', '.');
+  const parts = cleaned.split(':').map((p) => Number(p));
+  if (parts.some((n) => !Number.isFinite(n))) return 0;
+  if (parts.length === 3) {
+    return Math.round((parts[0] * 3600 + parts[1] * 60 + parts[2]) * 1000);
+  }
+  if (parts.length === 2) {
+    return Math.round((parts[0] * 60 + parts[1]) * 1000);
+  }
+  return Math.round((parts[0] || 0) * 1000);
+}
+
+/** Parses `.cue` sheet chapter tracks (MM:SS:FF at 75 frames/sec). */
+export function parseCueSheet(raw: string): ParsedChapterMarker[] {
+  if (!raw) return [];
+  const lines = raw.replace(/^\uFEFF/, '').split(/\r?\n/);
+  const out: ParsedChapterMarker[] = [];
+  let pendingTitle = '';
+  let inTrack = false;
+
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (/^TRACK\s+\d+\s+AUDIO/i.test(trimmed)) {
+      inTrack = true;
+      pendingTitle = '';
+      continue;
+    }
+    if (!inTrack) continue;
+    const titleMatch = /^TITLE\s+"?(.+?)"?$/i.exec(trimmed);
+    if (titleMatch) {
+      pendingTitle = titleMatch[1].trim();
+      continue;
+    }
+    const idxMatch = /^INDEX\s+01\s+(\d+):(\d+):(\d+)$/i.exec(trimmed);
+    if (idxMatch) {
+      const mins = Number(idxMatch[1]);
+      const secs = Number(idxMatch[2]);
+      const frames = Number(idxMatch[3]);
+      const startMs = Math.round((mins * 60 + secs + frames / 75) * 1000);
+      out.push({
+        title: pendingTitle || `Track ${out.length + 1}`,
+        startMs,
+        sourceBadge: 'CUE'
+      });
+      inTrack = false;
+    }
+  }
+  for (let i = 0; i < out.length - 1; i += 1) {
+    out[i].durationMs = Math.max(0, out[i + 1].startMs - out[i].startMs);
+  }
+  return out;
+}
+
+function unescapeXml(s: string): string {
+  return s
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'")
+    .replace(/&amp;/g, '&');
+}
+
+function escapeXml(s: string): string {
+  return String(s ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&apos;');
+}
+
+function extractTagValue(block: string, tag: string): string {
+  const re = new RegExp(`<${tag}>([\\s\\S]*?)</${tag}>`, 'i');
+  const m = re.exec(block);
+  return m ? unescapeXml(m[1].trim()) : '';
+}
+
+/** Parses OverDrive ID3 `TXXX:OverDrive MediaMarkers` XML blocks. */
+export function parseOverDriveMarkers(xml: string): ParsedChapterMarker[] {
+  if (!xml) return [];
+  const markers: ParsedChapterMarker[] = [];
+  const re = /<Marker>([\s\S]*?)<\/Marker>/gi;
+  let match: RegExpExecArray | null;
+  while ((match = re.exec(xml)) !== null) {
+    const body = match[1];
+    const name = extractTagValue(body, 'Name') || `Chapter ${markers.length + 1}`;
+    const timeStr = extractTagValue(body, 'Time');
+    markers.push({
+      title: name,
+      startMs: parseFlexibleTimeMs(timeStr),
+      sourceBadge: 'OverDrive'
+    });
+  }
+  markers.sort((a, b) => a.startMs - b.startMs);
+  for (let i = 0; i < markers.length - 1; i += 1) {
+    markers[i].durationMs = Math.max(0, markers[i + 1].startMs - markers[i].startMs);
+  }
+  return markers;
+}
+
+/** Parses Libby `openbook.json` (`nav.toc`) chapter metadata. */
+export function parseLibbyChapters(rawJson: string): ParsedChapterMarker[] {
+  try {
+    const data = JSON.parse(rawJson) as {
+      nav?: { toc?: Array<{ title?: string; path?: string; duration?: number }> };
+      spine?: Array<{ path?: string; duration?: number }>;
+    };
+    const toc = data?.nav?.toc;
+    if (!Array.isArray(toc) || toc.length === 0) return [];
+    const spineMap = new Map<string, number>();
+    let offsetSec = 0;
+    if (Array.isArray(data.spine)) {
+      for (const item of data.spine) {
+        if (item.path) spineMap.set(item.path, offsetSec);
+        offsetSec += Number(item.duration || 0);
+      }
+    }
+    const out: ParsedChapterMarker[] = toc.map((entry, idx) => {
+      const rawPath = String(entry.path || '');
+      const [filePart, hashPart] = rawPath.split('#');
+      const baseSec = spineMap.get(filePart) ?? 0;
+      const hashSec = hashPart ? Number(hashPart) : 0;
+      return {
+        title: String(entry.title || `Chapter ${idx + 1}`).trim(),
+        startMs: Math.round((baseSec + (Number.isFinite(hashSec) ? hashSec : 0)) * 1000),
+        sourceBadge: 'Libby'
+      };
+    });
+    for (let i = 0; i < out.length - 1; i += 1) {
+      out[i].durationMs = Math.max(0, out[i + 1].startMs - out[i].startMs);
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+
+/** Parses SABP-compatible `bookmarks.sabp.xml` sidecar into VibeAudio bookmarks. */
+export function parseSabpBookmarksXml(xml: string, bookId: string): BookmarkItem[] {
+  if (!xml) return [];
+  const items: BookmarkItem[] = [];
+  const re = /<bookmark>([\s\S]*?)<\/bookmark>/gi;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(xml)) !== null) {
+    const body = m[1];
+    const title = extractTagValue(body, 'title') || 'Bookmark';
+    const description = extractTagValue(body, 'description');
+    const fileName = extractTagValue(body, 'fileName');
+    const rawPos = Number(extractTagValue(body, 'filePosition') || '0');
+    items.push({
+      id: `sabp_bm_${Date.now()}_${items.length}`,
+      bookId,
+      chapterIndex: 0,
+      fileName: fileName || undefined,
+      positionMs: Number.isFinite(rawPos) ? Math.max(0, Math.round(rawPos)) : 0,
+      label: title,
+      note: description,
+      createdAt: new Date().toISOString(),
+      deletedAt: null
+    });
+  }
+  return items;
+}
+
+/** Serializes VibeAudio bookmarks into exact SABP `bookmarks.sabp.xml` format (4-space indent, CRLF). */
+export function serializeSabpBookmarksXml(bookmarks: BookmarkItem[]): string {
+  const rows = bookmarks
+    .filter((b) => !b.deletedAt)
+    .map(
+      (b) =>
+        `    <bookmark>\r\n` +
+        `        <title>${escapeXml(b.label)}</title>\r\n` +
+        `        <description>${escapeXml(b.note || b.quoteText || '')}</description>\r\n` +
+        `        <fileName>${escapeXml(b.fileName || `chapter_${b.chapterIndex + 1}`)}</fileName>\r\n` +
+        `        <filePosition>${Math.round(b.positionMs)}</filePosition>\r\n` +
+        `    </bookmark>`
+    )
+    .join('\r\n');
+  return rows ? `<root>\r\n${rows}\r\n</root>\r\n` : `<root/>\r\n`;
+}
+
+/** Parses SABP-compatible `characters.sabp.xml` sidecar. */
+export function parseSabpCharactersXml(xml: string, bookId: string): CharacterEntry[] {
+  if (!xml) return [];
+  const items: CharacterEntry[] = [];
+  const re = /<character>([\s\S]*?)<\/character>/gi;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(xml)) !== null) {
+    const body = m[1];
+    const name = extractTagValue(body, 'name');
+    if (!name) continue;
+    items.push({
+      id: `sabp_ch_${Date.now()}_${items.length}`,
+      bookId,
+      name,
+      roleNote: extractTagValue(body, 'description'),
+      updatedAt: new Date().toISOString()
+    });
+  }
+  return items;
+}
+
+/** Serializes VibeAudio characters into exact SABP `characters.sabp.xml` format (4-space indent, CRLF). */
+export function serializeSabpCharactersXml(characters: CharacterEntry[]): string {
+  const rows = characters
+    .map(
+      (c) =>
+        `    <character>\r\n` +
+        `        <name>${escapeXml(c.name)}</name>\r\n` +
+        `        <description>${escapeXml(c.roleNote)}</description>\r\n` +
+        `    </character>`
+    )
+    .join('\r\n');
+  return rows ? `<root>\r\n${rows}\r\n</root>\r\n` : `<root/>\r\n`;
+}

@@ -1,15 +1,15 @@
-import type { AudioEffectsConfig } from '@vibeaudio/core';
+import { EQ_BAND_FREQUENCIES_HZ, type AudioEffectsConfig } from '@vibeaudio/core';
 import type { AudioEngineAdapter, AudioTrackMeta, PlaybackSnapshot } from './contracts.ts';
 
-const EQ_FREQUENCIES = [60, 250, 1000, 4000, 16000];
+const EQ_FREQUENCIES = [...EQ_BAND_FREQUENCIES_HZ];
 
 /**
  * Web Audio fallback & PWA engine:
  * - Pitch-preserving playbackRate (0.5x – 3.0x)
- * - 5-band peaking EQ + Volume Boost GainNode (0 to +15 dB) + Brickwall Safety Limiter
+ * - 5-band peaking EQ (60/230/910/4k/14k Hz) + Voice Boost DynamicsCompressor
+ * - StereoPanner L/R Balance + Mono downmix + Volume Boost GainNode (0 to +15 dB) + Brickwall Safety Limiter
  * - Real-time AnalyserNode Skip Silence
  * - Media Session API lockscreen controls (browser/PWA)
- * - Gracefully bypasses Web Audio graph for non-CORS streams to avoid silent playback
  */
 export class WebAudioEngine implements AudioEngineAdapter {
   readonly kind = 'web' as const;
@@ -18,6 +18,8 @@ export class WebAudioEngine implements AudioEngineAdapter {
   private ctx: AudioContext | null = null;
   private sourceNode: MediaElementAudioSourceNode | null = null;
   private eqFilters: BiquadFilterNode[] = [];
+  private voiceComp: DynamicsCompressorNode | null = null;
+  private panner: StereoPannerNode | null = null;
   private boostGain: GainNode | null = null;
   private limiter: DynamicsCompressorNode | null = null;
   private analyser: AnalyserNode | null = null;
@@ -31,7 +33,9 @@ export class WebAudioEngine implements AudioEngineAdapter {
 
   private snapshotListeners = new Set<(snap: PlaybackSnapshot) => void>();
   private endListeners = new Set<() => void>();
-  private cmdListeners = new Set<(cmd: 'play' | 'pause' | 'next' | 'prev' | 'seekBack' | 'seekForward') => void>();
+  private cmdListeners = new Set<
+    (cmd: 'play' | 'pause' | 'next' | 'prev' | 'seekBack' | 'seekForward' | 'bookmark' | 'toggleSpeed') => void
+  >();
 
   constructor() {
     this.audio = new Audio();
@@ -118,6 +122,16 @@ export class WebAudioEngine implements AudioEngineAdapter {
         f.gain.value = 0;
         return f;
       });
+      this.voiceComp = this.ctx.createDynamicsCompressor();
+      this.voiceComp.threshold.value = -24;
+      this.voiceComp.knee.value = 18;
+      this.voiceComp.ratio.value = 1;
+      this.voiceComp.attack.value = 0.008;
+      this.voiceComp.release.value = 0.16;
+
+      this.panner = this.ctx.createStereoPanner();
+      this.panner.pan.value = 0;
+
       this.boostGain = this.ctx.createGain();
       this.boostGain.gain.value = 1;
 
@@ -137,8 +151,10 @@ export class WebAudioEngine implements AudioEngineAdapter {
         node.connect(f);
         node = f;
       }
-      node.connect(this.boostGain);
-      this.boostGain.connect(this.limiter);
+      node.connect(this.voiceComp);
+      this.voiceComp.connect(this.boostGain);
+      this.boostGain.connect(this.panner);
+      this.panner.connect(this.limiter);
       this.limiter.connect(this.analyser);
       this.analyser.connect(this.ctx.destination);
       this.dspAttached = true;
@@ -258,11 +274,20 @@ export class WebAudioEngine implements AudioEngineAdapter {
     }
   }
 
-  async setSpeed(speed: number): Promise<void> {
+  async setSpeed(speed: number, pitchRatio = 1): Promise<void> {
     const clamped = Math.min(3.0, Math.max(0.5, speed));
     this.audio.playbackRate = clamped;
     this.audio.defaultPlaybackRate = clamped;
+    // Web <audio> preserves pitch by default; allow slight experimental disable when pitch deviates strongly
+    if ('preservesPitch' in this.audio) {
+      (this.audio as HTMLAudioElement & { preservesPitch: boolean }).preservesPitch = Math.abs(pitchRatio - 1) < 0.05;
+    }
     this.emitSnapshot();
+  }
+
+  async previewSeek(deltaMs: number): Promise<void> {
+    const snap = this.getSnapshot();
+    await this.seekTo(Math.max(0, snap.positionMs + deltaMs));
   }
 
   async setVolume(volume: number): Promise<void> {
@@ -277,6 +302,15 @@ export class WebAudioEngine implements AudioEngineAdapter {
       this.eqFilters.forEach((f, idx) => {
         f.gain.setTargetAtTime(config.bands[idx] ?? 0, now, 0.04);
       });
+      if (this.voiceComp) {
+        this.voiceComp.ratio.setTargetAtTime(config.voiceBoost ? 3.5 : 1, now, 0.05);
+        this.voiceComp.threshold.setTargetAtTime(config.voiceBoost ? -26 : 0, now, 0.05);
+      }
+      if (this.panner) {
+        this.panner.pan.setTargetAtTime(Math.max(-1, Math.min(1, config.balance || 0)), now, 0.04);
+        this.panner.channelCount = config.mono ? 1 : 2;
+        this.panner.channelCountMode = config.mono ? 'explicit' : 'max';
+      }
       if (this.boostGain) {
         const linear = Math.pow(10, Math.max(0, Math.min(15, config.volumeBoostDb)) / 20);
         this.boostGain.gain.setTargetAtTime(linear, now, 0.04);
@@ -319,7 +353,9 @@ export class WebAudioEngine implements AudioEngineAdapter {
     return () => this.endListeners.delete(listener);
   }
 
-  onRemoteCommand(listener: (cmd: 'play' | 'pause' | 'next' | 'prev' | 'seekBack' | 'seekForward') => void): () => void {
+  onRemoteCommand(
+    listener: (cmd: 'play' | 'pause' | 'next' | 'prev' | 'seekBack' | 'seekForward' | 'bookmark' | 'toggleSpeed') => void
+  ): () => void {
     this.cmdListeners.add(listener);
     return () => this.cmdListeners.delete(listener);
   }

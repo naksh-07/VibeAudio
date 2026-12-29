@@ -1,0 +1,205 @@
+import { formatTimecode } from '@vibeaudio/core';
+import { BookOpen, Bookmark, Clock, Plus, Quote, Sparkles, Users } from 'lucide-react';
+import { useVibeStore } from '../stores/useVibeStore.ts';
+
+export function NotesView() {
+  const catalog = useVibeStore((s) => s.catalog);
+  const localBooks = useVibeStore((s) => s.localBooks);
+  const bookmarksMap = useVibeStore((s) => s.bookmarksMap);
+  const charactersMap = useVibeStore((s) => s.charactersMap);
+  const historyStack = useVibeStore((s) => s.historyStack);
+  const currentBook = useVibeStore((s) => s.currentBook);
+  const openBook = useVibeStore((s) => s.openBook);
+  const seekTo = useVibeStore((s) => s.seekTo);
+  const openSheet = useVibeStore((s) => s.openSheet);
+  const openBookmarkEditor = useVibeStore((s) => s.openBookmarkEditor);
+  const openQuoteCard = useVibeStore((s) => s.openQuoteCard);
+
+  const allBooks = [...localBooks, ...catalog];
+  const bookById = (id: string) => allBooks.find((b) => b.bookId === id);
+
+  const allBookmarks = Object.values(bookmarksMap)
+    .flat()
+    .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
+
+  const allCharacters = Object.values(charactersMap)
+    .flat()
+    .sort((a, b) => a.name.localeCompare(b.name));
+
+  return (
+    <div className="mx-auto flex w-full max-w-[520px] flex-col gap-6 px-4 pt-3 pb-44">
+      <header className="pt-[var(--safe-top)]">
+        <p className="text-[10px] font-bold tracking-[0.18em] text-[var(--ink-tertiary)] uppercase">
+          Margin Vault
+        </p>
+        <h1 className="font-display mt-0.5 text-[32px] leading-none font-semibold text-[var(--ink-primary)]">
+          Notes<span className="text-[var(--accent)]">.</span>
+        </h1>
+      </header>
+
+      {/* Quick Utility Actions */}
+      <section className="grid grid-cols-2 gap-2.5">
+        <button
+          type="button"
+          onClick={() => openSheet('mark', 'quote')}
+          className="paper-card flex items-center gap-3 rounded-[18px] p-3.5 text-left transition active:scale-[0.98]"
+        >
+          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[12px] bg-[var(--accent-soft)] text-[var(--accent)]">
+            <Quote className="h-4.5 w-4.5" />
+          </span>
+          <div className="min-w-0">
+            <p className="text-[13px] font-semibold text-[var(--ink-primary)]">Quote Card</p>
+            <p className="text-[11px] text-[var(--ink-secondary)]">PNG studio</p>
+          </div>
+        </button>
+        <button
+          type="button"
+          onClick={() => openSheet('chapters', 'match')}
+          className="paper-card flex items-center gap-3 rounded-[18px] p-3.5 text-left transition active:scale-[0.98]"
+        >
+          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[12px] bg-[var(--surface-sunken)] text-[var(--ink-primary)]">
+            <BookOpen className="h-4.5 w-4.5" />
+          </span>
+          <div className="min-w-0">
+            <p className="text-[13px] font-semibold text-[var(--ink-primary)]">Page Match</p>
+            <p className="text-[11px] text-[var(--ink-secondary)]">Print → audio</p>
+          </div>
+        </button>
+        <button
+          type="button"
+          onClick={() => openSheet('history')}
+          className="paper-card flex items-center gap-3 rounded-[18px] p-3.5 text-left transition active:scale-[0.98]"
+        >
+          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[12px] bg-[var(--surface-sunken)] text-[var(--ink-primary)]">
+            <Clock className="h-4.5 w-4.5" />
+          </span>
+          <div className="min-w-0">
+            <p className="text-[13px] font-semibold text-[var(--ink-primary)]">History</p>
+            <p className="font-mono-num text-[11px] text-[var(--ink-secondary)]">{historyStack.length} events</p>
+          </div>
+        </button>
+        <button
+          type="button"
+          onClick={() => openSheet('subai', 'ai')}
+          className="paper-card flex items-center gap-3 rounded-[18px] p-3.5 text-left transition active:scale-[0.98]"
+        >
+          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[12px] bg-[var(--accent-soft)] text-[var(--accent)]">
+            <Sparkles className="h-4.5 w-4.5" />
+          </span>
+          <div className="min-w-0">
+            <p className="text-[13px] font-semibold text-[var(--ink-primary)]">Subtitles</p>
+            <p className="text-[11px] text-[var(--ink-secondary)]">.srt / AI</p>
+          </div>
+        </button>
+      </section>
+
+      {/* Bookmarks */}
+      <section className="flex flex-col gap-3">
+        <div className="flex items-center justify-between">
+          <h2 className="font-display flex items-center gap-2 text-[22px] font-medium text-[var(--ink-primary)]">
+            <Bookmark className="h-4.5 w-4.5 text-[var(--accent)]" /> Bookmarks
+          </h2>
+          {currentBook && (
+            <button
+              type="button"
+              onClick={() => openBookmarkEditor(null)}
+              className="inline-flex h-8 items-center gap-1 rounded-full bg-[var(--accent-soft)] px-3 text-[11.5px] font-semibold text-[var(--accent)]"
+            >
+              <Plus className="h-3.5 w-3.5" /> New
+            </button>
+          )}
+        </div>
+
+        {allBookmarks.length === 0 ? (
+          <div className="paper-card rounded-[18px] p-5 text-center text-[13px] text-[var(--ink-secondary)]">
+            Save bookmarks while listening to jump back with exact inline -5s / +5s trimming.
+          </div>
+        ) : (
+          <div className="flex flex-col gap-2">
+            {allBookmarks.slice(0, 20).map((bm) => {
+              const book = bookById(bm.bookId);
+              return (
+                <div key={bm.id} className="paper-card flex flex-col gap-1.5 rounded-[18px] p-3.5">
+                  <div className="flex items-baseline justify-between gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (book) openBook(book, bm.chapterIndex, true).then(() => seekTo(bm.positionMs, false));
+                      }}
+                      className="font-display truncate text-[16px] font-semibold text-[var(--ink-primary)]"
+                    >
+                      {bm.label}
+                    </button>
+                    <span className="font-mono-num shrink-0 rounded-full bg-[var(--warning-soft)] px-2 py-0.5 text-[10.5px] font-semibold text-[var(--warning)]">
+                      {formatTimecode(bm.positionMs)}
+                    </span>
+                  </div>
+                  <p className="text-[11.5px] text-[var(--ink-tertiary)]">
+                    {book?.title ?? 'Book'} · Ch {bm.chapterIndex + 1}
+                  </p>
+                  {(bm.note || bm.quoteText) && (
+                    <p className="font-display text-[13.5px] italic text-[var(--ink-secondary)]">
+                      “{bm.quoteText || bm.note}”
+                    </p>
+                  )}
+                  <div className="flex gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => openBookmarkEditor(bm.id)}
+                      className="rounded-full bg-[var(--surface-sunken)] px-3 py-1 text-[11px] font-semibold text-[var(--ink-primary)]"
+                    >
+                      Edit Inline
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => openQuoteCard(bm.id)}
+                      className="rounded-full bg-[var(--accent-soft)] px-3 py-1 text-[11px] font-semibold text-[var(--accent)]"
+                    >
+                      Quote Card
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </section>
+
+      {/* Characters Glossary */}
+      <section className="flex flex-col gap-3">
+        <div className="flex items-center justify-between">
+          <h2 className="font-display flex items-center gap-2 text-[22px] font-medium text-[var(--ink-primary)]">
+            <Users className="h-4.5 w-4.5 text-[var(--accent)]" /> Characters
+          </h2>
+          <button
+            type="button"
+            onClick={() => openSheet('characters')}
+            className="text-[12px] font-semibold text-[var(--accent)]"
+          >
+            Manage
+          </button>
+        </div>
+
+        {allCharacters.length === 0 ? (
+          <div className="paper-card rounded-[18px] p-5 text-center text-[13px] text-[var(--ink-secondary)]">
+            Track characters & import glossaries across multi-book series (SABP XML compatible).
+          </div>
+        ) : (
+          <div className="flex flex-col gap-2">
+            {allCharacters.slice(0, 12).map((ch) => (
+              <div key={ch.id} className="paper-card rounded-[16px] p-3.5">
+                <div className="flex items-baseline justify-between gap-2">
+                  <p className="font-display text-[16px] font-semibold text-[var(--ink-primary)]">{ch.name}</p>
+                  <span className="text-[10.5px] font-semibold text-[var(--ink-tertiary)]">
+                    {bookById(ch.bookId)?.title ?? ''}
+                  </span>
+                </div>
+                {ch.roleNote && <p className="mt-0.5 text-[12.5px] text-[var(--ink-secondary)]">{ch.roleNote}</p>}
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+    </div>
+  );
+}

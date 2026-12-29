@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<allowed_media_browser_callers>
+    <signature name="Android Auto" package="com.google.android.projection.gearhead" />
+    <signature name="Android Automotive" package="com.android.car.media" />
+</allowed_media_browser_callers>

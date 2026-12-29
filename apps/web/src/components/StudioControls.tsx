@@ -1,8 +1,8 @@
 import { motion } from 'framer-motion';
 import { Haptics, ImpactStyle } from '@capacitor/haptics';
-import { EQ_PRESETS, formatDurationCompact } from '@vibeaudio/core';
+import { EQ_PRESETS, formatDurationCompact, type EqPreset } from '@vibeaudio/core';
+import { ArrowLeftRight, Minus, Plus } from 'lucide-react';
 
-/** Tactile spring-physics iOS pill toggle (replaces raw browser checkboxes!) */
 export function VibeToggle({
   checked,
   onChange,
@@ -22,7 +22,7 @@ export function VibeToggle({
         Haptics.impact({ style: ImpactStyle.Light }).catch(() => {});
         onChange(!checked);
       }}
-      className={`relative h-[30px] w-[50px] shrink-0 rounded-full p-[3px] transition-colors duration-200 ${
+      className={`relative h-[30px] w-[52px] shrink-0 rounded-full p-[3px] transition-colors duration-200 ${
         checked ? 'bg-[var(--accent)]' : 'bg-[var(--surface-sunken)]'
       }`}
     >
@@ -37,14 +37,13 @@ export function VibeToggle({
   );
 }
 
-/** 3-bar live acoustic waveform indicator for Mini-Player & active chapter row */
 export function WaveformBars({ active }: { active: boolean }) {
   return (
-    <div aria-hidden="true" className="flex h-3.5 items-end gap-[2px]">
+    <div aria-hidden="true" className="flex h-3.5 shrink-0 items-end gap-[2px]">
       {[0, 1, 2].map((i) => (
         <span
           key={i}
-          className="w-[2.5px] rounded-full bg-[var(--accent)] origin-bottom"
+          className="w-[2.5px] origin-bottom rounded-full bg-[var(--accent)]"
           style={{
             height: '100%',
             animation: active ? `va-wave-bar ${0.75 + i * 0.16}s ease-in-out ${i * 0.12}s infinite` : 'none',
@@ -56,24 +55,27 @@ export function WaveformBars({ active }: { active: boolean }) {
   );
 }
 
-const BAND_LABELS = ['60', '250', '1k', '4k', '16k'];
+const BAND_LABELS = ['60', '230', '910', '4k', '14k'];
 
-/** Vertical 5-band Studio EQ with live smooth glowing SVG frequency-response curve */
 export function StudioEqualizer({
   bands,
   presetId,
+  customPresets = [],
   onSelectPreset,
-  onChangeBand
+  onChangeBand,
+  onSavePreset
 }: {
   bands: [number, number, number, number, number];
   presetId: string;
+  customPresets?: EqPreset[];
   onSelectPreset: (id: string) => void;
   onChangeBand: (index: number, db: number) => void;
+  onSavePreset?: () => void;
 }) {
-  // Map -12..+12 dB -> y coordinate inside 0..64 SVG viewBox
+  const allPresets = [...EQ_PRESETS, ...customPresets];
   const pts = bands.map((db, i) => ({
     x: 18 + i * 66,
-    y: 32 - (db / 12) * 24
+    y: 36 - (db / 15) * 28
   }));
   const curveD = pts.reduce((acc, p, i) => {
     if (i === 0) return `M ${p.x} ${p.y}`;
@@ -81,43 +83,53 @@ export function StudioEqualizer({
     const cx = (prev.x + p.x) / 2;
     return `${acc} C ${cx} ${prev.y}, ${cx} ${p.y}, ${p.x} ${p.y}`;
   }, '');
-  const fillD = `${curveD} L ${pts[pts.length - 1].x} 64 L ${pts[0].x} 64 Z`;
+  const fillD = `${curveD} L ${pts[pts.length - 1].x} 72 L ${pts[0].x} 72 Z`;
 
   return (
     <div className="flex flex-col gap-3">
-      <div className="no-scrollbar -mx-4 flex gap-2 overflow-x-auto px-4">
-        {EQ_PRESETS.map((p) => {
-          const active = presetId === p.id;
-          return (
-            <button
-              key={p.id}
-              type="button"
-              onClick={() => {
-                Haptics.impact({ style: ImpactStyle.Light }).catch(() => {});
-                onSelectPreset(p.id);
-              }}
-              className={`h-8 shrink-0 rounded-full px-3.5 text-[12px] font-semibold transition ${
-                active
-                  ? 'bg-[var(--accent)] text-[var(--accent-ink)] shadow-[0_4px_14px_var(--accent-glow)]'
-                  : 'bg-[var(--surface-sunken)] text-[var(--ink-secondary)]'
-              }`}
-            >
-              {p.label}
-            </button>
-          );
-        })}
+      <div className="flex items-center gap-2">
+        <div className="no-scrollbar flex flex-1 gap-1.5 overflow-x-auto">
+          {allPresets.map((p) => {
+            const active = presetId === p.id;
+            return (
+              <button
+                key={p.id}
+                type="button"
+                onClick={() => {
+                  Haptics.impact({ style: ImpactStyle.Light }).catch(() => {});
+                  onSelectPreset(p.id);
+                }}
+                className={`h-8 shrink-0 rounded-full px-3 text-[11.5px] font-semibold transition ${
+                  active
+                    ? 'bg-[var(--accent)] text-[var(--accent-ink)] shadow-[0_4px_14px_var(--accent-glow)]'
+                    : 'bg-[var(--surface-sunken)] text-[var(--ink-secondary)]'
+                }`}
+              >
+                {p.label}
+              </button>
+            );
+          })}
+        </div>
+        {onSavePreset && (
+          <button
+            type="button"
+            onClick={onSavePreset}
+            className="shrink-0 rounded-full bg-[var(--accent-soft)] px-3 py-1.5 text-[11px] font-bold text-[var(--accent)]"
+          >
+            + Save
+          </button>
+        )}
       </div>
 
-      {/* Live Frequency-Response Curve */}
       <div className="paper-card overflow-hidden rounded-[22px] p-3">
-        <svg viewBox="0 0 300 64" className="h-[64px] w-full overflow-visible">
+        <svg viewBox="0 0 300 72" className="h-[72px] w-full overflow-visible">
           <defs>
             <linearGradient id="eqFill" x1="0" y1="0" x2="0" y2="1">
               <stop offset="0%" stopColor="var(--accent)" stopOpacity="0.34" />
               <stop offset="100%" stopColor="var(--accent)" stopOpacity="0" />
             </linearGradient>
           </defs>
-          <line x1="12" y1="32" x2="288" y2="32" stroke="var(--hairline)" strokeDasharray="3 4" />
+          <line x1="12" y1="36" x2="288" y2="36" stroke="var(--hairline)" strokeDasharray="3 4" />
           <path d={fillD} fill="url(#eqFill)" />
           <path d={curveD} fill="none" stroke="var(--accent)" strokeWidth="2.5" strokeLinecap="round" />
           {pts.map((p, i) => (
@@ -125,11 +137,10 @@ export function StudioEqualizer({
           ))}
         </svg>
 
-        {/* 5 Vertical Tactile Faders */}
         <div className="mt-2 grid grid-cols-5 gap-1">
           {BAND_LABELS.map((label, idx) => {
             const db = bands[idx] ?? 0;
-            const pct = ((db + 12) / 24) * 100;
+            const pct = ((db + 15) / 30) * 100;
             return (
               <div key={label} className="flex flex-col items-center gap-1.5">
                 <span className="font-mono-num text-[10.5px] font-semibold text-[var(--accent)]">
@@ -151,8 +162,8 @@ export function StudioEqualizer({
                   </div>
                   <input
                     type="range"
-                    min={-12}
-                    max={12}
+                    min={-15}
+                    max={15}
                     step={0.5}
                     value={db}
                     onChange={(e) => onChangeBand(idx, Number(e.target.value))}
@@ -170,13 +181,13 @@ export function StudioEqualizer({
   );
 }
 
-/** Circular Arc Sleep Timer Dial (0–90 min presets around an optical SVG arc) */
 export function SleepArcDial({
   active,
   mode,
   remainingSec,
   onPickMinutes,
   onPickEndOfChapter,
+  onExtend,
   onCancel
 }: {
   active: boolean;
@@ -184,9 +195,10 @@ export function SleepArcDial({
   remainingSec: number;
   onPickMinutes: (min: number) => void;
   onPickEndOfChapter: () => void;
+  onExtend?: () => void;
   onCancel: () => void;
 }) {
-  const maxSec = 60 * 60;
+  const maxSec = 90 * 60;
   const ratio = active && mode === 'minutes' ? Math.min(1, remainingSec / maxSec) : 0;
   const radius = 64;
   const circ = 2 * Math.PI * radius;
@@ -224,7 +236,7 @@ export function SleepArcDial({
       </div>
 
       <div className="grid w-full grid-cols-3 gap-2">
-        {[5, 10, 15, 30, 45, 60].map((min) => (
+        {[5, 10, 15, 20, 30, 45, 60, 75, 90].map((min) => (
           <button
             key={min}
             type="button"
@@ -243,15 +255,24 @@ export function SleepArcDial({
         <button
           type="button"
           onClick={onPickEndOfChapter}
-          className="h-11 flex-1 rounded-full bg-[var(--accent-soft)] text-[13px] font-semibold text-[var(--accent)]"
+          className="h-11 flex-1 rounded-full bg-[var(--accent-soft)] text-[12.5px] font-semibold text-[var(--accent)]"
         >
           End of chapter
         </button>
+        {active && onExtend && (
+          <button
+            type="button"
+            onClick={onExtend}
+            className="h-11 rounded-full bg-[var(--accent)] px-4 text-[12.5px] font-semibold text-[var(--accent-ink)]"
+          >
+            +5m
+          </button>
+        )}
         {active && (
           <button
             type="button"
             onClick={onCancel}
-            className="h-11 rounded-full bg-[var(--danger-soft)] px-5 text-[13px] font-semibold text-[var(--danger)]"
+            className="h-11 rounded-full bg-[var(--danger-soft)] px-4 text-[12.5px] font-semibold text-[var(--danger)]"
           >
             Off
           </button>
@@ -261,27 +282,81 @@ export function SleepArcDial({
   );
 }
 
-/** Speed selector with live speed-adjusted finish readout */
 export function SpeedRuler({
   speed,
+  savedAltSpeed = 1.0,
   remainingMs,
-  onChange
+  onChange,
+  onSwap
 }: {
   speed: number;
+  savedAltSpeed?: number;
   remainingMs: number;
   onChange: (next: number) => void;
+  onSwap?: () => void;
 }) {
   const presets = [0.75, 1.0, 1.25, 1.5, 1.75, 2.0, 2.5];
   const adjustedMs = speed > 0 ? remainingMs / speed : remainingMs;
+  const pct = ((speed - 0.5) / 2.5) * 100;
 
   return (
     <div className="paper-card flex flex-col gap-3 rounded-[20px] p-3.5">
-      <div className="flex items-baseline justify-between">
-        <span className="text-[13px] font-semibold text-[var(--ink-primary)]">Playback Speed</span>
-        <span className="font-mono-num text-[12px] font-semibold text-[var(--accent)]">
-          {speed.toFixed(2).replace(/\.00$/, '')}× · {formatDurationCompact(adjustedMs)} left
-        </span>
+      <div className="flex items-center justify-between gap-2">
+        <div>
+          <span className="text-[13px] font-semibold text-[var(--ink-primary)]">Playback Speed</span>
+          <p className="font-mono-num text-[11px] font-semibold text-[var(--accent)]">
+            {speed.toFixed(2).replace(/\.?0+$/, '')}× · {formatDurationCompact(adjustedMs)} left
+          </p>
+        </div>
+        {onSwap && (
+          <button
+            type="button"
+            onClick={onSwap}
+            className="inline-flex h-8 shrink-0 items-center gap-1 rounded-full bg-[var(--accent-soft)] px-3 text-[11px] font-bold text-[var(--accent)]"
+          >
+            <ArrowLeftRight className="h-3 w-3" /> {savedAltSpeed.toFixed(2).replace(/\.?0+$/, '')}×
+          </button>
+        )}
       </div>
+
+      <div className="flex items-center gap-2.5">
+        <button
+          type="button"
+          onClick={() => onChange(Math.max(0.5, Number((speed - 0.05).toFixed(2))))}
+          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[var(--surface-sunken)] text-[var(--ink-primary)]"
+          aria-label="Decrease speed"
+        >
+          <Minus className="h-4 w-4" />
+        </button>
+        <div className="relative flex h-7 flex-1 items-center">
+          <div className="h-[5px] w-full overflow-hidden rounded-full bg-[var(--surface-sunken)]">
+            <div className="h-full rounded-full bg-[var(--accent)]" style={{ width: `${pct}%` }} />
+          </div>
+          <input
+            type="range"
+            min={0.5}
+            max={3.0}
+            step={0.05}
+            value={speed}
+            onChange={(e) => onChange(Number(e.target.value))}
+            aria-label="Fine playback speed"
+            className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+          />
+          <div
+            className="pointer-events-none absolute h-[18px] w-[18px] -translate-x-1/2 rounded-full border-2 border-[var(--accent)] bg-[var(--surface-elevated)] shadow-md"
+            style={{ left: `${pct}%` }}
+          />
+        </div>
+        <button
+          type="button"
+          onClick={() => onChange(Math.min(3.0, Number((speed + 0.05).toFixed(2))))}
+          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[var(--surface-sunken)] text-[var(--ink-primary)]"
+          aria-label="Increase speed"
+        >
+          <Plus className="h-4 w-4" />
+        </button>
+      </div>
+
       <div className="no-scrollbar flex gap-1.5 overflow-x-auto">
         {presets.map((p) => {
           const active = Math.abs(p - speed) < 0.04;
@@ -293,7 +368,7 @@ export function SpeedRuler({
                 Haptics.impact({ style: ImpactStyle.Light }).catch(() => {});
                 onChange(p);
               }}
-              className={`font-mono-num h-8 shrink-0 rounded-full px-3 text-[11.5px] font-semibold transition ${
+              className={`font-mono-num h-8 shrink-0 rounded-full px-2.5 text-[11px] font-semibold transition ${
                 active
                   ? 'bg-[var(--accent)] text-[var(--accent-ink)]'
                   : 'bg-[var(--surface-sunken)] text-[var(--ink-secondary)]'

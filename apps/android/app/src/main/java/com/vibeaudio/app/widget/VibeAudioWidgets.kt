@@ -3,33 +3,57 @@ package com.vibeaudio.app.widget
 import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
+import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
+import android.util.LruCache
+import android.view.View
 import android.widget.RemoteViews
+import androidx.core.content.ContextCompat
 import com.vibeaudio.app.MainActivity
-import com.vibeaudio.app.Media3AudioPlugin
 import com.vibeaudio.app.R
+import com.vibeaudio.app.VibeServiceActions
 
+/**
+ * Widget updater with LruCache downscaled cover thumbnails and diff-gated refreshes.
+ * Uses non-@UnstableApi VibeServiceActions so zero UnsafeOptInUsageError lint flags fire.
+ */
 object VibeWidgetUpdater {
     private const val PREFS = "vibeaudio_widget_prefs"
-    const val ACTION_WIDGET = "com.vibeaudio.app.WIDGET_ACTION"
+    const val ACTION_WIDGET = "com.vibeaudio.app.INTERNAL_WIDGET_ACTION"
     const val EXTRA_CMD = "cmd"
+    private const val TARGET_THUMB_PX = 144
+
+    private val thumbCache = LruCache<String, Bitmap>(4)
+    @Volatile private var lastHash: Int = 0
 
     fun saveAndRefresh(
         context: Context,
         title: String,
         author: String,
         chapterName: String,
+        coverUrl: String,
         isPlaying: Boolean,
-        progressRatio: Float
+        progressRatio: Float,
+        remainingText: String
     ) {
+        val progress = (progressRatio * 100f).toInt().coerceIn(0, 100)
+        val hash = listOf(title, author, chapterName, coverUrl, isPlaying, progress, remainingText).hashCode()
+        if (hash == lastHash) return
+        lastHash = hash
+
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
             .putString("title", title)
             .putString("author", author)
             .putString("chapter", chapterName)
+            .putString("cover", coverUrl)
             .putBoolean("playing", isPlaying)
-            .putInt("progress", (progressRatio * 100f).toInt().coerceIn(0, 100))
+            .putInt("progress", progress)
+            .putString("remaining", remainingText)
             .apply()
         refreshAll(context)
     }
@@ -42,8 +66,35 @@ object VibeWidgetUpdater {
         if (wideIds.isNotEmpty()) updateWide(context, manager, wideIds)
     }
 
+    private fun decodeCoverThumb(context: Context, coverStr: String): Bitmap? {
+        if (coverStr.isBlank() || (!coverStr.startsWith("file://") && !coverStr.startsWith("content://"))) {
+            return null
+        }
+        thumbCache.get(coverStr)?.let { return it }
+        return try {
+            val uri = Uri.parse(coverStr)
+            val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            context.contentResolver.openInputStream(uri)?.use { stream ->
+                BitmapFactory.decodeStream(stream, null, boundsOpts)
+            }
+            var sample = 1
+            while (boundsOpts.outWidth / sample > TARGET_THUMB_PX * 2 || boundsOpts.outHeight / sample > TARGET_THUMB_PX * 2) {
+                sample *= 2
+            }
+            val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sample }
+            val bmp = context.contentResolver.openInputStream(uri)?.use { stream ->
+                BitmapFactory.decodeStream(stream, null, decodeOpts)
+            }
+            if (bmp != null) thumbCache.put(coverStr, bmp)
+            bmp
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
     private fun actionPendingIntent(context: Context, cmd: String, reqCode: Int): PendingIntent {
-        val intent = Intent(context, VibeAudioWidgetCompact::class.java).apply {
+        // Explicit internal non-exported receiver prevents third-party apps from spoofing clicks
+        val intent = Intent(context, VibeWidgetActionReceiver::class.java).apply {
             action = ACTION_WIDGET
             putExtra(EXTRA_CMD, cmd)
         }
@@ -56,7 +107,9 @@ object VibeWidgetUpdater {
     }
 
     private fun openAppIntent(context: Context): PendingIntent {
-        val intent = Intent(context, MainActivity::class.java)
+        val intent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
         return PendingIntent.getActivity(
             context,
             100,
@@ -67,15 +120,27 @@ object VibeWidgetUpdater {
 
     fun updateCompact(context: Context, manager: AppWidgetManager, ids: IntArray) {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        val title = prefs.getString("title", "VibeAudio") ?: "VibeAudio"
-        val chapter = prefs.getString("chapter", "Tap to listen") ?: "Tap to listen"
+        val title = prefs.getString("title", context.getString(R.string.widget_default_title)) ?: context.getString(R.string.widget_default_title)
+        val remaining = prefs.getString("remaining", "") ?: ""
+        val chapter = prefs.getString("chapter", context.getString(R.string.widget_tap_to_listen)) ?: context.getString(R.string.widget_tap_to_listen)
+        val coverStr = prefs.getString("cover", "") ?: ""
         val playing = prefs.getBoolean("playing", false)
+        val coverBmp = decodeCoverThumb(context, coverStr)
 
         for (id in ids) {
             val rv = RemoteViews(context.packageName, R.layout.widget_compact)
             rv.setTextViewText(R.id.widget_title, title)
-            rv.setTextViewText(R.id.widget_subtitle, chapter)
-            rv.setImageViewResource(R.id.widget_play_btn, if (playing) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play)
+            rv.setTextViewText(R.id.widget_subtitle, if (remaining.isNotBlank()) remaining else chapter)
+            if (coverBmp != null) {
+                rv.setImageViewBitmap(R.id.widget_cover, coverBmp)
+                rv.setViewVisibility(R.id.widget_cover, View.VISIBLE)
+            } else {
+                rv.setViewVisibility(R.id.widget_cover, View.GONE)
+            }
+            rv.setImageViewResource(
+                R.id.widget_play_btn,
+                if (playing) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play
+            )
             rv.setOnClickPendingIntent(R.id.widget_root, openAppIntent(context))
             rv.setOnClickPendingIntent(R.id.widget_play_btn, actionPendingIntent(context, "playPause", 1))
             manager.updateAppWidget(id, rv)
@@ -84,18 +149,32 @@ object VibeWidgetUpdater {
 
     fun updateWide(context: Context, manager: AppWidgetManager, ids: IntArray) {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        val title = prefs.getString("title", "VibeAudio") ?: "VibeAudio"
+        val title = prefs.getString("title", context.getString(R.string.widget_default_title)) ?: context.getString(R.string.widget_default_title)
         val author = prefs.getString("author", "") ?: ""
-        val chapter = prefs.getString("chapter", "Ready to play") ?: "Ready to play"
+        val chapter = prefs.getString("chapter", context.getString(R.string.widget_ready_to_play)) ?: context.getString(R.string.widget_ready_to_play)
+        val remaining = prefs.getString("remaining", "") ?: ""
+        val coverStr = prefs.getString("cover", "") ?: ""
         val playing = prefs.getBoolean("playing", false)
         val progress = prefs.getInt("progress", 0)
+        val coverBmp = decodeCoverThumb(context, coverStr)
 
         for (id in ids) {
             val rv = RemoteViews(context.packageName, R.layout.widget_wide)
             rv.setTextViewText(R.id.widget_title, title)
             rv.setTextViewText(R.id.widget_subtitle, if (author.isNotBlank()) "$author · $chapter" else chapter)
+            rv.setTextViewText(R.id.widget_time_left, remaining)
+            rv.setViewVisibility(R.id.widget_time_left, if (remaining.isNotBlank()) View.VISIBLE else View.GONE)
+            if (coverBmp != null) {
+                rv.setImageViewBitmap(R.id.widget_cover, coverBmp)
+                rv.setViewVisibility(R.id.widget_cover, View.VISIBLE)
+            } else {
+                rv.setViewVisibility(R.id.widget_cover, View.GONE)
+            }
             rv.setProgressBar(R.id.widget_progress, 100, progress, false)
-            rv.setImageViewResource(R.id.widget_play_btn, if (playing) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play)
+            rv.setImageViewResource(
+                R.id.widget_play_btn,
+                if (playing) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play
+            )
             rv.setOnClickPendingIntent(R.id.widget_root, openAppIntent(context))
             rv.setOnClickPendingIntent(R.id.widget_rew_btn, actionPendingIntent(context, "seekBack", 2))
             rv.setOnClickPendingIntent(R.id.widget_play_btn, actionPendingIntent(context, "playPause", 3))
@@ -105,30 +184,36 @@ object VibeWidgetUpdater {
     }
 }
 
+class VibeWidgetActionReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action != VibeWidgetUpdater.ACTION_WIDGET) return
+        val cmd = intent.getStringExtra(VibeWidgetUpdater.EXTRA_CMD) ?: return
+        // Single-layer execution directly in Media3AudioService (zero double-seek with JS!)
+        val action = when (cmd) {
+            "playPause" -> VibeServiceActions.ACTION_PLAY_PAUSE
+            "seekBack" -> VibeServiceActions.ACTION_REW_SMALL
+            "seekForward" -> VibeServiceActions.ACTION_FWD_SMALL
+            else -> return
+        }
+        val svcIntent = Intent(context, Class.forName("com.vibeaudio.app.Media3AudioService")).apply {
+            this.action = action
+        }
+        try {
+            ContextCompat.startForegroundService(context, svcIntent)
+        } catch (_: Throwable) {
+            try { context.startService(svcIntent) } catch (_: Throwable) {}
+        }
+    }
+}
+
 class VibeAudioWidgetCompact : AppWidgetProvider() {
     override fun onUpdate(context: Context, manager: AppWidgetManager, appWidgetIds: IntArray) {
         VibeWidgetUpdater.updateCompact(context, manager, appWidgetIds)
-    }
-
-    override fun onReceive(context: Context, intent: Intent) {
-        super.onReceive(context, intent)
-        if (intent.action == VibeWidgetUpdater.ACTION_WIDGET) {
-            val cmd = intent.getStringExtra(VibeWidgetUpdater.EXTRA_CMD) ?: return
-            Media3AudioPlugin.instance?.dispatchRemoteCommand(cmd)
-        }
     }
 }
 
 class VibeAudioWidgetWide : AppWidgetProvider() {
     override fun onUpdate(context: Context, manager: AppWidgetManager, appWidgetIds: IntArray) {
         VibeWidgetUpdater.updateWide(context, manager, appWidgetIds)
-    }
-
-    override fun onReceive(context: Context, intent: Intent) {
-        super.onReceive(context, intent)
-        if (intent.action == VibeWidgetUpdater.ACTION_WIDGET) {
-            val cmd = intent.getStringExtra(VibeWidgetUpdater.EXTRA_CMD) ?: return
-            Media3AudioPlugin.instance?.dispatchRemoteCommand(cmd)
-        }
     }
 }

@@ -1,7 +1,20 @@
 export type BookSourceKind = 'cloud' | 'local';
 export type BookStatus = 'new' | 'started' | 'finished';
-export type ThemePreference = 'system' | 'light' | 'dark';
+export type ThemePreference = 'system' | 'light' | 'dark' | 'amoled';
 export type SkipSilenceLevel = 'off' | 'gentle' | 'normal' | 'aggressive';
+export type DenoiseMode = 'off' | 'light' | 'studio';
+export type RepeatMode = 'off' | 'file' | 'book';
+export type EndOfBookAction = 'library' | 'queue_next' | 'autoplay_next' | 'autoplay_preserve_dsp';
+export type ProgressReadoutMode = 'chapter_left' | 'book_left' | 'percent' | 'elapsed_total' | 'files';
+export type HeadsetAction = 'none' | 'play_pause' | 'seek_back' | 'seek_back_big' | 'seek_fwd' | 'seek_fwd_big' | 'prev_chapter' | 'next_chapter' | 'bookmark' | 'toggle_speed';
+export type TiltAction = 'none' | 'seek_back' | 'seek_fwd' | 'bookmark';
+export type CompanionDocType = 'pdf' | 'epub' | 'txt' | 'srt' | 'cue' | 'json';
+
+export interface CompanionDoc {
+  name: string;
+  uri: string;
+  type: CompanionDocType;
+}
 
 export interface ChapterItem {
   index: number;
@@ -13,6 +26,8 @@ export interface ChapterItem {
   durationMs?: number;
   /** Single-file container identifier (local M4B/M4A URI or filename) */
   sourceUri?: string;
+  /** Source of chapter marker metadata (e.g. M4B, ID3, OverDrive, Libby, CUE) */
+  sourceBadge?: string;
   section?: string;
   sizeBytes?: number;
   mimeType?: string;
@@ -22,6 +37,9 @@ export interface AudiobookItem {
   bookId: string;
   title: string;
   author: string;
+  narrator?: string;
+  series?: string;
+  seriesIndex?: number;
   cover: string;
   genre: string;
   moods: string[];
@@ -32,6 +50,10 @@ export interface AudiobookItem {
   dataPath?: string;
   /** Persistent Android SAF tree URI or local folder identifier */
   localFolderUri?: string;
+  /** Rename-proof SHA-256 fingerprint of first 64KB + size + duration */
+  fileFingerprint?: string;
+  /** Discovered companion docs (.srt, .pdf, .epub, info.txt, .cue, openbook.json) */
+  companionDocs?: CompanionDoc[];
   chapters: ChapterItem[];
   chaptersEn?: ChapterItem[];
   addedAt?: string;
@@ -40,6 +62,7 @@ export interface AudiobookItem {
 export interface BookProgress {
   bookId: string;
   sourceKind: BookSourceKind;
+  fileFingerprint?: string;
   chapterIndex: number;
   positionMs: number;
   durationMs: number;
@@ -54,9 +77,11 @@ export interface BookmarkItem {
   id: string;
   bookId: string;
   chapterIndex: number;
+  fileName?: string;
   positionMs: number;
   label: string;
   note: string;
+  quoteText?: string;
   createdAt: string;
   deletedAt?: string | null;
 }
@@ -66,6 +91,9 @@ export interface CharacterEntry {
   bookId: string;
   name: string;
   roleNote: string;
+  firstHeardChapterIndex?: number;
+  firstHeardMs?: number;
+  seriesTag?: string;
   updatedAt: string;
 }
 
@@ -74,7 +102,7 @@ export interface HistoryJumpEntry {
   bookId: string;
   chapterIndex: number;
   positionMs: number;
-  reason: 'seek' | 'chapter' | 'auto_rewind' | 'bookmark' | 'sleep';
+  reason: 'play' | 'pause' | 'seek' | 'chapter' | 'auto_rewind' | 'bookmark' | 'sleep';
   timestamp: string;
 }
 
@@ -83,14 +111,30 @@ export interface ListeningSession {
   bookId: string;
   dayIso: string; // YYYY-MM-DD
   listenedMs: number;
+  savedBySpeedMs?: number;
+  savedBySilenceMs?: number;
   updatedAt: string;
 }
 
 export interface EqPreset {
   id: string;
   label: string;
-  /** Gain in dB for 60Hz, 250Hz, 1kHz, 4kHz, 16kHz */
+  /** Gain in dB for 60Hz, 230Hz, 910Hz, 4kHz, 14kHz */
   bands: [number, number, number, number, number];
+}
+
+export interface SleepScheduleConfig {
+  enabled: boolean;
+  startHHMM: string;
+  endHHMM: string;
+  offInAuto: boolean;
+}
+
+export interface HeadsetButtonMap {
+  doubleTap: HeadsetAction;
+  tripleTap: HeadsetAction;
+  quadTap: HeadsetAction;
+  btSwap: boolean;
 }
 
 export interface AudioEffectsConfig {
@@ -98,11 +142,67 @@ export interface AudioEffectsConfig {
   bands: [number, number, number, number, number];
   /** 0 to +15 dB boost (safe limiter always engaged) */
   volumeBoostDb: number;
+  /** Overcast-style dynamic vocal compression / leveling via DynamicsProcessing */
+  voiceBoost: boolean;
+  /** Independent pitch shift in semitones (-6..+6) */
+  pitchSemitones: number;
+  /** Neural speech denoising (Light=GTCRN/RNNoise, Studio=DeepFilterNet3 — Phase 2 native) */
+  denoiseMode: DenoiseMode;
+  mono: boolean;
+  /** -1 (Full Left) .. 0 (Center) .. +1 (Full Right) */
+  balance: number;
+  /** Procedural ultra-low noise floor preventing Bluetooth A2DP word clipping */
+  antiBtClip: boolean;
   skipSilence: SkipSilenceLevel;
   autoRewindEnabled: boolean;
+  autoRewindMaxSec: number;
+  savedAltSpeed: number;
+  customEqPresets: EqPreset[];
   shakeToResetSleep: boolean;
+  shakeSensitivityG: number;
+  shakeWindow: 'always' | 'fadeout';
+  flipToPause: boolean;
+  tiltLeftAction: TiltAction;
+  tiltRightAction: TiltAction;
+  sleepSchedule: SleepScheduleConfig;
+  fadeoutChime: boolean;
+  headsetMap: HeadsetButtonMap;
   skipBackSec: number;
   skipForwardSec: number;
+  skipBigBackSec: number;
+  skipBigForwardSec: number;
+}
+
+export interface PerBookRules {
+  bookId: string;
+  skipIntroSec: number;
+  skipOutroSec: number;
+  repeatMode: RepeatMode;
+  repeatCount: number; // 0 = infinite
+  endOfBookAction: EndOfBookAction;
+  showId3Titles: boolean;
+}
+
+export interface SubtitleCue {
+  index: number;
+  startMs: number;
+  endMs: number;
+  text: string;
+  lang?: string;
+}
+
+export interface ModelPackDescriptor {
+  id: string;
+  name: string;
+  repoId: string;
+  script: 'en-hi' | 'hi' | 'hinglish' | 'denoise';
+  runtime: 'sherpa-onnx' | 'whisper.cpp' | 'onnxruntime';
+  sizeMb: number;
+  quant: string;
+  license: string;
+  recommended?: boolean;
+  chargingOnly?: boolean;
+  description: string;
 }
 
 export interface OfflineChapterState {

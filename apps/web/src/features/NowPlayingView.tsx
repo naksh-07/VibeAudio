@@ -1,21 +1,24 @@
+import { useRef } from 'react';
 import { motion } from 'framer-motion';
 import { Haptics, ImpactStyle } from '@capacitor/haptics';
+import { findActiveCue } from '@vibeaudio/core';
 import {
   Bookmark,
+  Captions,
   Car,
   ChevronDown,
-  Download,
-  Gauge,
+  History,
+  Lock,
   Moon,
+  MoreHorizontal,
   Pause,
   Play,
   RotateCcw,
   RotateCw,
   SkipBack,
   SkipForward,
-  Sliders,
-  Undo2,
-  Users
+  Sparkles,
+  Unlock
 } from 'lucide-react';
 import { AuroraBackdrop } from '../components/AuroraBackdrop.tsx';
 import { HardcoverJacket } from '../components/HardcoverJacket.tsx';
@@ -33,32 +36,79 @@ export function NowPlayingView() {
     effects,
     sleep,
     resolvedTheme,
-    offlineMap,
-    lastUndoAvailable,
+    controlsLocked,
+    readoutMode,
+    subtitleOverlayOpen,
+    bookmarksMap,
+    bookRulesMap,
+    subtitleMap,
+    lastAutoRewindFeedback,
     setPlayerOpen,
     setDriveModeOpen,
-    setActiveSheet,
+    openSheet,
+    openBookDetails,
+    setControlsLocked,
+    cycleReadoutMode,
+    setSubtitleOverlayOpen,
     togglePlayPause,
     seekTo,
+    setScrubbingMode,
     skipBy,
     changeChapter,
-    setSpeed,
     addBookmark,
-    undoLastJump,
-    downloadChapter
+    undoAutoRewind
   } = useVibeStore();
+
+  const holdTimer = useRef<number | null>(null);
+  const holdFired = useRef(false);
 
   if (!currentBook) return null;
 
   const ch = currentBook.chapters[currentChapterIndex];
-  const offState = offlineMap[`${currentBook.bookId}:${currentChapterIndex}`];
+  const rules = bookRulesMap[currentBook.bookId];
+  const chapterBookmarks = (bookmarksMap[currentBook.bookId] || [])
+    .filter((b) => b.chapterIndex === currentChapterIndex)
+    .map((b) => b.positionMs);
+  const cues = subtitleMap[`${currentBook.bookId}:${currentChapterIndex}`]?.cues ?? [];
+  const activeCue = cues.length > 0 ? findActiveCue(cues, positionMs) : null;
 
-  const cycleSpeed = () => {
-    Haptics.impact({ style: ImpactStyle.Light }).catch(() => {});
-    const steps = [0.75, 1.0, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0];
-    const idx = steps.findIndex((s) => Math.abs(s - playbackSpeed) < 0.05);
-    setSpeed(steps[(idx + 1) % steps.length]).catch(() => {});
-  };
+  const makeHoldHandlers = (tapSec: number, holdSec: number) => ({
+    onPointerDown: () => {
+      if (controlsLocked) return;
+      holdFired.current = false;
+      holdTimer.current = window.setTimeout(() => {
+        holdFired.current = true;
+        Haptics.impact({ style: ImpactStyle.Medium }).catch(() => {});
+        skipBy(holdSec);
+      }, 480);
+    },
+    onPointerUp: () => {
+      if (holdTimer.current !== null) {
+        window.clearTimeout(holdTimer.current);
+        holdTimer.current = null;
+      }
+      if (!controlsLocked && !holdFired.current) {
+        Haptics.impact({ style: ImpactStyle.Light }).catch(() => {});
+        skipBy(tapSec);
+      }
+    },
+    onPointerCancel: () => {
+      if (holdTimer.current !== null) {
+        window.clearTimeout(holdTimer.current);
+        holdTimer.current = null;
+      }
+    },
+    onKeyDown: (e: React.KeyboardEvent<HTMLButtonElement>) => {
+      if (controlsLocked) return;
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        skipBy(tapSec);
+      }
+    }
+  });
+
+  const rewHandlers = makeHoldHandlers(-effects.skipBackSec, -effects.skipBigBackSec);
+  const fwdHandlers = makeHoldHandlers(effects.skipForwardSec, effects.skipBigForwardSec);
 
   return (
     <motion.div
@@ -76,101 +126,180 @@ export function NowPlayingView() {
           setPlayerOpen(false);
         }
       }}
-      className="fixed inset-0 z-50 flex flex-col justify-between overflow-hidden bg-[var(--canvas)] px-6"
+      className="no-scrollbar fixed inset-0 z-50 flex flex-col justify-between gap-2 overflow-y-auto bg-[var(--canvas)] px-5"
       style={{
         paddingTop: 'calc(10px + var(--safe-top))',
         paddingBottom: 'calc(18px + var(--safe-bottom))'
       }}
     >
-      {/* Apple Music 3-Blob Drifting Cover-Art Aurora */}
-      <AuroraBackdrop coverUrl={currentBook.cover} theme={resolvedTheme} />
+      <AuroraBackdrop
+        coverUrl={currentBook.cover}
+        theme={resolvedTheme === 'light' ? 'light' : 'dark'}
+        paused={!isPlaying}
+        className={resolvedTheme === 'amoled' ? 'opacity-30' : ''}
+      />
 
-      {/* Drag pill + Minimal Header */}
+      {/* Minimal Top Bar */}
       <div className="relative z-10 mx-auto w-full max-w-[440px]">
-        <div className="mx-auto mb-3 h-[4px] w-10 rounded-full bg-[var(--ink-tertiary)]/35" />
-        <header className="flex items-center justify-between">
+        <div className="mx-auto mb-2.5 h-[4px] w-10 rounded-full bg-[var(--ink-tertiary)]/35" />
+        <header className="flex items-center justify-between gap-2">
           <button
             type="button"
             onClick={() => setPlayerOpen(false)}
-            className="liquid-glass flex h-9 w-9 items-center justify-center rounded-full text-[var(--ink-primary)] transition active:scale-90"
-            aria-label="Close player"
+            className="liquid-glass flex h-11 w-11 items-center justify-center rounded-full text-[var(--ink-primary)] transition active:scale-90"
+            aria-label="Minimize player"
           >
             <ChevronDown className="h-5 w-5" />
           </button>
-          <div className="text-center">
-            <p className="text-[10px] font-bold tracking-[0.18em] text-[var(--ink-tertiary)] uppercase">
-              {currentBook.sourceKind === 'local'
-                ? 'On Device · Local'
-                : offState?.status === 'downloaded'
-                  ? 'Downloaded Offline'
-                  : 'Now Listening'}
-            </p>
-          </div>
+
           <button
             type="button"
-            onClick={() => downloadChapter(currentBook, currentChapterIndex)}
-            disabled={currentBook.sourceKind === 'local' || offState?.status === 'downloaded'}
-            className="liquid-glass flex h-9 w-9 items-center justify-center rounded-full text-[var(--ink-primary)] disabled:opacity-40"
-            aria-label="Download chapter offline"
+            onClick={() => openBookDetails(currentBook.bookId)}
+            className="flex min-w-0 items-center gap-1.5 rounded-full px-3 py-1.5 text-center"
           >
-            <Download className="h-4 w-4" />
+            <span className="h-2 w-2 shrink-0 rounded-full bg-[var(--success)]" />
+            <span className="truncate text-[10px] font-bold tracking-[0.16em] text-[var(--ink-secondary)] uppercase">
+              {currentBook.sourceKind === 'local' ? 'On Phone · Offline' : 'Now Listening'}
+            </span>
           </button>
+
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setControlsLocked(!controlsLocked)}
+              className={`liquid-glass flex h-11 w-11 items-center justify-center rounded-full transition active:scale-90 ${
+                controlsLocked ? 'text-[var(--accent)] ring-1 ring-[var(--accent)]' : 'text-[var(--ink-primary)]'
+              }`}
+              aria-label={controlsLocked ? 'Unlock seek controls' : 'Lock seek controls'}
+            >
+              {controlsLocked ? <Lock className="h-4.5 w-4.5" /> : <Unlock className="h-4.5 w-4.5" />}
+            </button>
+            <button
+              type="button"
+              onClick={() => openBookDetails(currentBook.bookId)}
+              className="liquid-glass flex h-11 w-11 items-center justify-center rounded-full text-[var(--ink-primary)]"
+              aria-label="Book details and metadata"
+            >
+              <MoreHorizontal className="h-5 w-5" />
+            </button>
+          </div>
         </header>
       </div>
 
-      {/* Centered 3D Hardcover Jacket + Editorial Metadata */}
-      <div className="relative z-10 mx-auto my-2 flex w-full max-w-[440px] flex-col items-center">
-        <motion.div
-          animate={{ scale: isPlaying ? 1 : 0.94 }}
-          transition={{ type: 'spring', stiffness: 260, damping: 24 }}
-        >
-          <HardcoverJacket
-            layoutId="va-player-cover"
-            src={currentBook.cover}
-            title={currentBook.title}
-            author={currentBook.author}
-            size="player"
-            isLocal={currentBook.sourceKind === 'local'}
-          />
-        </motion.div>
+      {/* Hero Stage: 3D Hardcover + Optional Live .srt Glass Band */}
+      <div className="relative z-10 mx-auto my-1 flex w-full max-w-[440px] flex-col items-center">
+        <div className="relative">
+          <motion.div
+            animate={{ scale: isPlaying ? 1 : 0.94 }}
+            transition={{ type: 'spring', stiffness: 260, damping: 24 }}
+          >
+            <HardcoverJacket
+              layoutId="va-player-cover"
+              src={currentBook.cover}
+              title={currentBook.title}
+              author={currentBook.author}
+              size="player"
+              isLocal={currentBook.sourceKind === 'local'}
+            />
+          </motion.div>
 
-        <div className="mt-7 w-full text-left">
-          <p className="truncate text-[11px] font-bold tracking-[0.14em] text-[var(--accent)] uppercase">
-            {ch?.name || `Chapter ${currentChapterIndex + 1}`}
-          </p>
+          {/* Subtle Subtitle Toggle Corner Pill */}
+          <button
+            type="button"
+            onClick={() => {
+              if (cues.length === 0) openSheet('subai', 'transcript');
+              else setSubtitleOverlayOpen(!subtitleOverlayOpen);
+            }}
+            aria-label="Toggle live subtitles overlay"
+            className={`liquid-glass absolute right-2 bottom-2 z-20 inline-flex h-8 items-center gap-1 rounded-full px-2.5 text-[10.5px] font-bold ${
+              subtitleOverlayOpen ? 'text-[var(--accent)]' : 'text-[var(--ink-primary)]'
+            }`}
+          >
+            <Captions className="h-3.5 w-3.5" /> CC
+          </button>
+        </div>
+
+        {/* Live Subtitle Glass Band (Hindi Devanagari / English / Hinglish) */}
+        {subtitleOverlayOpen && (
+          <button
+            type="button"
+            onClick={() => openSheet('subai', 'transcript')}
+            className="liquid-glass mt-3 w-full rounded-[16px] px-4 py-2.5 text-center"
+          >
+            <p className="font-display line-clamp-2 text-[15px] leading-snug font-medium text-[var(--ink-primary)]">
+              {activeCue ? activeCue.text : cues.length > 0 ? 'Listening between cues…' : 'Tap to import an .srt file'}
+            </p>
+          </button>
+        )}
+
+        {/* Inline Auto-Rewind Undo Feedback */}
+        {lastAutoRewindFeedback && Date.now() < lastAutoRewindFeedback.expiresAtMs && (
+          <div className="mt-2 inline-flex items-center gap-2 rounded-full bg-[var(--accent-soft)] px-3 py-1 text-[11px] font-semibold text-[var(--accent)]">
+            <span>Rewound {lastAutoRewindFeedback.rewindSec}s after pause</span>
+            <button type="button" onClick={undoAutoRewind} className="underline font-bold">
+              Undo
+            </button>
+          </div>
+        )}
+
+        {/* Editorial Metadata */}
+        <div className="mt-2.5 w-full text-left">
+          <div className="flex items-center justify-between gap-2">
+            <button
+              type="button"
+              onClick={() => openSheet('chapters', 'chapters')}
+              className="truncate text-[11px] font-bold tracking-[0.14em] text-[var(--accent)] uppercase"
+            >
+              {ch?.name || `Chapter ${currentChapterIndex + 1}`}
+            </button>
+            {(effects.voiceBoost || effects.denoiseMode !== 'off' || Math.abs(playbackSpeed - 1) > 0.04) && (
+              <button
+                type="button"
+                onClick={() => openSheet('audio', 'voice')}
+                className="font-mono-num shrink-0 rounded-full bg-[var(--surface-sunken)] px-2 py-0.5 text-[9.5px] font-bold text-[var(--ink-secondary)]"
+              >
+                {playbackSpeed.toFixed(2).replace(/\.?0+$/, '')}×{effects.voiceBoost ? ' · Boost' : ''}
+              </button>
+            )}
+          </div>
           <motion.h1
             layoutId="va-player-title"
-            className="font-display mt-1 line-clamp-2 text-[30px] leading-[1.06] font-semibold text-[var(--ink-primary)]"
+            className="font-display mt-0.5 line-clamp-1 text-[28px] leading-[1.08] font-semibold text-[var(--ink-primary)]"
           >
             {currentBook.title}
           </motion.h1>
-          <p className="font-display mt-0.5 text-[15px] italic text-[var(--ink-secondary)]">
+          <p className="font-display truncate text-[14.5px] italic text-[var(--ink-secondary)]">
             {currentBook.author}
+            {currentBook.narrator ? ` · Narr. ${currentBook.narrator}` : ''}
           </p>
         </div>
       </div>
 
-      {/* Ruler Scrubber + Tactile Transport Deck */}
-      <div className="relative z-10 mx-auto flex w-full max-w-[440px] flex-col gap-5">
+      {/* Scrubber, Transport & Calm 5-Pill Strip */}
+      <div className="relative z-10 mx-auto flex w-full max-w-[440px] flex-col gap-2.5">
         <RulerScrubber
           positionMs={positionMs}
           durationMs={durationMs}
           playbackSpeed={playbackSpeed}
           chapterCount={currentBook.chapters.length}
           chapterIndex={currentChapterIndex}
+          readoutMode={readoutMode}
+          bookmarkPositionsMs={chapterBookmarks}
+          skipIntroSec={rules?.skipIntroSec}
+          skipOutroSec={rules?.skipOutroSec}
+          disabled={controlsLocked}
           onSeek={(ms) => seekTo(ms, true)}
+          onCycleReadout={cycleReadoutMode}
+          onScrubbingChange={(active) => setScrubbingMode(active)}
         />
 
-        {/* Sculpted Transport */}
+        {/* Transport Deck (Lock hides/disables seek buttons cleanly) */}
         <div className="flex items-center justify-between px-1">
           <button
             type="button"
-            onClick={() => {
-              Haptics.impact({ style: ImpactStyle.Light }).catch(() => {});
-              changeChapter(currentChapterIndex - 1, true);
-            }}
-            disabled={currentChapterIndex === 0}
-            className="flex h-11 w-11 items-center justify-center rounded-full text-[var(--ink-secondary)] transition active:scale-90 disabled:opacity-30"
+            onClick={() => changeChapter(currentChapterIndex - 1, true)}
+            disabled={controlsLocked || currentChapterIndex === 0}
+            className="flex h-11 w-11 items-center justify-center rounded-full text-[var(--ink-secondary)] transition active:scale-90 disabled:opacity-25"
             aria-label="Previous chapter"
           >
             <SkipBack className="h-6 w-6" />
@@ -178,15 +307,13 @@ export function NowPlayingView() {
 
           <button
             type="button"
-            onClick={() => {
-              Haptics.impact({ style: ImpactStyle.Light }).catch(() => {});
-              skipBy(-effects.skipBackSec);
-            }}
-            className="flex h-13 w-13 flex-col items-center justify-center rounded-full text-[var(--ink-primary)] transition active:scale-88"
-            aria-label={`Rewind ${effects.skipBackSec} seconds`}
+            disabled={controlsLocked}
+            {...rewHandlers}
+            className="flex h-14 w-14 flex-col items-center justify-center rounded-full text-[var(--ink-primary)] transition active:scale-88 disabled:opacity-25"
+            aria-label={`Rewind ${effects.skipBackSec}s (hold for ${effects.skipBigBackSec}s)`}
           >
             <RotateCcw className="h-6 w-6" />
-            <span className="font-mono-num text-[9.5px] font-semibold">{effects.skipBackSec}</span>
+            <span className="font-mono-num text-[9.5px] font-bold">{effects.skipBackSec}</span>
           </button>
 
           <div className="relative flex items-center justify-center">
@@ -214,103 +341,103 @@ export function NowPlayingView() {
 
           <button
             type="button"
-            onClick={() => {
-              Haptics.impact({ style: ImpactStyle.Light }).catch(() => {});
-              skipBy(effects.skipForwardSec);
-            }}
-            className="flex h-13 w-13 flex-col items-center justify-center rounded-full text-[var(--ink-primary)] transition active:scale-88"
-            aria-label={`Forward ${effects.skipForwardSec} seconds`}
+            disabled={controlsLocked}
+            {...fwdHandlers}
+            className="flex h-14 w-14 flex-col items-center justify-center rounded-full text-[var(--ink-primary)] transition active:scale-88 disabled:opacity-25"
+            aria-label={`Forward ${effects.skipForwardSec}s (hold for ${effects.skipBigForwardSec}s)`}
           >
             <RotateCw className="h-6 w-6" />
-            <span className="font-mono-num text-[9.5px] font-semibold">{effects.skipForwardSec}</span>
+            <span className="font-mono-num text-[9.5px] font-bold">{effects.skipForwardSec}</span>
           </button>
 
           <button
             type="button"
-            onClick={() => {
-              Haptics.impact({ style: ImpactStyle.Light }).catch(() => {});
-              changeChapter(currentChapterIndex + 1, true);
-            }}
-            disabled={currentChapterIndex >= currentBook.chapters.length - 1}
-            className="flex h-11 w-11 items-center justify-center rounded-full text-[var(--ink-secondary)] transition active:scale-90 disabled:opacity-30"
+            onClick={() => changeChapter(currentChapterIndex + 1, true)}
+            disabled={controlsLocked || currentChapterIndex >= currentBook.chapters.length - 1}
+            className="flex h-11 w-11 items-center justify-center rounded-full text-[var(--ink-secondary)] transition active:scale-90 disabled:opacity-25"
             aria-label="Next chapter"
           >
             <SkipForward className="h-6 w-6" />
           </button>
         </div>
 
-        {/* Liquid Glass Utility Pill Strip */}
-        <div className="no-scrollbar -mx-6 flex gap-2 overflow-x-auto px-6 py-0.5">
+        {/* Calm 5-Pill Liquid Glass Utility Strip (Progressive Disclosure!) */}
+        <div className="liquid-glass grid grid-cols-5 rounded-full p-1">
           <button
             type="button"
-            onClick={cycleSpeed}
-            className="liquid-glass flex h-9 shrink-0 items-center gap-1.5 rounded-full px-3.5 text-[12px] font-semibold text-[var(--ink-primary)]"
+            onClick={() => openSheet('audio', 'voice')}
+            className="flex h-12 flex-col items-center justify-center gap-0.5 rounded-full text-[10px] font-semibold text-[var(--ink-primary)] transition active:bg-[var(--accent-soft)]"
           >
-            <Gauge className="h-3.5 w-3.5 text-[var(--accent)]" />
-            <span className="font-mono-num">{playbackSpeed.toFixed(2).replace(/\.00$/, '')}×</span>
+            <span className="font-mono-num text-[12px] font-bold text-[var(--accent)]">
+              {playbackSpeed.toFixed(2).replace(/\.?0+$/, '')}×
+            </span>
+            <span>Studio</span>
           </button>
           <button
             type="button"
-            onClick={() => setActiveSheet('sleep')}
-            className={`liquid-glass flex h-9 shrink-0 items-center gap-1.5 rounded-full px-3.5 text-[12px] font-semibold ${
+            onClick={() => openSheet('sleep')}
+            className={`flex h-12 flex-col items-center justify-center gap-0.5 rounded-full text-[10px] font-semibold transition active:bg-[var(--accent-soft)] ${
               sleep.active ? 'text-[var(--accent)]' : 'text-[var(--ink-primary)]'
             }`}
           >
-            <Moon className="h-3.5 w-3.5" />
+            <Moon className="h-4 w-4" />
             <span className="font-mono-num">
               {sleep.active ? (sleep.mode === 'end_of_chapter' ? 'End Ch' : `${Math.ceil(sleep.remainingSec / 60)}m`) : 'Sleep'}
             </span>
           </button>
           <button
             type="button"
-            onClick={() => setActiveSheet('eq')}
-            className="liquid-glass flex h-9 shrink-0 items-center gap-1.5 rounded-full px-3.5 text-[12px] font-semibold text-[var(--ink-primary)]"
+            onClick={() => openSheet('subai', 'transcript')}
+            className="flex h-12 flex-col items-center justify-center gap-0.5 rounded-full text-[10px] font-semibold text-[var(--ink-primary)] transition active:bg-[var(--accent-soft)]"
           >
-            <Sliders className="h-3.5 w-3.5 text-[var(--accent)]" /> Studio
+            <Captions className="h-4 w-4" />
+            <span>CC · HI</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => openSheet('subai', 'ai')}
+            className="flex h-12 flex-col items-center justify-center gap-0.5 rounded-full text-[10px] font-semibold text-[var(--accent)] transition active:bg-[var(--accent-soft)]"
+          >
+            <Sparkles className="h-4 w-4" />
+            <span>Ask AI</span>
           </button>
           <button
             type="button"
             onClick={() => addBookmark()}
-            className="liquid-glass flex h-9 shrink-0 items-center gap-1.5 rounded-full px-3.5 text-[12px] font-semibold text-[var(--ink-primary)]"
+            className="flex h-12 flex-col items-center justify-center gap-0.5 rounded-full text-[10px] font-semibold text-[var(--ink-primary)] transition active:bg-[var(--accent-soft)]"
           >
-            <Bookmark className="h-3.5 w-3.5" /> Mark
-          </button>
-          <button
-            type="button"
-            onClick={() => undoLastJump()}
-            disabled={!lastUndoAvailable}
-            className="liquid-glass flex h-9 shrink-0 items-center gap-1.5 rounded-full px-3.5 text-[12px] font-semibold text-[var(--ink-primary)] disabled:opacity-35"
-          >
-            <Undo2 className="h-3.5 w-3.5" /> Undo
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveSheet('characters')}
-            className="liquid-glass flex h-9 shrink-0 items-center gap-1.5 rounded-full px-3.5 text-[12px] font-semibold text-[var(--ink-primary)]"
-          >
-            <Users className="h-3.5 w-3.5" /> Cast
-          </button>
-          <button
-            type="button"
-            onClick={() => setDriveModeOpen(true)}
-            className="liquid-glass flex h-9 shrink-0 items-center gap-1.5 rounded-full px-3.5 text-[12px] font-semibold text-[var(--ink-primary)]"
-          >
-            <Car className="h-3.5 w-3.5" /> Drive
+            <Bookmark className="h-4 w-4" />
+            <span>Mark</span>
           </button>
         </div>
 
-        {/* Hairline Peek Row */}
-        <div className="flex items-center justify-around border-t border-[var(--hairline)] pt-2.5">
-          {(['chapters', 'bookmarks', 'characters'] as const).map((tab) => (
+        {/* Quiet Footer Peek */}
+        <div className="flex shrink-0 items-center justify-between border-t border-[var(--hairline)] pt-1">
+          <button
+            type="button"
+            onClick={() => openSheet('chapters', 'chapters')}
+            className="min-h-[44px] text-[10px] font-bold tracking-[0.14em] text-[var(--ink-secondary)] uppercase transition active:text-[var(--accent)]"
+          >
+            Chapters · Files · Page Match
+          </button>
+          <div className="flex items-center gap-1">
             <button
-              key={tab}
               type="button"
-              onClick={() => setActiveSheet(tab)}
-              className="text-[11px] font-bold tracking-[0.14em] text-[var(--ink-secondary)] uppercase transition active:text-[var(--accent)]"
+              onClick={() => openSheet('history')}
+              className="flex h-11 w-11 items-center justify-center rounded-full text-[var(--ink-secondary)] active:text-[var(--accent)]"
+              aria-label="History rescue log"
             >
-              {tab}
+              <History className="h-4.5 w-4.5" />
             </button>
-          ))}
+            <button
+              type="button"
+              onClick={() => setDriveModeOpen(true)}
+              className="flex h-11 w-11 items-center justify-center rounded-full text-[var(--ink-secondary)] active:text-[var(--accent)]"
+              aria-label="Open Drive Mode"
+            >
+              <Car className="h-4.5 w-4.5" />
+            </button>
+          </div>
         </div>
       </div>
     </motion.div>

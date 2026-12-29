@@ -7,15 +7,15 @@ interface PaletteTriad {
 }
 
 const DEFAULT_DARK: PaletteTriad = {
-  c1: 'rgba(196, 106, 48, 0.44)',
-  c2: 'rgba(104, 72, 118, 0.34)',
-  c3: 'rgba(218, 158, 92, 0.28)'
+  c1: 'rgba(196, 106, 48, 0.42)',
+  c2: 'rgba(104, 72, 118, 0.30)',
+  c3: 'rgba(218, 158, 92, 0.24)'
 };
 
 const DEFAULT_LIGHT: PaletteTriad = {
-  c1: 'rgba(208, 128, 72, 0.26)',
-  c2: 'rgba(148, 118, 104, 0.18)',
-  c3: 'rgba(226, 182, 126, 0.22)'
+  c1: 'rgba(208, 128, 72, 0.24)',
+  c2: 'rgba(148, 118, 104, 0.16)',
+  c3: 'rgba(226, 182, 126, 0.20)'
 };
 
 const triadCache = new Map<string, { dark: PaletteTriad; light: PaletteTriad }>();
@@ -69,14 +69,14 @@ function sampleCoverTriad(url: string): Promise<{ dark: PaletteTriad; light: Pal
         const [a, b, c] = colors;
         const res = {
           dark: {
-            c1: `rgba(${a[0]}, ${a[1]}, ${a[2]}, 0.46)`,
-            c2: `rgba(${b[0]}, ${b[1]}, ${b[2]}, 0.36)`,
-            c3: `rgba(${c[0]}, ${c[1]}, ${c[2]}, 0.30)`
+            c1: `rgba(${a[0]}, ${a[1]}, ${a[2]}, 0.42)`,
+            c2: `rgba(${b[0]}, ${b[1]}, ${b[2]}, 0.30)`,
+            c3: `rgba(${c[0]}, ${c[1]}, ${c[2]}, 0.24)`
           },
           light: {
-            c1: `rgba(${a[0]}, ${a[1]}, ${a[2]}, 0.26)`,
-            c2: `rgba(${b[0]}, ${b[1]}, ${b[2]}, 0.18)`,
-            c3: `rgba(${c[0]}, ${c[1]}, ${c[2]}, 0.22)`
+            c1: `rgba(${a[0]}, ${a[1]}, ${a[2]}, 0.24)`,
+            c2: `rgba(${b[0]}, ${b[1]}, ${b[2]}, 0.16)`,
+            c3: `rgba(${c[0]}, ${c[1]}, ${c[2]}, 0.20)`
           }
         };
         triadCache.set(url, res);
@@ -94,16 +94,17 @@ function sampleCoverTriad(url: string): Promise<{ dark: PaletteTriad; light: Pal
 }
 
 /**
- * Apple Music-inspired 3-blob drifting cover-art aurora mesh backdrop.
- * Uses GPU transform-only animations + heavy spatial blur.
+ * GPU-friendly 3-layer soft radial aurora mesh (zero expensive runtime CSS filter: blur()).
  */
 export function AuroraBackdrop({
   coverUrl,
   theme,
+  paused = false,
   className = ''
 }: {
   coverUrl?: string;
   theme: 'light' | 'dark';
+  paused?: boolean;
   className?: string;
 }) {
   const [triad, setTriad] = useState<PaletteTriad>(theme === 'dark' ? DEFAULT_DARK : DEFAULT_LIGHT);
@@ -117,27 +118,21 @@ export function AuroraBackdrop({
   }, [coverUrl, theme]);
 
   return (
-    <div aria-hidden="true" className={`pointer-events-none absolute inset-0 overflow-hidden ${className}`}>
+    <div
+      aria-hidden="true"
+      className={`pointer-events-none absolute inset-0 overflow-hidden ${paused ? 'aurora-paused' : ''} ${className}`}
+    >
       <div
-        className="aurora-blob-1 absolute -top-[18%] -left-[22%] h-[68%] w-[86%] rounded-full"
-        style={{
-          background: `radial-gradient(circle, ${triad.c1} 0%, transparent 68%)`,
-          filter: 'blur(52px) saturate(145%)'
-        }}
+        className="aurora-blob-1 absolute -top-[28%] -left-[30%] h-[92%] w-[108%] rounded-full will-change-transform"
+        style={{ background: `radial-gradient(circle, ${triad.c1} 0%, transparent 62%)` }}
       />
       <div
-        className="aurora-blob-2 absolute top-[8%] -right-[24%] h-[62%] w-[82%] rounded-full"
-        style={{
-          background: `radial-gradient(circle, ${triad.c2} 0%, transparent 68%)`,
-          filter: 'blur(58px) saturate(140%)'
-        }}
+        className="aurora-blob-2 absolute -top-[4%] -right-[30%] h-[88%] w-[104%] rounded-full will-change-transform"
+        style={{ background: `radial-gradient(circle, ${triad.c2} 0%, transparent 62%)` }}
       />
       <div
-        className="aurora-blob-3 absolute -bottom-[16%] left-[8%] h-[58%] w-[88%] rounded-full"
-        style={{
-          background: `radial-gradient(circle, ${triad.c3} 0%, transparent 70%)`,
-          filter: 'blur(60px) saturate(135%)'
-        }}
+        className="aurora-blob-3 absolute -bottom-[26%] left-[2%] h-[82%] w-[106%] rounded-full will-change-transform"
+        style={{ background: `radial-gradient(circle, ${triad.c3} 0%, transparent 65%)` }}
       />
     </div>
   );

@@ -1,54 +1,127 @@
-import { useEffect } from 'react';
+import { Component, useEffect, type ErrorInfo, type ReactNode } from 'react';
+import { App as CapApp } from '@capacitor/app';
 import { AnimatePresence, MotionConfig } from 'framer-motion';
 import { FloatingTabBar } from './components/FloatingTabBar.tsx';
 import { GrainOverlay } from './components/GrainOverlay.tsx';
 import { MiniPlayerDock } from './components/MiniPlayerDock.tsx';
+import { isAndroidNative } from './adapters/capacitor-native-adapter.ts';
 import { DriveModeView } from './features/DriveModeView.tsx';
 import { HomeView } from './features/HomeView.tsx';
 import { LibraryView } from './features/LibraryView.tsx';
+import { NotesView } from './features/NotesView.tsx';
 import { NowPlayingView } from './features/NowPlayingView.tsx';
-import { OnDeviceView } from './features/OnDeviceView.tsx';
 import { PlayerSheets } from './features/PlayerSheets.tsx';
 import { StatsSettingsView } from './features/StatsSettingsView.tsx';
 import { useVibeStore } from './stores/useVibeStore.ts';
 
+class VibeErrorBoundary extends Component<{ children: ReactNode }, { hasError: boolean; message: string }> {
+  state = { hasError: false, message: '' };
+
+  static getDerivedStateFromError(error: Error) {
+    return { hasError: true, message: error.message || 'Unexpected display error' };
+  }
+
+  componentDidCatch(error: Error, info: ErrorInfo) {
+    console.error('[VibeAudio UI error]', error, info.componentStack);
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="flex min-h-[100dvh] flex-col items-center justify-center gap-3 bg-[var(--canvas)] px-6 text-center text-[var(--ink-primary)]">
+          <h1 className="font-display text-[26px] font-semibold">Something hiccupped</h1>
+          <p className="max-w-[300px] text-[13px] text-[var(--ink-secondary)]">{this.state.message}</p>
+          <button
+            type="button"
+            onClick={() => this.setState({ hasError: false, message: '' })}
+            className="mt-2 rounded-full bg-[var(--accent)] px-5 py-2.5 text-[13px] font-semibold text-[var(--accent-ink)]"
+          >
+            Try Again
+          </button>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
 export function App() {
-  const { activeTab, playerOpen, driveModeOpen, toastMessage, init } = useVibeStore();
+  const activeTab = useVibeStore((s) => s.activeTab);
+  const playerOpen = useVibeStore((s) => s.playerOpen);
+  const driveModeOpen = useVibeStore((s) => s.driveModeOpen);
+  const activeSheet = useVibeStore((s) => s.activeSheet);
+  const toastMessage = useVibeStore((s) => s.toastMessage);
+  const toastAction = useVibeStore((s) => s.toastAction);
+  const init = useVibeStore((s) => s.init);
 
   useEffect(() => {
     init().catch(() => {});
   }, [init]);
 
+  // Android hardware / gesture Back button hierarchy:
+  // Drive Mode -> Sheet -> Full Player -> Non-Listen tab -> Exit app
+  useEffect(() => {
+    if (!isAndroidNative()) return;
+    const handle = CapApp.addListener('backButton', () => {
+      const s = useVibeStore.getState();
+      if (s.driveModeOpen) {
+        s.setDriveModeOpen(false);
+      } else if (s.activeSheet) {
+        s.closeSheet();
+      } else if (s.playerOpen) {
+        s.setPlayerOpen(false);
+      } else if (s.activeTab !== 'listen') {
+        s.setTab('listen');
+      } else {
+        CapApp.exitApp().catch(() => {});
+      }
+    });
+    return () => {
+      handle.then((sub) => sub.remove()).catch(() => {});
+    };
+  }, []);
+
   return (
-    <MotionConfig reducedMotion="user">
-      <div className="relative min-h-[100dvh] w-full bg-[var(--canvas)] text-[var(--ink-primary)]">
-        <GrainOverlay />
-        <main className="relative z-10">
-          {activeTab === 'home' && <HomeView />}
-          {activeTab === 'library' && <LibraryView />}
-          {activeTab === 'device' && <OnDeviceView />}
-          {activeTab === 'stats' && <StatsSettingsView />}
-        </main>
+    <VibeErrorBoundary>
+      <MotionConfig reducedMotion="user">
+        <div className="relative min-h-[100dvh] w-full bg-[var(--canvas)] text-[var(--ink-primary)]">
+          <GrainOverlay />
+          <main className="relative z-10">
+            {activeTab === 'listen' && <HomeView />}
+            {activeTab === 'library' && <LibraryView />}
+            {activeTab === 'notes' && <NotesView />}
+            {activeTab === 'you' && <StatsSettingsView />}
+          </main>
 
-        {!playerOpen && !driveModeOpen && <MiniPlayerDock />}
-        {!playerOpen && !driveModeOpen && <FloatingTabBar />}
+          {!playerOpen && !driveModeOpen && <MiniPlayerDock />}
+          {!playerOpen && !driveModeOpen && <FloatingTabBar />}
 
-        <AnimatePresence>{playerOpen && <NowPlayingView />}</AnimatePresence>
-        <AnimatePresence>{playerOpen && <PlayerSheets />}</AnimatePresence>
-        {driveModeOpen && <DriveModeView />}
+          <AnimatePresence>{playerOpen && <NowPlayingView />}</AnimatePresence>
+          <AnimatePresence>{activeSheet && <PlayerSheets />}</AnimatePresence>
+          {driveModeOpen && <DriveModeView />}
 
-        {toastMessage && (
-          <div
-            role="status"
-            aria-live="polite"
-            className="liquid-glass pointer-events-none fixed left-1/2 z-[80] -translate-x-1/2 rounded-full px-4 py-2 text-[12.5px] font-semibold text-[var(--ink-primary)] whitespace-nowrap"
-            style={{ bottom: 'calc(154px + var(--safe-bottom))' }}
-          >
-            {toastMessage}
-          </div>
-        )}
-      </div>
-    </MotionConfig>
+          {toastMessage && (
+            <div
+              role="status"
+              aria-live="polite"
+              className="liquid-glass fixed left-1/2 z-[80] flex -translate-x-1/2 items-center gap-3 rounded-full px-4 py-2 text-[12.5px] font-semibold text-[var(--ink-primary)] whitespace-nowrap"
+              style={{ bottom: playerOpen ? 'calc(92px + var(--safe-bottom))' : 'calc(158px + var(--safe-bottom))' }}
+            >
+              <span>{toastMessage}</span>
+              {toastAction && (
+                <button
+                  type="button"
+                  onClick={toastAction.onClick}
+                  className="rounded-full bg-[var(--accent)] px-2.5 py-0.5 text-[11px] font-bold text-[var(--accent-ink)]"
+                >
+                  {toastAction.label}
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+      </MotionConfig>
+    </VibeErrorBoundary>
   );
 }
 export default App;

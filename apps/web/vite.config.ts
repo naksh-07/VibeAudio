@@ -19,7 +19,17 @@ export default defineConfig({
     outDir: 'dist',
     emptyOutDir: true,
     target: 'es2022',
-    sourcemap: false
+    sourcemap: false,
+    rollupOptions: {
+      output: {
+        manualChunks: {
+          'vendor-react': ['react', 'react-dom'],
+          'vendor-motion': ['framer-motion'],
+          'vendor-db': ['dexie', 'zustand'],
+          'vendor-icons': ['lucide-react']
+        }
+      }
+    }
   },
   test: {
     environment: 'node',

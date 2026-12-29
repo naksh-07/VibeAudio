@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Intent
 import android.media.MediaMetadataRetriever
 import android.net.Uri
+import android.provider.DocumentsContract
 import androidx.activity.result.ActivityResult
 import androidx.documentfile.provider.DocumentFile
 import com.getcapacitor.JSArray
@@ -13,28 +14,75 @@ import com.getcapacitor.PluginCall
 import com.getcapacitor.PluginMethod
 import com.getcapacitor.annotation.ActivityCallback
 import com.getcapacitor.annotation.CapacitorPlugin
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import java.io.File
 import java.io.FileOutputStream
+import java.security.MessageDigest
 import java.util.Locale
 
 /**
- * Persistent Android Storage Access Framework (SAF) in-place audiobook folder scanner.
- * - Zero duplicate GBs copied on phone: plays `content://` URIs directly via persistent permission.
- * - Smart AudioBook Player convention: each subfolder = one book, root audio files grouped cleanly.
- * - Extracts embedded cover art into app cache dir + natural alphanumeric chapter sorting.
+ * Persistent Android SAF in-place audiobook folder scanner (all blocking I/O runs on Dispatchers.IO):
+ * - Zero duplicate GBs copied on phone
+ * - SHA-256 rename-proof fingerprinting (first 64 KB + size + duration)
+ * - Discovers companion `.srt`, `.pdf`, `.epub`, `info.txt`, `.cue`, `openbook.json`
+ * - Safe validated `.nomedia` & SABP XML sidecar read/write (supports nested subfolders!)
+ * - Guarded `deleteFinishedFiles` verifying persisted SAF grant + audio extension
  */
 @CapacitorPlugin(name = "SafLibrary")
 class SafLibraryPlugin : Plugin() {
-    private val audioExtRegex = Regex("\\.(m4b|m4a|mp3|ogg|oga|opus|flac|wav|mka|aac|wma)$", RegexOption.IGNORE_CASE)
+    private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val audioExtRegex = Regex("\\.(m4b|m4a|mp3|ogg|oga|opus|flac|wav|mka|aac|wma|wv)$", RegexOption.IGNORE_CASE)
     private val coverNameRegex = Regex("^(cover|folder|front)\\.(jpe?g|png|webp)$", RegexOption.IGNORE_CASE)
+    private val docExtRegex = Regex("\\.(srt|pdf|epub|txt|cue|json)$", RegexOption.IGNORE_CASE)
+    private val sidecarNameRegex = Regex("^[a-zA-Z0-9._-]+\\.(xml|srt|vtt|txt|json)$", RegexOption.IGNORE_CASE)
+
+    private fun resolveFolderDocument(folderUriStr: String): DocumentFile? {
+        val uri = Uri.parse(folderUriStr)
+        // If it's already a document URI inside a tree, fromTreeUri would wrongly jump to the tree root!
+        if (DocumentsContract.isDocumentUri(context, uri)) {
+            try {
+                val docId = DocumentsContract.getDocumentId(uri)
+                val treeDocUri = DocumentsContract.buildTreeDocumentUri(uri.authority, docId)
+                DocumentFile.fromTreeUri(context, treeDocUri)?.let {
+                    if (it.isDirectory) return it
+                }
+            } catch (_: Throwable) {}
+            // Try matching against persisted tree roots
+            for (perm in context.contentResolver.persistedUriPermissions) {
+                if (perm.isReadPermission && perm.uri.authority == uri.authority) {
+                    try {
+                        val docId = DocumentsContract.getDocumentId(uri)
+                        val nestedUri = DocumentsContract.buildDocumentUriUsingTree(perm.uri, docId)
+                        DocumentFile.fromSingleUri(context, nestedUri)?.let { doc ->
+                            if (doc.isDirectory) return doc
+                        }
+                    } catch (_: Throwable) {}
+                }
+            }
+        }
+        return DocumentFile.fromTreeUri(context, uri)
+    }
+
+    private fun mimeForSidecar(filename: String): String = when (filename.substringAfterLast('.', "").lowercase(Locale.ROOT)) {
+        "xml" -> "application/xml"
+        "json" -> "application/json"
+        "srt" -> "application/x-subrip"
+        "vtt" -> "text/vtt"
+        else -> "text/plain"
+    }
 
     @PluginMethod
     fun pickFolder(call: PluginCall) {
         val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
             addFlags(
                 Intent.FLAG_GRANT_READ_URI_PERMISSION or
-                Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION or
-                Intent.FLAG_GRANT_PREFIX_URI_PERMISSION
+                    Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
+                    Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION or
+                    Intent.FLAG_GRANT_PREFIX_URI_PERMISSION
             )
         }
         startActivityForResult(call, intent, "onFolderPicked")
@@ -52,9 +100,13 @@ class SafLibraryPlugin : Plugin() {
             return
         }
         try {
-            val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION
+            val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
             context.contentResolver.takePersistableUriPermission(treeUri, flags)
-        } catch (_: SecurityException) {}
+        } catch (_: SecurityException) {
+            try {
+                context.contentResolver.takePersistableUriPermission(treeUri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            } catch (_: SecurityException) {}
+        }
 
         val doc = DocumentFile.fromTreeUri(context, treeUri)
         call.resolve(JSObject().apply {
@@ -66,44 +118,195 @@ class SafLibraryPlugin : Plugin() {
     @PluginMethod
     fun scanFolder(call: PluginCall) {
         val uriStr = call.getString("uri") ?: return call.reject("Missing uri")
-        val treeUri = Uri.parse(uriStr)
-        val root = DocumentFile.fromTreeUri(context, treeUri) ?: return call.resolve(JSObject().put("books", JSArray()))
-
-        val booksArray = JSArray()
-        val children = root.listFiles()
-        val rootAudioFiles = children.filter { it.isFile && audioExtRegex.containsMatchIn(it.name ?: "") }
-        if (rootAudioFiles.isNotEmpty()) {
-            buildBookObject(uriStr, root.name ?: "Local Audiobook", rootAudioFiles, children.filterNotNull())?.let {
-                booksArray.put(it)
+        ioScope.launch {
+            val treeUri = Uri.parse(uriStr)
+            val root = DocumentFile.fromTreeUri(context, treeUri)
+            if (root == null) {
+                call.resolve(JSObject().put("books", JSArray()))
+                return@launch
             }
-        }
 
-        for (dir in children.filter { it.isDirectory }) {
-            val subChildren = dir.listFiles()
-            val audioFiles = subChildren.filter { it.isFile && audioExtRegex.containsMatchIn(it.name ?: "") }
-            if (audioFiles.isNotEmpty()) {
-                buildBookObject(uriStr, dir.name ?: "Audiobook", audioFiles, subChildren.filterNotNull())?.let {
+            val booksArray = JSArray()
+            val children = root.listFiles()
+            val rootAudioFiles = children.filter { it.isFile && audioExtRegex.containsMatchIn(it.name ?: "") }
+            if (rootAudioFiles.isNotEmpty()) {
+                buildBookObject(uriStr, root.name ?: "Local Audiobook", rootAudioFiles, children.filterNotNull())?.let {
                     booksArray.put(it)
                 }
             }
-        }
 
-        call.resolve(JSObject().put("books", booksArray))
+            for (dir in children.filter { it.isDirectory }) {
+                val subChildren = dir.listFiles()
+                val audioFiles = subChildren.filter { it.isFile && audioExtRegex.containsMatchIn(it.name ?: "") }
+                if (audioFiles.isNotEmpty()) {
+                    buildBookObject(dir.uri.toString(), dir.name ?: "Audiobook", audioFiles, subChildren.filterNotNull())?.let {
+                        booksArray.put(it)
+                    }
+                }
+            }
+
+            call.resolve(JSObject().put("books", booksArray))
+        }
+    }
+
+    @PluginMethod
+    fun fingerprintFile(call: PluginCall) {
+        val uriStr = call.getString("uri") ?: return call.reject("Missing uri")
+        val sizeBytes = call.getLong("sizeBytes", 0L) ?: 0L
+        val durationMs = call.getLong("durationMs", 0L) ?: 0L
+        ioScope.launch {
+            val fp = computeFileFingerprint(Uri.parse(uriStr), sizeBytes, durationMs)
+            call.resolve(JSObject().put("fingerprint", fp))
+        }
+    }
+
+    @PluginMethod
+    fun createNoMedia(call: PluginCall) {
+        val rootUriStr = call.getString("rootUri") ?: return call.reject("Missing rootUri")
+        ioScope.launch {
+            val root = resolveFolderDocument(rootUriStr)
+            val ok = try {
+                if (root == null || !root.isDirectory) false
+                else if (root.findFile(".nomedia") != null) true
+                else root.createFile("application/octet-stream", ".nomedia") != null
+            } catch (_: Throwable) {
+                false
+            }
+            call.resolve(JSObject().put("ok", ok))
+        }
+    }
+
+    @PluginMethod
+    fun writeTextSidecar(call: PluginCall) {
+        val folderUriStr = call.getString("folderUri") ?: return call.reject("Missing folderUri")
+        val filename = (call.getString("filename") ?: "").trim()
+        if (!sidecarNameRegex.matches(filename) || filename.contains("..")) {
+            return call.reject("Invalid sidecar filename")
+        }
+        val content = call.getString("content", "") ?: ""
+        ioScope.launch {
+            val ok = try {
+                val dir = resolveFolderDocument(folderUriStr)
+                if (dir == null || !dir.isDirectory) false
+                else {
+                    val target = dir.findFile(filename) ?: dir.createFile(mimeForSidecar(filename), filename)
+                    if (target == null) false
+                    else {
+                        val stream = context.contentResolver.openOutputStream(target.uri, "wt")
+                        if (stream == null) false
+                        else {
+                            stream.use { out -> out.write(content.toByteArray(Charsets.UTF_8)) }
+                            true
+                        }
+                    }
+                }
+            } catch (_: Throwable) {
+                false
+            }
+            call.resolve(JSObject().put("ok", ok))
+        }
+    }
+
+    @PluginMethod
+    fun readTextSidecar(call: PluginCall) {
+        val folderUriStr = call.getString("folderUri") ?: return call.reject("Missing folderUri")
+        val filename = (call.getString("filename") ?: "").trim()
+        if (!sidecarNameRegex.matches(filename) || filename.contains("..")) {
+            return call.reject("Invalid sidecar filename")
+        }
+        ioScope.launch {
+            val content = try {
+                val dir = resolveFolderDocument(folderUriStr)
+                val target = dir?.findFile(filename)
+                if (target == null) null
+                else {
+                    context.contentResolver.openInputStream(target.uri)?.use { stream ->
+                        stream.bufferedReader(Charsets.UTF_8).readText()
+                    }
+                }
+            } catch (_: Throwable) {
+                null
+            }
+            call.resolve(JSObject().put("content", content))
+        }
+    }
+
+    @PluginMethod
+    fun deleteFinishedFiles(call: PluginCall) {
+        val urisJson = call.getArray("uris") ?: JSArray()
+        ioScope.launch {
+            val allowedAuthorities = context.contentResolver.persistedUriPermissions
+                .filter { it.isWritePermission }
+                .mapNotNull { it.uri.authority }
+                .toSet()
+
+            var deleted = 0
+            for (i in 0 until urisJson.length()) {
+                val u = urisJson.optString(i, "")
+                if (u.isBlank()) continue
+                try {
+                    val parsed = Uri.parse(u)
+                    if (parsed.scheme != "content") continue
+                    if (parsed.authority !in allowedAuthorities) continue
+                    val doc = DocumentFile.fromSingleUri(context, parsed) ?: continue
+                    val name = doc.name ?: continue
+                    if (!audioExtRegex.containsMatchIn(name)) continue
+                    if (doc.delete()) deleted += 1
+                } catch (_: Throwable) {}
+            }
+            call.resolve(JSObject().put("deletedCount", deleted))
+        }
     }
 
     @PluginMethod
     fun importSingleFileCopy(call: PluginCall) {
         val uriStr = call.getString("uri") ?: return call.reject("Missing uri")
         val bookId = (call.getString("bookId") ?: "local").replace(Regex("[^a-zA-Z0-9_-]"), "_")
-        try {
-            val outDir = File(context.filesDir, "imported_books/$bookId").apply { mkdirs() }
-            val outFile = File(outDir, "${System.currentTimeMillis()}.m4b")
-            context.contentResolver.openInputStream(Uri.parse(uriStr))?.use { input ->
-                FileOutputStream(outFile).use { output -> input.copyTo(output) }
+        val parsed = Uri.parse(uriStr)
+        if (parsed.scheme != "content") {
+            return call.reject("Only content:// URIs may be imported")
+        }
+        ioScope.launch {
+            try {
+                val doc = DocumentFile.fromSingleUri(context, parsed)
+                val rawExt = (doc?.name ?: "").substringAfterLast('.', "").lowercase(Locale.ROOT)
+                val safeExt = if (rawExt in setOf("m4b", "m4a", "mp3", "ogg", "oga", "opus", "flac", "wav", "mka", "aac")) rawExt else "m4b"
+                val outDir = File(context.filesDir, "imported_books/$bookId").apply { mkdirs() }
+                val outFile = File(outDir, "${System.currentTimeMillis()}.$safeExt")
+                val input = context.contentResolver.openInputStream(parsed)
+                    ?: throw IllegalStateException("Unable to open selected audio stream")
+                input.use { stream ->
+                    FileOutputStream(outFile).use { output -> stream.copyTo(output) }
+                }
+                call.resolve(JSObject().put("localUri", Uri.fromFile(outFile).toString()))
+            } catch (e: Exception) {
+                call.reject("Import copy failed: ${e.message}")
             }
-            call.resolve(JSObject().put("localUri", Uri.fromFile(outFile).toString()))
-        } catch (e: Exception) {
-            call.reject("Import copy failed: ${e.message}")
+        }
+    }
+
+    override fun handleOnDestroy() {
+        ioScope.cancel()
+        super.handleOnDestroy()
+    }
+
+    private fun computeFileFingerprint(uri: Uri, sizeBytes: Long, durationMs: Long): String {
+        return try {
+            val md = MessageDigest.getInstance("SHA-256")
+            context.contentResolver.openInputStream(uri)?.use { input ->
+                val buf = ByteArray(65536)
+                var totalRead = 0
+                while (totalRead < 65536) {
+                    val n = input.read(buf, 0, buf.size - totalRead)
+                    if (n <= 0) break
+                    md.update(buf, 0, n)
+                    totalRead += n
+                }
+            }
+            md.update("$sizeBytes:$durationMs".toByteArray(Charsets.UTF_8))
+            md.digest().joinToString("") { "%02x".format(it) }
+        } catch (_: Throwable) {
+            "size_${sizeBytes}_${durationMs}"
         }
     }
 
@@ -122,21 +325,19 @@ class SafLibraryPlugin : Plugin() {
         val first = sorted.firstOrNull() ?: return null
         var author = "Local Audiobook"
         var coverUri = ""
+        var firstDurationMs = 0L
         val bookId = "local_${folderTitle.lowercase(Locale.ROOT).replace(Regex("[^a-z0-9]+"), "-").take(42)}_${sorted.size}"
 
-        // Check folder cover.jpg / folder.jpg first
         val folderCover = allSiblings.firstOrNull { it.isFile && coverNameRegex.containsMatchIn(it.name ?: "") }
-        if (folderCover != null) {
-            coverUri = folderCover.uri.toString()
-        }
+        if (folderCover != null) coverUri = folderCover.uri.toString()
 
-        // Extract author + embedded cover art via MediaMetadataRetriever
         val retriever = MediaMetadataRetriever()
         try {
             retriever.setDataSource(context, first.uri)
             val metaAuthor = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUMARTIST)
                 ?: retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST)
             if (!metaAuthor.isNullOrBlank()) author = metaAuthor.trim()
+            firstDurationMs = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
 
             if (coverUri.isEmpty()) {
                 val artBytes = retriever.embeddedPicture
@@ -147,9 +348,22 @@ class SafLibraryPlugin : Plugin() {
                 }
             }
         } catch (_: Throwable) {
-            // Safe ignore
         } finally {
             try { retriever.release() } catch (_: Throwable) {}
+        }
+
+        val fingerprint = computeFileFingerprint(first.uri, first.length(), firstDurationMs)
+
+        val companionDocs = JSArray()
+        for (doc in allSiblings) {
+            val name = doc.name ?: continue
+            if (!doc.isFile || !docExtRegex.containsMatchIn(name)) continue
+            val ext = name.substringAfterLast('.', "").lowercase(Locale.ROOT)
+            companionDocs.put(JSObject().apply {
+                put("name", name)
+                put("uri", doc.uri.toString())
+                put("type", ext)
+            })
         }
 
         val chapters = JSArray()
@@ -159,9 +373,10 @@ class SafLibraryPlugin : Plugin() {
                 put("index", idx)
                 put("name", cleanName)
                 put("url", file.uri.toString())
-                put("sourceUri", file.uri.toString())
+                put("sourceUri", file.name ?: cleanName)
                 put("sizeBytes", file.length())
                 put("mimeType", file.type ?: "audio/mpeg")
+                put("sourceBadge", (file.name ?: "").substringAfterLast('.', "").uppercase(Locale.ROOT))
             })
         }
 
@@ -174,6 +389,8 @@ class SafLibraryPlugin : Plugin() {
             put("moods", JSArray().put("On Device"))
             put("sourceKind", "local")
             put("localFolderUri", folderUri)
+            put("fileFingerprint", fingerprint)
+            put("companionDocs", companionDocs)
             put("totalChapters", sorted.size)
             put("chapters", chapters)
         }

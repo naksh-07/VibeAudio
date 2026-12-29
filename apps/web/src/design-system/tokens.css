@@ -1,7 +1,7 @@
 @import "tailwindcss";
 
 /* ──────────────────────────────────────────────────────────────
-   VibeAudio v3 — Atelier Editorial × Optical Liquid Glass Tokens
+   VibeAudio v4 — Atelier Editorial × Optical Liquid Glass Tokens
    Zero pure #FFFFFF, Zero pure #000000, Zero boxed SaaS cards.
    ────────────────────────────────────────────────────────────── */
 
@@ -11,54 +11,56 @@
   --surface-elevated: #f8f4ec;
   --surface-card: #f8f4ec;
   --surface-sunken: #e4ddd0;
-  --glass-chrome: rgba(248, 244, 236, 0.64);
-  --glass-sheet: rgba(248, 244, 236, 0.84);
+  --glass-chrome: rgba(248, 244, 236, 0.94);
+  --glass-sheet: rgba(248, 244, 236, 0.96);
   --glass-border: rgba(255, 255, 255, 0.72);
   --glass-rim-bottom: rgba(28, 24, 20, 0.08);
   --glass-shadow:
-    0 18px 42px -8px rgba(28, 24, 20, 0.14),
-    0 4px 12px rgba(28, 24, 20, 0.05),
+    0 14px 34px -8px rgba(28, 24, 20, 0.14),
+    0 3px 10px rgba(28, 24, 20, 0.05),
     inset 0 1px 0 rgba(255, 255, 255, 0.78),
     inset 0 -1px 0 rgba(28, 24, 20, 0.05);
   --paper-shadow:
-    0 10px 28px -8px rgba(28, 24, 20, 0.09),
+    0 10px 26px -8px rgba(28, 24, 20, 0.09),
     0 1px 2px rgba(28, 24, 20, 0.05);
   --book-shadow:
-    0 14px 28px -6px rgba(28, 24, 20, 0.24),
-    0 4px 10px -2px rgba(28, 24, 20, 0.12),
+    0 12px 24px -6px rgba(28, 24, 20, 0.24),
+    0 4px 8px -2px rgba(28, 24, 20, 0.12),
     2px 0 0 -1px rgba(242, 236, 224, 0.92),
     4px 2px 0 -2px rgba(212, 203, 187, 0.72);
   --book-shadow-lg:
-    0 28px 54px -10px rgba(28, 24, 20, 0.34),
-    0 8px 18px -4px rgba(28, 24, 20, 0.16),
+    0 24px 46px -10px rgba(28, 24, 20, 0.34),
+    0 8px 16px -4px rgba(28, 24, 20, 0.16),
     4px 0 0 -1px rgba(244, 238, 226, 0.95),
     7px 3px 0 -2px rgba(206, 196, 178, 0.75);
   --hairline: rgba(28, 24, 20, 0.09);
   --rule-strong: rgba(28, 24, 20, 0.16);
   --ink-primary: #1c1814;
   --ink-secondary: #5b5248;
-  --ink-tertiary: #7e7368;
-  --accent: #c24e19;
-  --accent-hover: #9e3d12;
-  --accent-2: #e0763c;
+  --ink-tertiary: #64594e;
+  --accent: #a93f10;
+  --accent-hover: #8f3710;
+  --accent-2: #c24e19;
   --accent-ink: #faf6ee;
-  --accent-soft: rgba(194, 78, 25, 0.11);
-  --accent-glow: rgba(194, 78, 25, 0.28);
-  --success: #2b7a4b;
-  --success-soft: rgba(43, 122, 75, 0.13);
-  --warning: #b86b11;
-  --warning-soft: rgba(184, 107, 17, 0.13);
-  --danger: #b83227;
+  --accent-soft: rgba(169, 63, 16, 0.11);
+  --accent-glow: rgba(194, 78, 25, 0.26);
+  --success: #246840;
+  --success-soft: rgba(36, 104, 64, 0.13);
+  --warning: #9e5a08;
+  --warning-soft: rgba(184, 107, 17, 0.14);
+  --danger: #a62b22;
   --danger-soft: rgba(184, 50, 39, 0.12);
-  --scrim: rgba(24, 20, 16, 0.38);
-  --grain-opacity: 0.036;
+  --scrim: rgba(24, 20, 16, 0.44);
+  --grain-opacity: 0.028;
 
-  --font-display: 'Newsreader Variable', 'Newsreader', Georgia, serif;
-  --font-ui: 'Inter Variable', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-display: 'Newsreader Variable', 'Newsreader', 'Noto Serif Devanagari', Georgia, serif;
+  --font-ui: 'Inter Variable', 'Inter', 'Noto Serif Devanagari', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   --font-mono: 'JetBrains Mono Variable', 'JetBrains Mono', ui-monospace, monospace;
 
-  --safe-top: env(safe-area-inset-top, 0px);
-  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --android-safe-top: 0px;
+  --android-safe-bottom: 0px;
+  --safe-top: max(env(safe-area-inset-top, 0px), var(--android-safe-top));
+  --safe-bottom: max(env(safe-area-inset-bottom, 0px), var(--android-safe-bottom));
 }
 
 [data-theme='dark'] {
@@ -67,47 +69,95 @@
   --surface-elevated: #1c1917;
   --surface-card: #1c1917;
   --surface-sunken: #26221f;
-  --glass-chrome: rgba(28, 25, 23, 0.62);
-  --glass-sheet: rgba(24, 21, 19, 0.84);
+  --glass-chrome: rgba(28, 25, 23, 0.92);
+  --glass-sheet: rgba(24, 21, 19, 0.96);
   --glass-border: rgba(245, 239, 230, 0.14);
   --glass-rim-bottom: rgba(0, 0, 0, 0.32);
   --glass-shadow:
-    0 22px 48px -8px rgba(0, 0, 0, 0.62),
-    0 4px 14px rgba(0, 0, 0, 0.32),
+    0 18px 40px -8px rgba(0, 0, 0, 0.62),
+    0 4px 12px rgba(0, 0, 0, 0.32),
     inset 0 1px 0 rgba(255, 248, 236, 0.16),
     inset 0 -1px 0 rgba(0, 0, 0, 0.35);
   --paper-shadow:
-    0 12px 32px -8px rgba(0, 0, 0, 0.45),
+    0 10px 28px -8px rgba(0, 0, 0, 0.45),
     inset 0 1px 0 rgba(255, 248, 236, 0.05);
   --book-shadow:
-    0 18px 34px -6px rgba(0, 0, 0, 0.65),
+    0 16px 30px -6px rgba(0, 0, 0, 0.65),
     0 6px 12px -2px rgba(0, 0, 0, 0.38),
     2px 0 0 -1px rgba(215, 205, 190, 0.25),
     4px 2px 0 -2px rgba(120, 110, 98, 0.22);
   --book-shadow-lg:
-    0 34px 68px -12px rgba(0, 0, 0, 0.78),
-    0 10px 22px -4px rgba(0, 0, 0, 0.48),
+    0 28px 54px -12px rgba(0, 0, 0, 0.78),
+    0 10px 20px -4px rgba(0, 0, 0, 0.48),
     4px 0 0 -1px rgba(226, 215, 198, 0.28),
     7px 3px 0 -2px rgba(110, 100, 88, 0.24);
   --hairline: rgba(245, 239, 230, 0.09);
   --rule-strong: rgba(245, 239, 230, 0.16);
   --ink-primary: #f5efe6;
   --ink-secondary: #aba197;
-  --ink-tertiary: #7e756c;
+  --ink-tertiary: #91877d;
   --accent: #e89b54;
   --accent-hover: #f4ba7f;
-  --accent-2: #f5c994;
+  --accent-2: #d1823b;
   --accent-ink: #171310;
-  --accent-soft: rgba(232, 155, 84, 0.16);
-  --accent-glow: rgba(232, 155, 84, 0.36);
+  --accent-soft: rgba(232, 155, 84, 0.17);
+  --accent-glow: rgba(232, 155, 84, 0.34);
   --success: #63c987;
   --success-soft: rgba(99, 201, 135, 0.15);
   --warning: #f0a84b;
   --warning-soft: rgba(240, 168, 75, 0.15);
   --danger: #f26e65;
   --danger-soft: rgba(242, 110, 101, 0.15);
-  --scrim: rgba(6, 5, 4, 0.64);
-  --grain-opacity: 0.052;
+  --scrim: rgba(6, 5, 4, 0.68);
+  --grain-opacity: 0.04;
+}
+
+[data-theme='amoled'] {
+  color-scheme: dark;
+  --canvas: #050505;
+  --surface-elevated: #0e0d0c;
+  --surface-card: #0e0d0c;
+  --surface-sunken: #181614;
+  --glass-chrome: rgba(14, 13, 12, 0.92);
+  --glass-sheet: rgba(12, 11, 10, 0.97);
+  --glass-border: rgba(245, 239, 230, 0.16);
+  --glass-rim-bottom: rgba(245, 239, 230, 0.05);
+  --glass-shadow:
+    0 18px 40px -10px rgba(0, 0, 0, 0.9),
+    inset 0 1px 0 rgba(255, 248, 236, 0.14);
+  --paper-shadow: inset 0 0 0 1px rgba(245, 239, 230, 0.07);
+  --book-shadow:
+    0 14px 28px -8px rgba(0, 0, 0, 0.85),
+    2px 0 0 -1px rgba(215, 205, 190, 0.22);
+  --book-shadow-lg:
+    0 26px 54px -12px rgba(0, 0, 0, 0.92),
+    4px 0 0 -1px rgba(226, 215, 198, 0.25);
+  --hairline: rgba(245, 239, 230, 0.1);
+  --rule-strong: rgba(245, 239, 230, 0.2);
+  --ink-primary: #f5efe6;
+  --ink-secondary: #b5aba1;
+  --ink-tertiary: #968c82;
+  --accent: #f0a45c;
+  --accent-hover: #f7c792;
+  --accent-2: #d68538;
+  --accent-ink: #0c0a08;
+  --accent-soft: rgba(240, 164, 92, 0.18);
+  --accent-glow: rgba(240, 164, 92, 0.30);
+  --success: #63c987;
+  --success-soft: rgba(99, 201, 135, 0.16);
+  --warning: #f0a84b;
+  --warning-soft: rgba(240, 168, 75, 0.16);
+  --danger: #f26e65;
+  --danger-soft: rgba(242, 110, 101, 0.16);
+  --scrim: rgba(0, 0, 0, 0.80);
+  --grain-opacity: 0;
+}
+
+[data-blur='off'] .liquid-glass,
+[data-blur='off'] .liquid-glass-sheet {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  background: var(--surface-elevated) !important;
 }
 
 * {
@@ -128,153 +178,171 @@ body,
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   overflow-x: hidden;
-  transition: background-color 320ms ease, color 220ms ease;
+  transition: background-color 280ms ease, color 200ms ease;
 }
 
-.font-display {
-  font-family: var(--font-display);
-  font-optical-sizing: auto;
-  letter-spacing: -0.025em;
+button:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible,
+[role='slider']:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
-.font-mono-num {
-  font-family: var(--font-mono);
-  font-variant-numeric: tabular-nums;
+/* IMPORTANT: Wrapped in @layer components so Tailwind v4 utility classes
+   (absolute, fixed, sticky, etc.) ALWAYS override .liquid-glass positioning! */
+@layer components {
+  .font-display {
+    font-family: var(--font-display);
+    font-optical-sizing: auto;
+    letter-spacing: -0.025em;
+  }
+
+  .font-mono-num {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* ── Optical Liquid Glass Chrome (tuned for mobile GPU smoothness) ── */
+  .liquid-glass {
+    position: relative;
+    background: var(--glass-chrome);
+    backdrop-filter: blur(16px) saturate(145%);
+    -webkit-backdrop-filter: blur(16px) saturate(145%);
+    border: 1px solid var(--glass-border);
+    box-shadow: var(--glass-shadow);
+  }
+
+  .liquid-glass::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    pointer-events: none;
+    background: linear-gradient(
+      180deg,
+      rgba(255, 255, 255, 0.16) 0%,
+      rgba(255, 255, 255, 0.01) 45%,
+      rgba(0, 0, 0, 0.03) 100%
+    );
+  }
+
+  [data-theme='dark'] .liquid-glass::after {
+    background: linear-gradient(
+      180deg,
+      rgba(255, 248, 236, 0.08) 0%,
+      rgba(255, 248, 236, 0.01) 45%,
+      rgba(0, 0, 0, 0.12) 100%
+    );
+  }
+
+  .liquid-glass-sheet {
+    background: var(--glass-sheet);
+    backdrop-filter: blur(20px) saturate(150%);
+    -webkit-backdrop-filter: blur(20px) saturate(150%);
+    border-top: 1px solid var(--glass-border);
+    box-shadow: var(--glass-shadow);
+  }
+
+  /* Tactile grouped container (settings, chapters — NOT book grids!) */
+  .paper-card {
+    background: var(--surface-elevated);
+    border: 1px solid var(--hairline);
+    box-shadow: var(--paper-shadow);
+  }
+
+  /* ── 3D Hardcover Book Jacket Physics ── */
+  .hardcover-jacket {
+    position: relative;
+    box-shadow: var(--book-shadow);
+    border-radius: 4px 10px 10px 4px;
+    overflow: hidden;
+    transform: translateZ(0);
+  }
+
+  .hardcover-jacket-lg {
+    box-shadow: var(--book-shadow-lg);
+    border-radius: 5px 14px 14px 5px;
+  }
+
+  .hardcover-jacket::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 7px;
+    width: 9px;
+    z-index: 3;
+    pointer-events: none;
+    background: linear-gradient(
+      90deg,
+      rgba(0, 0, 0, 0.30) 0%,
+      rgba(0, 0, 0, 0.08) 38%,
+      rgba(255, 255, 255, 0.20) 60%,
+      rgba(0, 0, 0, 0.16) 100%
+    );
+    opacity: 0.62;
+  }
+
+  .hardcover-jacket::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: 4;
+    pointer-events: none;
+    background: linear-gradient(
+      132deg,
+      rgba(255, 255, 255, 0.18) 0%,
+      rgba(255, 255, 255, 0.03) 28%,
+      transparent 52%,
+      rgba(0, 0, 0, 0.16) 100%
+    );
+  }
+
+  .no-scrollbar {
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+  }
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
 }
 
-/* ── Optical Liquid Glass Chrome ── */
-.liquid-glass {
-  position: relative;
-  background: var(--glass-chrome);
-  backdrop-filter: blur(28px) saturate(200%);
-  -webkit-backdrop-filter: blur(28px) saturate(200%);
-  border: 1px solid var(--glass-border);
-  box-shadow: var(--glass-shadow);
-}
-
-.liquid-glass::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  pointer-events: none;
-  background: linear-gradient(
-    180deg,
-    rgba(255, 255, 255, 0.20) 0%,
-    rgba(255, 255, 255, 0.02) 45%,
-    rgba(0, 0, 0, 0.04) 100%
-  );
-}
-
-[data-theme='dark'] .liquid-glass::after {
-  background: linear-gradient(
-    180deg,
-    rgba(255, 248, 236, 0.09) 0%,
-    rgba(255, 248, 236, 0.01) 45%,
-    rgba(0, 0, 0, 0.14) 100%
-  );
-}
-
-.liquid-glass-sheet {
-  background: var(--glass-sheet);
-  backdrop-filter: blur(34px) saturate(210%);
-  -webkit-backdrop-filter: blur(34px) saturate(210%);
-  border-top: 1px solid var(--glass-border);
-  box-shadow: var(--glass-shadow);
-}
-
-/* Tactile grouped container (settings, chapters — NOT book grids!) */
-.paper-card {
-  background: var(--surface-elevated);
-  border: 1px solid var(--hairline);
-  box-shadow: var(--paper-shadow);
-}
-
-/* ── 3D Hardcover Book Jacket Physics ── */
-.hardcover-jacket {
-  position: relative;
-  box-shadow: var(--book-shadow);
-  border-radius: 4px 10px 10px 4px;
-  overflow: hidden;
-  transform: translateZ(0);
-}
-
-.hardcover-jacket-lg {
-  box-shadow: var(--book-shadow-lg);
-  border-radius: 5px 14px 14px 5px;
-}
-
-/* Spine crease fold */
-.hardcover-jacket::before {
-  content: '';
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: 7px;
-  width: 9px;
-  z-index: 3;
-  pointer-events: none;
-  background: linear-gradient(
-    90deg,
-    rgba(0, 0, 0, 0.32) 0%,
-    rgba(0, 0, 0, 0.08) 38%,
-    rgba(255, 255, 255, 0.22) 60%,
-    rgba(0, 0, 0, 0.18) 100%
-  );
-  opacity: 0.65;
-}
-
-/* Diagonal lamination sheen */
-.hardcover-jacket::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  z-index: 4;
-  pointer-events: none;
-  background: linear-gradient(
-    132deg,
-    rgba(255, 255, 255, 0.22) 0%,
-    rgba(255, 255, 255, 0.04) 28%,
-    transparent 52%,
-    rgba(0, 0, 0, 0.18) 100%
-  );
-  mix-blend-mode: overlay;
-}
-
-/* ── Apple Music Animated Aurora Mesh Blobs ── */
+/* ── GPU-Friendly Drifting Aurora Mesh Blobs (radial gradients, no heavy blur) ── */
 @keyframes va-aurora-drift-1 {
-  0%, 100% { transform: translate3d(-12%, -8%, 0) scale(1.0) rotate(0deg); }
-  50% { transform: translate3d(14%, 10%, 0) scale(1.18) rotate(18deg); }
+  0%, 100% { transform: translate3d(-8%, -6%, 0) scale(1.0); }
+  50% { transform: translate3d(10%, 8%, 0) scale(1.12); }
 }
 @keyframes va-aurora-drift-2 {
-  0%, 100% { transform: translate3d(16%, -6%, 0) scale(1.12) rotate(0deg); }
-  50% { transform: translate3d(-14%, 14%, 0) scale(0.95) rotate(-22deg); }
+  0%, 100% { transform: translate3d(12%, -4%, 0) scale(1.08); }
+  50% { transform: translate3d(-10%, 10%, 0) scale(0.96); }
 }
 @keyframes va-aurora-drift-3 {
-  0%, 100% { transform: translate3d(4%, 18%, 0) scale(1.06) rotate(0deg); }
-  50% { transform: translate3d(-12%, -10%, 0) scale(1.22) rotate(14deg); }
+  0%, 100% { transform: translate3d(4%, 14%, 0) scale(1.04); }
+  50% { transform: translate3d(-8%, -8%, 0) scale(1.14); }
 }
 @keyframes va-play-halo {
-  0%, 100% { transform: scale(1); opacity: 0.55; }
-  50% { transform: scale(1.16); opacity: 0.22; }
+  0%, 100% { transform: scale(1); opacity: 0.48; }
+  50% { transform: scale(1.14); opacity: 0.18; }
 }
 @keyframes va-wave-bar {
   0%, 100% { transform: scaleY(0.28); }
   50% { transform: scaleY(1); }
 }
 
-.aurora-blob-1 { animation: va-aurora-drift-1 18s ease-in-out infinite; }
-.aurora-blob-2 { animation: va-aurora-drift-2 22s ease-in-out infinite; }
-.aurora-blob-3 { animation: va-aurora-drift-3 26s ease-in-out infinite; }
+.aurora-blob-1 { animation: va-aurora-drift-1 22s ease-in-out infinite; }
+.aurora-blob-2 { animation: va-aurora-drift-2 26s ease-in-out infinite; }
+.aurora-blob-3 { animation: va-aurora-drift-3 30s ease-in-out infinite; }
+.aurora-paused .aurora-blob-1,
+.aurora-paused .aurora-blob-2,
+.aurora-paused .aurora-blob-3,
+[data-theme='amoled'] .aurora-blob-1,
+[data-theme='amoled'] .aurora-blob-2,
+[data-theme='amoled'] .aurora-blob-3 {
+  animation-play-state: paused;
+}
 .play-halo-active { animation: va-play-halo 2.8s ease-in-out infinite; }
-
-.no-scrollbar {
-  scrollbar-width: none;
-  -ms-overflow-style: none;
-}
-.no-scrollbar::-webkit-scrollbar {
-  display: none;
-}
 
 @media (prefers-reduced-motion: reduce) {
   .aurora-blob-1,

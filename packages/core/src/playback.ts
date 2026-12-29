@@ -1,4 +1,17 @@
-import type { AudioEffectsConfig, BookProgress, BookStatus, EqPreset, HistoryJumpEntry } from './types.js';
+import type {
+  AudioEffectsConfig,
+  BookProgress,
+  BookStatus,
+  EqPreset,
+  HistoryJumpEntry,
+  PerBookRules,
+  ProgressReadoutMode,
+  SkipSilenceLevel
+} from './types.js';
+import { formatTimecode } from './catalog.js';
+
+/** Speech-proven 5-band frequencies aligned with SABP's EqualizerLevels: 60 / 230 / 910 / 4000 / 14000 Hz */
+export const EQ_BAND_FREQUENCIES_HZ = [60, 230, 910, 4000, 14000] as const;
 
 export const EQ_PRESETS: EqPreset[] = [
   { id: 'flat', label: 'Flat', bands: [0, 0, 0, 0, 0] },
@@ -12,26 +25,133 @@ export const DEFAULT_AUDIO_EFFECTS: AudioEffectsConfig = {
   presetId: 'voice_clarity',
   bands: [-2, 1.5, 4, 2.5, -1],
   volumeBoostDb: 0,
+  voiceBoost: true,
+  pitchSemitones: 0,
+  denoiseMode: 'off',
+  mono: false,
+  balance: 0,
+  antiBtClip: false,
   skipSilence: 'off',
   autoRewindEnabled: true,
+  autoRewindMaxSec: 30,
+  savedAltSpeed: 1.0,
+  customEqPresets: [],
   shakeToResetSleep: true,
+  shakeSensitivityG: 2.25,
+  shakeWindow: 'always',
+  flipToPause: false,
+  tiltLeftAction: 'none',
+  tiltRightAction: 'none',
+  sleepSchedule: { enabled: false, startHHMM: '22:30', endHHMM: '06:30', offInAuto: true },
+  fadeoutChime: true,
+  headsetMap: { doubleTap: 'seek_back', tripleTap: 'seek_fwd', quadTap: 'bookmark', btSwap: false },
   skipBackSec: 15,
-  skipForwardSec: 30
+  skipForwardSec: 30,
+  skipBigBackSec: 60,
+  skipBigForwardSec: 120
 };
 
+export function createDefaultBookRules(bookId: string): PerBookRules {
+  return {
+    bookId,
+    skipIntroSec: 0,
+    skipOutroSec: 0,
+    repeatMode: 'off',
+    repeatCount: 2,
+    endOfBookAction: 'autoplay_preserve_dsp',
+    showId3Titles: true
+  };
+}
+
 /**
- * Smart AudioBook Player-style auto-rewind ladder based on pause duration.
+ * Smart AudioBook Player-style auto-rewind ladder scaled by pause duration and configurable maxSec.
  * - < 15s pause: 0s rewind
  * - 15s – 2m pause: 3s rewind
  * - 2m – 30m pause: 10s rewind
- * - > 30m pause: 30s rewind
+ * - > 30m pause: maxSec (default 30s)
  */
-export function computeAutoRewindMs(pauseGapMs: number, enabled = true): number {
+export function computeAutoRewindMs(pauseGapMs: number, enabled = true, maxSec = 30): number {
   if (!enabled || !Number.isFinite(pauseGapMs) || pauseGapMs < 15_000) return 0;
-  if (pauseGapMs < 120_000) return 3_000;
-  if (pauseGapMs < 1_800_000) return 10_000;
-  return 30_000;
+  const capMs = Math.max(2, Math.min(60, Math.round(maxSec))) * 1000;
+  if (pauseGapMs < 120_000) return Math.min(capMs, 3_000);
+  if (pauseGapMs < 1_800_000) return Math.min(capMs, 10_000);
+  return capMs;
 }
+
+/** Converts semitones (-6..+6) to ExoPlayer/Media3 PlaybackParameters pitch ratio. */
+export function semitonesToPitchRatio(semitones: number): number {
+  const clamped = Math.max(-6, Math.min(6, semitones));
+  return Number(Math.pow(2, clamped / 12).toFixed(4));
+}
+
+/** Estimates time saved via speed multiplier and skip-silence aggressiveness. */
+export function computeTimeSavedMs(
+  listenedRealMs: number,
+  speed: number,
+  skipSilence: SkipSilenceLevel
+): { savedBySpeedMs: number; savedBySilenceMs: number } {
+  const safeMs = Math.max(0, listenedRealMs);
+  const safeSpeed = Math.max(0.5, Math.min(3.0, speed || 1));
+  const savedBySpeedMs = safeSpeed > 1 ? Math.round(safeMs * (safeSpeed - 1)) : 0;
+  const silenceFactor =
+    skipSilence === 'aggressive' ? 0.1 : skipSilence === 'normal' ? 0.06 : skipSilence === 'gentle' ? 0.03 : 0;
+  const savedBySilenceMs = Math.round(safeMs * silenceFactor);
+  return { savedBySpeedMs, savedBySilenceMs };
+}
+
+/** Physical book Page Match -> target millisecond timestamp (linear proportion). */
+export function computePageMatchTimestamp(page: number, totalPages: number, bookDurationMs: number): number {
+  if (!Number.isFinite(page) || !Number.isFinite(totalPages) || totalPages <= 0 || bookDurationMs <= 0) {
+    return 0;
+  }
+  const ratio = Math.max(0, Math.min(1, page / totalPages));
+  return Math.round(ratio * bookDurationMs);
+}
+
+/** Formats the tap-toggle progress pill across Now Playing, Mini Player, and Drive Mode. */
+export function formatProgressReadout(params: {
+  mode: ProgressReadoutMode;
+  positionMs: number;
+  durationMs: number;
+  chapterIndex: number;
+  totalChapters: number;
+  playbackSpeed: number;
+  bookElapsedMs?: number;
+  bookTotalMs?: number;
+}): string {
+  const { mode, positionMs, durationMs, chapterIndex, totalChapters, playbackSpeed } = params;
+  const speed = Math.max(0.5, playbackSpeed || 1);
+  const chLeftMs = Math.max(0, durationMs - positionMs) / speed;
+  const speedSuffix = Math.abs(speed - 1) > 0.04 ? ` · ${speed.toFixed(2).replace(/\.?0+$/, '')}×` : '';
+
+  if (mode === 'book_left') {
+    const total = params.bookTotalMs && params.bookTotalMs > 0 ? params.bookTotalMs : durationMs * Math.max(1, totalChapters);
+    const elapsed = params.bookElapsedMs !== undefined ? params.bookElapsedMs : durationMs * chapterIndex + positionMs;
+    const bookLeft = Math.max(0, total - elapsed) / speed;
+    return `-${formatTimecode(bookLeft)} book${speedSuffix}`;
+  }
+  if (mode === 'percent') {
+    const total = params.bookTotalMs && params.bookTotalMs > 0 ? params.bookTotalMs : durationMs * Math.max(1, totalChapters);
+    const elapsed = params.bookElapsedMs !== undefined ? params.bookElapsedMs : durationMs * chapterIndex + positionMs;
+    const pct = total > 0 ? Math.min(100, Math.round((elapsed / total) * 100)) : 0;
+    return `${pct}% done${speedSuffix}`;
+  }
+  if (mode === 'elapsed_total') {
+    return `${formatTimecode(positionMs)} / ${formatTimecode(durationMs)}`;
+  }
+  if (mode === 'files') {
+    return `Ch ${chapterIndex + 1} of ${Math.max(1, totalChapters)}${speedSuffix}`;
+  }
+  return `-${formatTimecode(chLeftMs)} left${speedSuffix}`;
+}
+
+export const READOUT_MODES_ORDER: ProgressReadoutMode[] = [
+  'chapter_left',
+  'book_left',
+  'percent',
+  'elapsed_total',
+  'files'
+];
 
 export const FINISHED_THRESHOLD_RATIO = 0.98;
 
@@ -68,18 +188,19 @@ export function mergeProgress(local: BookProgress, remote: BookProgress): BookPr
   return compareProgressFreshness(local, remote) >= 0 ? local : remote;
 }
 
-const MAX_HISTORY_ENTRIES = 30;
+const MAX_HISTORY_ENTRIES = 50;
 
 export function pushHistoryJump(
   stack: HistoryJumpEntry[],
   entry: Omit<HistoryJumpEntry, 'id' | 'timestamp'>
 ): HistoryJumpEntry[] {
   const top = stack[0];
-  // Deduplicate near-identical consecutive snapshots on same chapter (< 2s apart)
+  // Deduplicate near-identical consecutive snapshots on same chapter (< 2s apart & same reason)
   if (
     top &&
     top.bookId === entry.bookId &&
     top.chapterIndex === entry.chapterIndex &&
+    top.reason === entry.reason &&
     Math.abs(top.positionMs - entry.positionMs) < 2_000
   ) {
     return stack;

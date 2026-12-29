@@ -13,6 +13,12 @@
     "test:e2e": "playwright test"
   },
   "dependencies": {
+    "@capacitor/app": "^6.0.2",
+    "@capacitor/core": "^6.2.0",
+    "@capacitor/haptics": "^6.0.2",
+    "@capacitor/preferences": "^6.0.3",
+    "@capacitor/status-bar": "^6.0.2",
+    "@fontsource/noto-serif-devanagari": "^6.0.0",
     "dexie": "^4.0.11",
     "framer-motion": "^11.15.0",
     "lucide-react": "^0.468.0",
@@ -20,16 +26,14 @@
     "music-metadata": "^10.6.4",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
-    "zustand": "^5.0.2",
-    "@capacitor/core": "^6.2.0",
-    "@capacitor/app": "^6.0.2",
-    "@capacitor/haptics": "^6.0.2",
-    "@capacitor/preferences": "^6.0.3",
-    "@capacitor/status-bar": "^6.0.2"
+    "zustand": "^5.0.2"
   },
   "devDependencies": {
     "@capacitor/android": "^6.2.0",
     "@capacitor/cli": "^6.2.0",
+    "@fontsource-variable/inter": "^5.1.0",
+    "@fontsource-variable/jetbrains-mono": "^5.1.0",
+    "@fontsource-variable/newsreader": "^5.1.0",
     "@tailwindcss/vite": "^4.0.0",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
@@ -37,9 +41,6 @@
     "tailwindcss": "^4.0.0",
     "typescript": "^5.7.2",
     "vite": "^6.0.5",
-    "vitest": "^2.1.8",
-    "@fontsource-variable/newsreader": "^5.1.0",
-    "@fontsource-variable/inter": "^5.1.0",
-    "@fontsource-variable/jetbrains-mono": "^5.1.0"
+    "vitest": "^2.1.8"
   }
 }

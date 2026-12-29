@@ -1,0 +1,395 @@
+import { useState } from 'react';
+import { createDefaultBookRules, type EndOfBookAction, type RepeatMode, type SkipSilenceLevel } from '@vibeaudio/core';
+import { StudioEqualizer, SpeedRuler, VibeToggle } from '../../components/StudioControls.tsx';
+import { useVibeStore } from '../../stores/useVibeStore.ts';
+
+export function AudioStudioSheet() {
+  const {
+    sheetSubTab,
+    currentBook,
+    positionMs,
+    durationMs,
+    playbackSpeed,
+    effects,
+    bookRulesMap,
+    setSpeed,
+    toggleSpeedSwap,
+    setEffects,
+    applyEqPreset,
+    saveCustomEqPreset,
+    setBookRules,
+    showToast
+  } = useVibeStore();
+
+  const [tab, setTab] = useState<'voice' | 'eq' | 'res'>(
+    sheetSubTab === 'eq' ? 'eq' : sheetSubTab === 'res' ? 'res' : 'voice'
+  );
+  const [savingPreset, setSavingPreset] = useState(false);
+  const [presetName, setPresetName] = useState('My Voice');
+  const rules = currentBook ? bookRulesMap[currentBook.bookId] ?? createDefaultBookRules(currentBook.bookId) : null;
+
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="flex rounded-full bg-[var(--surface-sunken)] p-1">
+        {(
+          [
+            { id: 'voice', label: 'Voice' },
+            { id: 'eq', label: '5-Band EQ' },
+            { id: 'res', label: 'Book Rules' }
+          ] as const
+        ).map((t) => (
+          <button
+            key={t.id}
+            type="button"
+            onClick={() => setTab(t.id)}
+            className={`h-8 flex-1 rounded-full text-[12px] font-semibold transition ${
+              tab === t.id
+                ? 'bg-[var(--surface-elevated)] text-[var(--ink-primary)] shadow-sm'
+                : 'text-[var(--ink-secondary)]'
+            }`}
+          >
+            {t.label}
+          </button>
+        ))}
+      </div>
+
+      {tab === 'voice' && (
+        <div className="flex flex-col gap-3">
+          <SpeedRuler
+            speed={playbackSpeed}
+            savedAltSpeed={effects.savedAltSpeed}
+            remainingMs={Math.max(0, durationMs - positionMs)}
+            onChange={(sp) => setSpeed(sp)}
+            onSwap={() => toggleSpeedSwap()}
+          />
+
+          <div className="paper-card flex flex-col gap-3 rounded-[20px] p-3.5">
+            <div>
+              <div className="mb-1 flex justify-between">
+                <span className="text-[13px] font-semibold text-[var(--ink-primary)]">Independent Voice Pitch</span>
+                <span className="font-mono-num text-[11.5px] font-semibold text-[var(--accent)]">
+                  {effects.pitchSemitones === 0 ? 'Neutral' : effects.pitchSemitones > 0 ? `+${effects.pitchSemitones} st` : `${effects.pitchSemitones} st`}
+                </span>
+              </div>
+              <div className="relative flex h-8 items-center">
+                <div className="h-[5px] w-full rounded-full bg-[var(--surface-sunken)]">
+                  <div
+                    className="absolute top-1/2 h-[5px] -translate-y-1/2 rounded-full bg-[var(--accent)]"
+                    style={{
+                      left: effects.pitchSemitones >= 0 ? '50%' : `${((effects.pitchSemitones + 6) / 12) * 100}%`,
+                      right: effects.pitchSemitones <= 0 ? '50%' : `${100 - ((effects.pitchSemitones + 6) / 12) * 100}%`
+                    }}
+                  />
+                  <span aria-hidden="true" className="absolute top-1/2 left-1/2 h-3 w-[2px] -translate-x-1/2 -translate-y-1/2 rounded bg-[var(--ink-tertiary)]/55" />
+                </div>
+                <input
+                  type="range"
+                  min={-6}
+                  max={6}
+                  step={1}
+                  value={effects.pitchSemitones}
+                  onChange={(e) => setEffects({ pitchSemitones: Number(e.target.value) })}
+                  className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+                  aria-label="Pitch semitones"
+                />
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute top-1/2 h-4 w-4 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-[var(--accent)] bg-[var(--surface-elevated)] shadow-sm"
+                  style={{ left: `${((effects.pitchSemitones + 6) / 12) * 100}%` }}
+                />
+              </div>
+            </div>
+
+            <div>
+              <div className="mb-1 flex justify-between">
+                <span className="text-[13px] font-semibold text-[var(--ink-primary)]">Volume Boost</span>
+                <span className="font-mono-num text-[11.5px] font-semibold text-[var(--success)]">
+                  +{effects.volumeBoostDb} dB · Limiter On
+                </span>
+              </div>
+              <input
+                type="range"
+                min={0}
+                max={15}
+                step={1}
+                value={effects.volumeBoostDb}
+                onChange={(e) => setEffects({ volumeBoostDb: Number(e.target.value) })}
+                className="w-full accent-[var(--accent)]"
+                aria-label="Volume boost dB"
+              />
+            </div>
+          </div>
+
+          <div className="paper-card flex flex-col gap-3 rounded-[20px] p-3.5">
+            <div className="flex items-center justify-between">
+              <div>
+                <p className="text-[13.5px] font-semibold text-[var(--ink-primary)]">Voice Boost 2</p>
+                <p className="text-[11px] text-[var(--ink-secondary)]">DynamicsProcessing leveling + anti-clip</p>
+              </div>
+              <VibeToggle
+                checked={effects.voiceBoost}
+                onChange={(v) => setEffects({ voiceBoost: v })}
+                label="Toggle Voice Boost 2"
+              />
+            </div>
+            <div className="border-t border-[var(--hairline)] pt-2.5">
+              <p className="mb-1.5 text-[12px] font-semibold text-[var(--ink-primary)]">Smart Speed / Skip Silence</p>
+              <div className="flex rounded-full bg-[var(--surface-sunken)] p-1">
+                {(['off', 'gentle', 'normal', 'aggressive'] as SkipSilenceLevel[]).map((lvl) => (
+                  <button
+                    key={lvl}
+                    type="button"
+                    onClick={() => setEffects({ skipSilence: lvl })}
+                    className={`h-8 flex-1 rounded-full text-[11px] font-semibold capitalize transition ${
+                      effects.skipSilence === lvl
+                        ? 'bg-[var(--surface-elevated)] text-[var(--ink-primary)] shadow-sm'
+                        : 'text-[var(--ink-secondary)]'
+                    }`}
+                  >
+                    {lvl === 'aggressive' ? 'Aggr.' : lvl}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {tab === 'eq' && (
+        <div className="flex flex-col gap-3">
+          <StudioEqualizer
+            bands={effects.bands}
+            presetId={effects.presetId}
+            customPresets={effects.customEqPresets}
+            onSelectPreset={(id) => applyEqPreset(id)}
+            onChangeBand={(idx, db) => {
+              const next = [...effects.bands] as [number, number, number, number, number];
+              next[idx] = db;
+              setEffects({ presetId: 'custom', bands: next });
+            }}
+            onSavePreset={() => setSavingPreset((v) => !v)}
+          />
+          {savingPreset && (
+            <div className="paper-card flex items-center gap-2 rounded-full p-1.5 pl-3.5">
+              <input
+                type="text"
+                value={presetName}
+                onChange={(e) => setPresetName(e.target.value)}
+                placeholder="Preset name..."
+                aria-label="New EQ preset name"
+                className="min-w-0 flex-1 bg-transparent text-[13px] text-[var(--ink-primary)] focus:outline-none"
+              />
+              <button
+                type="button"
+                onClick={() => {
+                  if (presetName.trim()) {
+                    saveCustomEqPreset(presetName.trim());
+                    setSavingPreset(false);
+                  }
+                }}
+                className="h-8 rounded-full bg-[var(--accent)] px-3.5 text-[11.5px] font-semibold text-[var(--accent-ink)]"
+              >
+                Save
+              </button>
+            </div>
+          )}
+
+          <div className="paper-card flex flex-col divide-y divide-[var(--hairline)] rounded-[20px] px-4">
+            <div className="flex flex-col gap-2 py-3.5">
+              <div className="flex items-center justify-between">
+                <span className="text-[13px] font-semibold text-[var(--ink-primary)]">Neural Noise Reduction</span>
+                <span className="rounded-full bg-[var(--surface-sunken)] px-2 py-0.5 text-[10px] font-semibold text-[var(--ink-tertiary)]">
+                  Phase 2 ONNX
+                </span>
+              </div>
+              <div className="flex rounded-full bg-[var(--surface-sunken)] p-1">
+                {(['off', 'light', 'studio'] as const).map((m) => (
+                  <button
+                    key={m}
+                    type="button"
+                    onClick={() => {
+                      setEffects({ denoiseMode: m });
+                      if (m !== 'off') showToast('Saved preference — GTCRN/DeepFilterNet3 runs in Phase 2');
+                    }}
+                    className={`h-8 flex-1 rounded-full text-[11.5px] font-semibold capitalize transition ${
+                      effects.denoiseMode === m
+                        ? 'bg-[var(--surface-elevated)] text-[var(--ink-primary)] shadow-sm'
+                        : 'text-[var(--ink-secondary)]'
+                    }`}
+                  >
+                    {m}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between py-3">
+              <div>
+                <p className="text-[13.5px] font-semibold text-[var(--ink-primary)]">Mono Downmix</p>
+                <p className="text-[11px] text-[var(--ink-secondary)]">Ideal for single-earbud listening</p>
+              </div>
+              <VibeToggle checked={effects.mono} onChange={(v) => setEffects({ mono: v })} label="Toggle mono downmix" />
+            </div>
+
+            <div className="py-3">
+              <div className="mb-1 flex justify-between">
+                <span className="text-[13px] font-semibold text-[var(--ink-primary)]">Left / Right Balance</span>
+                <span className="font-mono-num text-[11px] text-[var(--accent)]">
+                  {Math.abs(effects.balance) < 0.04
+                    ? 'Center'
+                    : effects.balance < 0
+                      ? `L ${Math.round(-effects.balance * 100)}%`
+                      : `R ${Math.round(effects.balance * 100)}%`}
+                </span>
+              </div>
+              <div className="relative flex h-8 items-center">
+                <div className="h-[5px] w-full rounded-full bg-[var(--surface-sunken)]">
+                  <div
+                    className="absolute top-1/2 h-[5px] -translate-y-1/2 rounded-full bg-[var(--accent)]"
+                    style={{
+                      left: effects.balance >= 0 ? '50%' : `${((effects.balance + 1) / 2) * 100}%`,
+                      right: effects.balance <= 0 ? '50%' : `${100 - ((effects.balance + 1) / 2) * 100}%`
+                    }}
+                  />
+                  <span aria-hidden="true" className="absolute top-1/2 left-1/2 h-3 w-[2px] -translate-x-1/2 -translate-y-1/2 rounded bg-[var(--ink-tertiary)]/55" />
+                </div>
+                <input
+                  type="range"
+                  min={-1}
+                  max={1}
+                  step={0.1}
+                  value={effects.balance}
+                  onChange={(e) => setEffects({ balance: Number(e.target.value) })}
+                  className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+                  aria-label="Stereo balance"
+                />
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute top-1/2 h-4 w-4 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-[var(--accent)] bg-[var(--surface-elevated)] shadow-sm"
+                  style={{ left: `${((effects.balance + 1) / 2) * 100}%` }}
+                />
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between py-3">
+              <div>
+                <p className="text-[13.5px] font-semibold text-[var(--ink-primary)]">Prevent BT Word Clipping</p>
+                <p className="text-[11px] text-[var(--ink-secondary)]">Subtle -72 dBFS keepalive when Bluetooth active</p>
+              </div>
+              <VibeToggle
+                checked={effects.antiBtClip}
+                onChange={(v) => setEffects({ antiBtClip: v })}
+                label="Toggle Bluetooth anti-clipping keepalive"
+              />
+            </div>
+          </div>
+        </div>
+      )}
+
+      {tab === 'res' && (
+        <div className="paper-card flex flex-col divide-y divide-[var(--hairline)] rounded-[20px] px-4">
+          <div className="flex items-center justify-between py-3.5">
+            <div>
+              <p className="text-[13.5px] font-semibold text-[var(--ink-primary)]">Dynamic Auto-Rewind</p>
+              <p className="text-[11px] text-[var(--ink-secondary)]">Scales 3s → {effects.autoRewindMaxSec}s by pause gap</p>
+            </div>
+            <VibeToggle
+              checked={effects.autoRewindEnabled}
+              onChange={(v) => setEffects({ autoRewindEnabled: v })}
+              label="Toggle dynamic auto-rewind"
+            />
+          </div>
+
+          <div className="py-3">
+            <div className="mb-1 flex justify-between">
+              <span className="text-[12.5px] font-semibold text-[var(--ink-primary)]">Max Auto-Rewind</span>
+              <span className="font-mono-num text-[11px] text-[var(--accent)]">{effects.autoRewindMaxSec}s</span>
+            </div>
+            <input
+              type="range"
+              min={5}
+              max={60}
+              step={5}
+              value={effects.autoRewindMaxSec}
+              onChange={(e) => setEffects({ autoRewindMaxSec: Number(e.target.value) })}
+              aria-label="Maximum auto-rewind seconds"
+              className="w-full accent-[var(--accent)]"
+            />
+          </div>
+
+          {currentBook && rules && (
+            <>
+              <div className="py-3">
+                <div className="mb-1 flex justify-between">
+                  <span className="text-[12.5px] font-semibold text-[var(--ink-primary)]">Per-Book Skip Intro</span>
+                  <span className="font-mono-num text-[11px] text-[var(--accent)]">{rules.skipIntroSec}s</span>
+                </div>
+                <input
+                  type="range"
+                  min={0}
+                  max={180}
+                  step={5}
+                  value={rules.skipIntroSec}
+                  onChange={(e) => setBookRules(currentBook.bookId, { skipIntroSec: Number(e.target.value) })}
+                  aria-label="Skip intro seconds"
+                  className="w-full accent-[var(--accent)]"
+                />
+              </div>
+
+              <div className="py-3">
+                <div className="mb-1 flex justify-between">
+                  <span className="text-[12.5px] font-semibold text-[var(--ink-primary)]">Per-Book Skip Outro</span>
+                  <span className="font-mono-num text-[11px] text-[var(--accent)]">{rules.skipOutroSec}s</span>
+                </div>
+                <input
+                  type="range"
+                  min={0}
+                  max={180}
+                  step={5}
+                  value={rules.skipOutroSec}
+                  onChange={(e) => setBookRules(currentBook.bookId, { skipOutroSec: Number(e.target.value) })}
+                  aria-label="Skip outro seconds"
+                  className="w-full accent-[var(--accent)]"
+                />
+              </div>
+
+              <div className="flex flex-col gap-2 py-3">
+                <span className="text-[12.5px] font-semibold text-[var(--ink-primary)]">Repeat Mode</span>
+                <div className="flex rounded-full bg-[var(--surface-sunken)] p-1">
+                  {(['off', 'file', 'book'] as RepeatMode[]).map((rm) => (
+                    <button
+                      key={rm}
+                      type="button"
+                      onClick={() => setBookRules(currentBook.bookId, { repeatMode: rm })}
+                      className={`h-8 flex-1 rounded-full text-[11.5px] font-semibold capitalize ${
+                        rules.repeatMode === rm
+                          ? 'bg-[var(--surface-elevated)] text-[var(--ink-primary)] shadow-sm'
+                          : 'text-[var(--ink-secondary)]'
+                      }`}
+                    >
+                      {rm}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="flex flex-col gap-1.5 py-3">
+                <span className="text-[12.5px] font-semibold text-[var(--ink-primary)]">End-of-Book Action</span>
+                <select
+                  value={rules.endOfBookAction}
+                  onChange={(e) => setBookRules(currentBook.bookId, { endOfBookAction: e.target.value as EndOfBookAction })}
+                  className="h-10 rounded-full bg-[var(--surface-sunken)] px-3.5 text-[12.5px] font-medium text-[var(--ink-primary)] focus:outline-none"
+                >
+                  <option value="library">Show Library</option>
+                  <option value="queue_next">Switch to Queue Next</option>
+                  <option value="autoplay_next">Auto-Play Queue Next</option>
+                  <option value="autoplay_preserve_dsp">Auto-Play Next (Keep EQ/Speed/Vol)</option>
+                </select>
+              </div>
+            </>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}

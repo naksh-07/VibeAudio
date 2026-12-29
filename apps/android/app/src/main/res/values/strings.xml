@@ -4,4 +4,16 @@
     <string name="title_activity_main">VibeAudio</string>
     <string name="package_name">com.vibeaudio.app</string>
     <string name="custom_url_scheme">com.vibeaudio.app</string>
+    <string name="widget_compact_label">VibeAudio Compact</string>
+    <string name="widget_wide_label">VibeAudio Player</string>
+    <string name="widget_cover_desc">Book cover</string>
+    <string name="widget_default_title">VibeAudio</string>
+    <string name="widget_tap_to_listen">Tap to listen</string>
+    <string name="widget_ready_to_play">Ready to play</string>
+    <string name="widget_play_pause_desc">Play or Pause</string>
+    <string name="widget_rewind_desc">Rewind</string>
+    <string name="widget_forward_desc">Forward</string>
+    <string name="notif_channel_name">Audiobook Playback</string>
+    <string name="notif_default_title">VibeAudio</string>
+    <string name="notif_default_text">Preparing playback…</string>
 </resources>
