@@ -100,7 +100,14 @@ export function normalizeCatalogEntry(raw: RawCatalogEntry): AudiobookItem | nul
   };
 }
 
-/** Normalizes chapter arrays while stripping empty or YouTube URLs. */
+/** Returns true only for absolute playable audio URIs (prevents ExoPlayer Source error on relative catalog paths). */
+export function isPlayableAudioUrl(rawUrl: string | undefined | null): boolean {
+  if (!rawUrl) return false;
+  const trimmed = String(rawUrl).trim();
+  return /^(https?:\/\/|content:\/\/|file:\/\/|blob:)/i.test(trimmed);
+}
+
+/** Normalizes chapter arrays while stripping empty, relative/unhosted, or YouTube URLs. */
 export function normalizeChapterList(
   rawChapters: RawCatalogEntry['chapters']
 ): ChapterItem[] {
@@ -108,7 +115,7 @@ export function normalizeChapterList(
   const filtered: ChapterItem[] = [];
   for (const ch of rawChapters) {
     const rawUrl = String(ch?.url ?? '').trim();
-    if (!rawUrl || isYouTubeUrl(rawUrl)) continue;
+    if (!rawUrl || isYouTubeUrl(rawUrl) || !isPlayableAudioUrl(rawUrl)) continue;
     filtered.push({
       index: filtered.length,
       name: String(ch?.name ?? `Chapter ${filtered.length + 1}`).trim(),

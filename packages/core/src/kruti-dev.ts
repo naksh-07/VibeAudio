@@ -48,12 +48,8 @@ const REPLACE_PAIRS: ReadonlyArray<readonly [string, string]> = [
   ['ZZ', 'र्'],
   ['¡', 'ँ'],
   ['¤', 'र्'],
-  ['\'', '’'],
-  ['\"', '“'],
   ['*', '‘'],
   ['^', '’'],
-  ['‘', '“'],
-  ['’', '”'],
   ['˜', '्'],
   ['¨', 'ू'],
   ['≠', 'क्ष'],
@@ -141,7 +137,6 @@ const REPLACE_PAIRS: ReadonlyArray<readonly [string, string]> = [
   ['ý', '्र'],
   ['þ', 'ध'],
   ['ÿ', '्य'],
-  ['q\'', 'ु'],
   ['kW', 'ॉ'],
   ['vkS', 'औ'],
   ['vks', 'ओ'],
@@ -158,14 +153,14 @@ const REPLACE_PAIRS: ReadonlyArray<readonly [string, string]> = [
   ['[k', 'ख'],
   ['[', 'ख्'],
   ['x', 'ग'],
-  ['?', 'घ्'],
   ['?k', 'घ'],
+  ['?', 'घ्'],
   ['³', 'ङ'],
   ['p', 'च'],
   ['N', 'छ'],
   ['t', 'ज'],
-  ['>', 'झ'],
   ['>k', 'झ'],
+  ['>', 'झ'],
   ['¥', 'ञ'],
   ['V', 'ट'],
   ['B', 'ठ'],
@@ -229,6 +224,10 @@ const REPLACE_PAIRS: ReadonlyArray<readonly [string, string]> = [
   ['\\', '?'],
   ['&', '-'],
   ['%', ':'],
+  ['#', 'रु'],
+  [':', 'रू'],
+  ['}', 'द्व'],
+  ['|', 'द्य'],
   [']', ','],
   ['z', '्र']
 ];
@@ -289,6 +288,7 @@ export function krutiDevToUnicode(raw: string): string {
     .replace(/आे/g, 'ओ')
     .replace(/आै/g, 'औ')
     .replace(/एे/g, 'ऐ')
+    .replace(/([कखगजडढफ])\u094D\u093Cा/g, '$1\u093C')
     .replace(/क\u093C/g, 'क़')
     .replace(/ख\u093C/g, 'ख़')
     .replace(/ग\u093C/g, 'ग़')
@@ -296,6 +296,8 @@ export function krutiDevToUnicode(raw: string): string {
     .replace(/ड\u093C/g, 'ड़')
     .replace(/ढ\u093C/g, 'ढ़')
     .replace(/फ\u093C/g, 'फ़')
+    .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F]/g, '')
+    .replace(/([क-ह]़?)[ \t]+([ािीुूृेैोौॉ])/g, '$1$2')
     .replace(/[ \t]{2,}/g, ' ');
 
   return s.trim();

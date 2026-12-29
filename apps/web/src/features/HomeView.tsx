@@ -236,7 +236,9 @@ export function HomeView() {
         <div className="flex items-baseline justify-between">
           <div>
             <p className="text-[11px] font-bold tracking-[0.14em] text-[var(--ink-tertiary)] uppercase">
-              On This Phone · {safFolders.length} folder{safFolders.length === 1 ? '' : 's'}
+              {localBooks.length > 0
+                ? `On This Phone · ${safFolders.length} folder${safFolders.length === 1 ? '' : 's'}`
+                : 'On This Phone'}
             </p>
             <h2 className="font-display text-[21px] leading-tight font-medium text-[var(--ink-primary)]">
               Local Library

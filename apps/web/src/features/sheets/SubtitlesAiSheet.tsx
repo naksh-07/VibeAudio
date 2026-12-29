@@ -61,11 +61,20 @@ export function SubtitlesAiSheet() {
         ...liveCuesRef.current,
         { index: ev.index, startMs: ev.startMs, endMs: ev.endMs, text: ev.text, lang: aiModel === 'indic-conformer-hi' ? 'hi' : 'auto' }
       ];
-      importSrtText(currentBook.bookId, currentChapterIndex, formatSrt(liveCuesRef.current), aiModel === 'indic-conformer-hi' ? 'hi' : 'auto').catch(() => {});
+      importSrtText(
+        currentBook.bookId,
+        currentChapterIndex,
+        formatSrt(liveCuesRef.current),
+        aiModel === 'indic-conformer-hi' ? 'hi' : 'auto',
+        true
+      ).catch(() => {});
     });
     const unsubStatus = vibeAiAdapter.onSubtitleStatus((ev) => {
       if (!currentBook || ev.bookId !== currentBook.bookId || ev.chapterIndex !== currentChapterIndex) return;
       setAiStatus(ev.message);
+      if (ev.status === 'done' && liveCuesRef.current.length > 0 && vibeAiAdapter.supported) {
+        vibeAiAdapter.indexBookCues(currentBook.bookId, currentChapterIndex, liveCuesRef.current).catch(() => {});
+      }
       if (ev.status === 'done' || ev.status === 'error' || ev.status === 'paused') {
         setAiRunning(false);
       }
@@ -308,14 +317,16 @@ export function SubtitlesAiSheet() {
 
           {cues.length > 0 ? (
             <>
-              <input
-                type="search"
-                aria-label="Search subtitles"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search subtitles (EN / हिंदी / Hinglish)..."
-                className="h-10 rounded-full bg-[var(--surface-sunken)] px-4 text-[13px] text-[var(--ink-primary)] focus:outline-none"
-              />
+              <div className="va-search-pill flex h-10 items-center rounded-full bg-[var(--surface-sunken)] px-4">
+                <input
+                  type="search"
+                  aria-label="Search subtitles"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="Search subtitles (EN / हिंदी / Hinglish)..."
+                  className="w-full bg-transparent text-[13px] text-[var(--ink-primary)] focus:outline-none"
+                />
+              </div>
               <div className="flex flex-col gap-1.5">
                 {visibleCues.map((cue) => {
                   const isActive = cues[activeIdx]?.index === cue.index;
@@ -457,7 +468,7 @@ export function SubtitlesAiSheet() {
                   Offline Spoiler-Free Search
                 </p>
                 <p className="mt-1 text-[12.5px] leading-relaxed text-[var(--ink-secondary)]">
-                  Uses SQLite FTS5 locally — every query enforces a hard cap at your current chapter &amp; timestamp so future plot points never leak.
+                  Uses a local offline SQLite index — every query enforces a hard cap at your current chapter &amp; timestamp so future plot points never leak.
                 </p>
               </div>
             )

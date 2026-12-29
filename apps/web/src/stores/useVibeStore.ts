@@ -9,6 +9,8 @@ import {
   createDefaultBookRules,
   deriveBookStatus,
   formatProgressReadout,
+  isPlayableAudioUrl,
+  matchChapterNumber,
   mergeProgress,
   normalizeCatalogEntry,
   normalizeChapterList,
@@ -162,6 +164,7 @@ interface VibeStoreState {
 
   refreshCatalog(force?: boolean): Promise<void>;
   openBook(book: AudiobookItem, chapterIndex?: number, autoPlay?: boolean): Promise<void>;
+  switchAudioLanguage(lang: 'hi' | 'en'): Promise<void>;
   togglePlayPause(): Promise<void>;
   seekTo(ms: number, recordJump?: boolean): Promise<void>;
   previewSeek(deltaMs: number): Promise<void>;
@@ -191,7 +194,7 @@ interface VibeStoreState {
   deleteCharacter(bookId: string, id: string): Promise<void>;
   importCharactersFromBook(sourceBookId: string, targetBookId: string): Promise<number>;
 
-  importSrtText(bookId: string, chapterIndex: number, rawSrt: string, lang?: string): Promise<number>;
+  importSrtText(bookId: string, chapterIndex: number, rawSrt: string, lang?: string, silent?: boolean): Promise<number>;
   getActiveCues(bookId: string, chapterIndex: number): SubtitleCue[];
   exportSabpXmlForBook(bookId: string, kind: 'bookmarks' | 'characters'): Promise<string>;
   importSabpXmlForBook(bookId: string, kind: 'bookmarks' | 'characters', xml: string): Promise<number>;
@@ -883,9 +886,25 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
   async openBook(book, chapterIndex, autoPlay = true) {
     let resolvedBook = book;
 
-    if (book.sourceKind === 'cloud' && (!book.chapters || book.chapters.length === 0) && book.dataPath) {
+    // Self-heal previously cached Dexie catalog books that may still contain relative/unhosted URLs
+    if (resolvedBook.sourceKind === 'cloud') {
+      const validHi = (resolvedBook.chaptersHi ?? resolvedBook.chapters ?? []).filter((c) => isPlayableAudioUrl(c.url));
+      const validEn = (resolvedBook.chaptersEn ?? []).filter((c) => isPlayableAudioUrl(c.url));
+      const curValid = (resolvedBook.chapters ?? []).filter((c) => isPlayableAudioUrl(c.url));
+      if (curValid.length !== (resolvedBook.chapters?.length ?? 0) || validEn.length !== (resolvedBook.chaptersEn?.length ?? 0)) {
+        resolvedBook = {
+          ...resolvedBook,
+          chapters: curValid.length ? curValid : validEn,
+          chaptersHi: validHi.length ? validHi : undefined,
+          chaptersEn: validEn.length ? validEn : undefined,
+          totalChapters: curValid.length || validEn.length
+        };
+      }
+    }
+
+    if (resolvedBook.sourceKind === 'cloud' && (!resolvedBook.chapters || resolvedBook.chapters.length === 0) && resolvedBook.dataPath) {
       try {
-        const res = await fetch(book.dataPath);
+        const res = await fetch(resolvedBook.dataPath);
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const detail = (await res.json()) as RawCatalogEntry;
         const cleanChapters = normalizeChapterList(detail.chapters);
@@ -895,9 +914,10 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
           return;
         }
         resolvedBook = {
-          ...book,
-          description: detail.description ?? book.description,
+          ...resolvedBook,
+          description: detail.description ?? resolvedBook.description,
           chapters: cleanChapters.length ? cleanChapters : cleanChaptersEn,
+          chaptersHi: cleanChapters.length ? cleanChapters : undefined,
           chaptersEn: cleanChaptersEn.length ? cleanChaptersEn : undefined,
           totalChapters: cleanChapters.length || cleanChaptersEn.length
         };
@@ -905,6 +925,9 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
         set((s) => ({
           catalog: s.catalog.map((b) => (b.bookId === resolvedBook.bookId ? resolvedBook : b))
         }));
+        if (cleanChapters.length === 0 && cleanChaptersEn.length > 0 && detail.chapters && detail.chapters.length > 0) {
+          get().showToast('Hindi stream unavailable — playing English Full-Cast');
+        }
       } catch {
         get().showToast('Failed to load chapter list (check connection)');
         return;
@@ -963,6 +986,30 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
       startMs,
       autoPlay
     );
+  },
+
+  async switchAudioLanguage(lang) {
+    const s = get();
+    const book = s.currentBook;
+    if (!book) return;
+    const targetList = lang === 'en' ? book.chaptersEn : book.chaptersHi;
+    if (!targetList || targetList.length === 0) {
+      s.showToast(lang === 'hi' ? 'Hindi audio stream is unavailable for this book' : 'English audio track is unavailable');
+      return;
+    }
+    const curChName = book.chapters[s.currentChapterIndex]?.name || '';
+    const chNum = matchChapterNumber(curChName) ?? 1;
+    const matchedIdx = targetList.findIndex((c) => matchChapterNumber(c.name) === chNum);
+    const nextIdx = matchedIdx >= 0 ? matchedIdx : Math.min(s.currentChapterIndex, targetList.length - 1);
+    const swapped: AudiobookItem = {
+      ...book,
+      chapters: targetList,
+      chaptersHi: book.chaptersHi ?? (lang === 'en' ? book.chapters : undefined),
+      chaptersEn: book.chaptersEn,
+      totalChapters: targetList.length
+    };
+    await s.openBook(swapped, nextIdx, s.isPlaying);
+    s.showToast(`Audio switched to ${lang === 'hi' ? 'Hindi' : 'English'} · Ch ${chNum}`);
   },
 
   async togglePlayPause() {
@@ -1350,10 +1397,10 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
     return count;
   },
 
-  async importSrtText(bookId, chapterIndex, rawSrt, lang = 'auto') {
+  async importSrtText(bookId, chapterIndex, rawSrt, lang = 'auto', silent = false) {
     const cues = parseSrt(rawSrt, lang);
     if (!cues.length) {
-      get().showToast('No valid subtitle cues found in .srt');
+      if (!silent) get().showToast('No valid subtitle cues found in .srt');
       return 0;
     }
     const key = `${bookId}:${chapterIndex}`;
@@ -1368,10 +1415,10 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
     };
     await db.subtitles.put(record);
     set((s) => ({ subtitleMap: { ...s.subtitleMap, [key]: record }, subtitleOverlayOpen: true }));
-    if (isAndroidNative()) {
+    if (!silent && isAndroidNative()) {
       vibeAiAdapter.indexBookCues(bookId, chapterIndex, cues).catch(() => {});
     }
-    get().showToast(`Loaded ${cues.length} subtitle cues`);
+    if (!silent) get().showToast(`Loaded ${cues.length} subtitle cues`);
     return cues.length;
   },
 

@@ -118,6 +118,8 @@ interface SafLibraryPluginInterface {
   writeTextSidecar(opts: { folderUri: string; filename: string; content: string }): Promise<{ ok: boolean }>;
   readTextSidecar(opts: { folderUri: string; filename: string }): Promise<{ content: string | null }>;
   deleteFinishedFiles(opts: { uris: string[]; includeBookmarked: boolean }): Promise<{ deletedCount: number }>;
+  listAppEbooks(): Promise<{ files: Array<{ fileName: string; bookId: string; lang: string; title: string; author: string; sizeBytes: number }> }>;
+  readAppEbook(opts: { fileName: string }): Promise<{ found: boolean; fileName?: string; content?: string }>;
 }
 
 interface DownloadPluginInterface {

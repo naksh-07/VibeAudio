@@ -56,6 +56,8 @@ export interface AudiobookItem {
   companionDocs?: CompanionDoc[];
   chapters: ChapterItem[];
   chaptersEn?: ChapterItem[];
+  /** Preserved Hindi/default chapter list when viewing bilingual `chaptersEn` */
+  chaptersHi?: ChapterItem[];
   addedAt?: string;
 }
 

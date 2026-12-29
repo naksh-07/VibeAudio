@@ -51,7 +51,7 @@ export function NowPlayingView() {
     openBookDetails,
     setControlsLocked,
     cycleReadoutMode,
-    setSubtitleOverlayOpen,
+    switchAudioLanguage,
     togglePlayPause,
     seekTo,
     setScrubbingMode,
@@ -206,8 +206,9 @@ export function NowPlayingView() {
       <div className="relative z-10 mx-auto my-1 flex w-full max-w-[440px] flex-col items-center">
         <div className="relative">
           <motion.div
-            animate={{ scale: isPlaying ? 1 : 0.94 }}
+            animate={{ scale: isPlaying ? (subtitleOverlayOpen ? 0.84 : 1) : (subtitleOverlayOpen ? 0.8 : 0.94) }}
             transition={{ type: 'spring', stiffness: 260, damping: 24 }}
+            className={subtitleOverlayOpen ? '-my-4' : ''}
           >
             <HardcoverJacket
               layoutId="va-player-cover"
@@ -219,19 +220,14 @@ export function NowPlayingView() {
             />
           </motion.div>
 
-          {/* Subtle Subtitle Toggle Corner Pill */}
+          {/* Immersion Ebook Reader Corner Pill (replaces duplicate CC pill) */}
           <button
             type="button"
-            onClick={() => {
-              if (cues.length === 0) openSheet('subai', 'transcript');
-              else setSubtitleOverlayOpen(!subtitleOverlayOpen);
-            }}
-            aria-label={cues.length === 0 ? 'Import subtitles' : 'Toggle live subtitles overlay'}
-            className={`liquid-glass absolute right-2 bottom-2 z-20 inline-flex min-h-[34px] items-center gap-1 rounded-full px-2.5 text-[11px] font-bold ${
-              subtitleOverlayOpen ? 'text-[var(--accent)]' : 'text-[var(--ink-primary)]'
-            }`}
+            onClick={() => setReaderOpen(true)}
+            aria-label="Open Immersion Ebook Reader"
+            className="liquid-glass absolute right-2 bottom-2 z-20 inline-flex min-h-[34px] items-center gap-1 rounded-full px-3 text-[11px] font-bold text-[var(--ink-primary)] transition active:scale-95"
           >
-            <Captions className="h-3.5 w-3.5 shrink-0" /> CC
+            <BookOpen className="h-3.5 w-3.5 shrink-0 text-[var(--accent)]" /> Read
           </button>
         </div>
 
@@ -268,19 +264,30 @@ export function NowPlayingView() {
             >
               {ch?.name || `Chapter ${currentChapterIndex + 1}`}
             </button>
-            {(effects.voiceBoost || Math.abs(playbackSpeed - 1) > 0.04) && (
-              <button
-                type="button"
-                onClick={() => openSheet('audio', 'voice')}
-                className="font-mono-num shrink-0 rounded-full bg-[var(--surface-sunken)] px-2.5 py-0.5 text-[11px] font-bold text-[var(--ink-secondary)]"
-              >
-                {playbackSpeed.toFixed(2).replace(/\.?0+$/, '')}×{effects.voiceBoost ? ' · Boost' : ''}
-              </button>
-            )}
+            <div className="flex shrink-0 items-center gap-1.5">
+              {Boolean(currentBook.chaptersHi?.length && currentBook.chaptersEn?.length) && (
+                <button
+                  type="button"
+                  onClick={() => switchAudioLanguage(currentBook.chapters === currentBook.chaptersEn ? 'hi' : 'en')}
+                  className="rounded-full bg-[var(--accent-soft)] px-2.5 py-0.5 text-[10.5px] font-bold text-[var(--accent)]"
+                >
+                  {currentBook.chapters === currentBook.chaptersEn ? 'EN' : 'हिंदी'}
+                </button>
+              )}
+              {(effects.voiceBoost || Math.abs(playbackSpeed - 1) > 0.04) && (
+                <button
+                  type="button"
+                  onClick={() => openSheet('audio', 'voice')}
+                  className="font-mono-num shrink-0 rounded-full bg-[var(--surface-sunken)] px-2.5 py-0.5 text-[11px] font-bold text-[var(--ink-secondary)]"
+                >
+                  {playbackSpeed.toFixed(2).replace(/\.?0+$/, '')}×{effects.voiceBoost ? ' · Boost' : ''}
+                </button>
+              )}
+            </div>
           </div>
           <motion.h1
             layoutId="va-player-title"
-            className="font-display mt-0.5 line-clamp-1 text-[27px] leading-[1.28] font-semibold text-[var(--ink-primary)]"
+            className="font-display mt-0.5 line-clamp-2 text-[24px] leading-[1.2] font-semibold text-[var(--ink-primary)]"
           >
             {currentBook.title}
           </motion.h1>
@@ -437,14 +444,6 @@ export function NowPlayingView() {
             Chapters · Files · Match
           </button>
           <div className="flex items-center gap-1">
-            <button
-              type="button"
-              onClick={() => setReaderOpen(true)}
-              className="flex h-11 w-11 items-center justify-center rounded-full text-[var(--ink-secondary)] active:text-[var(--accent)]"
-              aria-label="Open Immersion Ebook Reader"
-            >
-              <BookOpen className="h-4.5 w-4.5" />
-            </button>
             <button
               type="button"
               onClick={() => openSheet('history')}

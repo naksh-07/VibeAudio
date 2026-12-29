@@ -119,7 +119,7 @@ export function RulerScrubber({
   const readoutText = formatProgressReadout({
     mode: readoutMode,
     positionMs: activeMs,
-    durationMs: safeDur,
+    durationMs: durationMs > 0 ? durationMs : 0,
     chapterIndex,
     totalChapters: chapterCount,
     playbackSpeed

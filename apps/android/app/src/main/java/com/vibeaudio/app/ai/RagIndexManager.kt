@@ -27,23 +27,28 @@ data class RagHit(
 
 class RagIndexManager(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VERSION) {
     override fun onCreate(db: SQLiteDatabase) {
-        // Standalone FTS5 virtual table with unicode61 tokenizer (handles Devanagari & Latin)
+        // Universal Android SQLite table (stock Android SQLite omits FTS5 on many OEM/HyperOS builds!)
         db.execSQL(
             """
-            CREATE VIRTUAL TABLE IF NOT EXISTS transcript_fts USING fts5(
-                book_id UNINDEXED,
-                chapter_index UNINDEXED,
-                start_ms UNINDEXED,
-                end_ms UNINDEXED,
-                text,
-                tokenize = 'unicode61 remove_diacritics 0'
+            CREATE TABLE IF NOT EXISTS transcript_cues (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                book_id TEXT NOT NULL,
+                chapter_index INTEGER NOT NULL,
+                start_ms INTEGER NOT NULL,
+                end_ms INTEGER NOT NULL,
+                text TEXT NOT NULL,
+                text_lower TEXT NOT NULL
             )
             """.trimIndent()
+        )
+        db.execSQL(
+            "CREATE INDEX IF NOT EXISTS idx_cues_book_pos ON transcript_cues (book_id, chapter_index, end_ms)"
         )
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
         db.execSQL("DROP TABLE IF EXISTS transcript_fts")
+        db.execSQL("DROP TABLE IF EXISTS transcript_cues")
         onCreate(db)
     }
 
@@ -54,7 +59,7 @@ class RagIndexManager(context: Context) : SQLiteOpenHelper(context, DB_NAME, nul
         db.beginTransaction()
         try {
             db.delete(
-                "transcript_fts",
+                "transcript_cues",
                 "book_id = ? AND chapter_index = ?",
                 arrayOf(bookId, chapterIndex.toString())
             )
@@ -67,8 +72,9 @@ class RagIndexManager(context: Context) : SQLiteOpenHelper(context, DB_NAME, nul
                     put("start_ms", c.startMs.coerceAtLeast(0L))
                     put("end_ms", c.endMs.coerceAtLeast(c.startMs))
                     put("text", clean)
+                    put("text_lower", clean.lowercase())
                 }
-                db.insert("transcript_fts", null, cv)
+                db.insert("transcript_cues", null, cv)
             }
             db.setTransactionSuccessful()
         } finally {
@@ -79,7 +85,7 @@ class RagIndexManager(context: Context) : SQLiteOpenHelper(context, DB_NAME, nul
     fun countIndexedCues(bookId: String): Int {
         val db = readableDatabase
         db.rawQuery(
-            "SELECT COUNT(*) FROM transcript_fts WHERE book_id = ?",
+            "SELECT COUNT(*) FROM transcript_cues WHERE book_id = ?",
             arrayOf(bookId)
         ).use { cur ->
             return if (cur.moveToFirst()) cur.getInt(0) else 0
@@ -87,25 +93,23 @@ class RagIndexManager(context: Context) : SQLiteOpenHelper(context, DB_NAME, nul
     }
 
     fun deleteBookIndex(bookId: String) {
-        writableDatabase.delete("transcript_fts", "book_id = ?", arrayOf(bookId))
+        writableDatabase.delete("transcript_cues", "book_id = ?", arrayOf(bookId))
     }
 
     /**
-     * Build a safe FTS5 query string from free-form user prompt (strips operators, matches meaningful tokens with OR).
+     * Extract clean search tokens (supports Latin, Devanagari & Hinglish).
      */
-    private fun sanitizeFtsQuery(raw: String): String {
+    private fun extractTokens(raw: String): List<String> {
         val stopWords = setOf(
             "the", "and", "for", "with", "that", "this", "what", "who", "was", "were",
             "are", "is", "in", "on", "of", "to", "a", "an", "did", "does", "about", "find", "me", "last", "recap"
         )
-        val tokens = raw.lowercase()
+        return raw.lowercase()
             .replace(Regex("[^\\p{L}\\p{M}\\p{N}\\s]"), " ")
             .split(Regex("\\s+"))
             .filter { it.length >= 2 && it !in stopWords }
             .distinct()
             .take(8)
-        if (tokens.isEmpty()) return ""
-        return tokens.joinToString(" OR ") { "\"${it.replace("\"", "")}\"*" }
     }
 
     /**
@@ -121,19 +125,19 @@ class RagIndexManager(context: Context) : SQLiteOpenHelper(context, DB_NAME, nul
         if (bookId.isBlank()) return emptyList()
         val db = readableDatabase
         val safeCap = maxPositionMs.coerceAtLeast(0L)
-        val ftsQuery = sanitizeFtsQuery(query)
+        val tokens = extractTokens(query)
         val cappedLimit = limit.coerceIn(1, 20)
 
         // Special case: recap / blank query -> return the most recent spoken cues up to maxPositionMs
-        if (ftsQuery.isEmpty() || query.lowercase().contains("recap")) {
+        if (tokens.isEmpty() || query.lowercase().contains("recap")) {
             val out = mutableListOf<RagHit>()
             db.rawQuery(
                 """
-                SELECT CAST(chapter_index AS INTEGER), CAST(start_ms AS INTEGER), CAST(end_ms AS INTEGER), text
-                FROM transcript_fts
+                SELECT chapter_index, start_ms, end_ms, text
+                FROM transcript_cues
                 WHERE book_id = ?
-                  AND (CAST(chapter_index AS INTEGER) < ? OR (CAST(chapter_index AS INTEGER) = ? AND CAST(end_ms AS INTEGER) <= ?))
-                ORDER BY CAST(chapter_index AS INTEGER) DESC, CAST(start_ms AS INTEGER) DESC
+                  AND (chapter_index < ? OR (chapter_index = ? AND end_ms <= ?))
+                ORDER BY chapter_index DESC, start_ms DESC
                 LIMIT ?
                 """.trimIndent(),
                 arrayOf(bookId, maxChapterIndex.toString(), maxChapterIndex.toString(), safeCap.toString(), cappedLimit.toString())
@@ -145,28 +149,41 @@ class RagIndexManager(context: Context) : SQLiteOpenHelper(context, DB_NAME, nul
             return out.reversed()
         }
 
-        val hits = mutableListOf<RagHit>()
+        // Token-scored spoiler-guarded lookup (100% immune to FTS5 absence & handles Devanagari substrings cleanly!)
+        val whereOr = tokens.joinToString(" OR ") { "text_lower LIKE ?" }
+        val args = mutableListOf(
+            bookId,
+            maxChapterIndex.toString(),
+            maxChapterIndex.toString(),
+            safeCap.toString()
+        )
+        for (tok in tokens) args.add("%$tok%")
+
+        val candidates = mutableListOf<RagHit>()
         db.rawQuery(
             """
-            SELECT CAST(chapter_index AS INTEGER), CAST(start_ms AS INTEGER), CAST(end_ms AS INTEGER), text, bm25(transcript_fts)
-            FROM transcript_fts
-            WHERE transcript_fts MATCH ?
-              AND book_id = ?
-              AND (CAST(chapter_index AS INTEGER) < ? OR (CAST(chapter_index AS INTEGER) = ? AND CAST(end_ms AS INTEGER) <= ?))
-            ORDER BY bm25(transcript_fts) ASC
-            LIMIT ?
+            SELECT chapter_index, start_ms, end_ms, text, text_lower
+            FROM transcript_cues
+            WHERE book_id = ?
+              AND (chapter_index < ? OR (chapter_index = ? AND end_ms <= ?))
+              AND ($whereOr)
+            LIMIT 80
             """.trimIndent(),
-            arrayOf(ftsQuery, bookId, maxChapterIndex.toString(), maxChapterIndex.toString(), safeCap.toString(), cappedLimit.toString())
+            args.toTypedArray()
         ).use { cur ->
             while (cur.moveToNext()) {
-                hits.add(RagHit(cur.getInt(0), cur.getLong(1), cur.getLong(2), cur.getString(3), cur.getDouble(4)))
+                val lower = cur.getString(4)
+                val score = tokens.count { lower.contains(it) }.toDouble()
+                candidates.add(RagHit(cur.getInt(0), cur.getLong(1), cur.getLong(2), cur.getString(3), score))
             }
         }
-        return hits
+        return candidates
+            .sortedWith(compareByDescending<RagHit> { it.score }.thenBy { it.chapterIndex }.thenBy { it.startMs })
+            .take(cappedLimit)
     }
 
     companion object {
         private const val DB_NAME = "vibe_rag.db"
-        private const val DB_VERSION = 1
+        private const val DB_VERSION = 2
     }
 }

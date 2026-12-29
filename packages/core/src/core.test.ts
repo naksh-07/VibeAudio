@@ -3,8 +3,11 @@ import {
   computeAutoRewindMs,
   deriveBookStatus,
   encodeSafeUrl,
+  formatProgressReadout,
   formatTimecode,
+  isPlayableAudioUrl,
   isYouTubeUrl,
+  krutiDevToUnicode,
   mergeProgress,
   naturalCompare,
   normalizeCatalogEntry,
@@ -87,5 +90,40 @@ describe('@vibeaudio/core', () => {
   it('formats tabular timecodes cleanly', () => {
     expect(formatTimecode(65_000)).toBe('1:05');
     expect(formatTimecode(3_665_000)).toBe('1:01:05');
+  });
+
+  it('strips unhosted relative chapter paths so ExoPlayer never hits Source error', () => {
+    expect(isPlayableAudioUrl("Harry Potter and the Philosopher's Stone/01-chapter.m4a")).toBe(false);
+    expect(isPlayableAudioUrl('https://rawcdn.githack.com/hanubhaiji/adbhin/main/hpfullcast1/Chapter1.m4a')).toBe(true);
+    expect(isPlayableAudioUrl('content://com.android.externalstorage/book.m4b')).toBe(true);
+
+    const hp = normalizeCatalogEntry({
+      bookId: 'book_1',
+      title: 'HP1',
+      chapters: [{ name: 'Ch 1 HI', url: "Harry Potter and the Philosopher's Stone/01-chapter.m4a" }],
+      chapters_en: [{ name: 'Chapter 1', url: 'https://rawcdn.githack.com/hanubhaiji/adbhin/main/hpfullcast1/Chapter1.m4a' }]
+    });
+    expect(hp?.chapters).toHaveLength(0);
+    expect(hp?.chaptersEn).toHaveLength(1);
+  });
+
+  it('does not show fake -0:17 book readout when chapter duration is unknown', () => {
+    expect(
+      formatProgressReadout({
+        mode: 'book_left',
+        positionMs: 0,
+        durationMs: 0,
+        chapterIndex: 0,
+        totalChapters: 17,
+        playbackSpeed: 1
+      })
+    ).toBe('Ch 1 of 17');
+  });
+
+  it('converts Kruti Dev #, :, }, | glyphs cleanly', () => {
+    expect(krutiDevToUnicode('#d')).toBe('रुक');
+    expect(krutiDevToUnicode('fo|ky;')).toBe('विद्यालय');
+    expect(krutiDevToUnicode('t:jh')).toBe('जरूरी');
+    expect(krutiDevToUnicode('x#M+}kj')).toBe('गरुड़द्वार');
   });
 });

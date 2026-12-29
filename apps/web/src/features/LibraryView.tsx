@@ -166,7 +166,7 @@ export function LibraryView() {
         </div>
 
         {/* Search */}
-        <div className="flex h-11 items-center gap-2 rounded-full bg-[var(--surface-sunken)] pl-3.5 pr-1">
+        <div className="va-search-pill flex h-11 items-center gap-2 rounded-full bg-[var(--surface-sunken)] pl-3.5 pr-1">
           <Search className="h-4 w-4 shrink-0 text-[var(--ink-tertiary)]" />
           <input
             type="search"
@@ -181,7 +181,7 @@ export function LibraryView() {
               type="button"
               onClick={() => setQuery('')}
               aria-label="Clear search"
-              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-[var(--ink-tertiary)]"
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-[var(--ink-tertiary)] transition active:bg-[var(--surface-elevated)]"
             >
               <X className="h-4 w-4 shrink-0" />
             </button>

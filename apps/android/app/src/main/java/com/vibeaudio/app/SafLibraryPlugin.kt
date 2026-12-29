@@ -285,6 +285,81 @@ class SafLibraryPlugin : Plugin() {
         }
     }
 
+    @PluginMethod
+    fun listAppEbooks(call: PluginCall) {
+        ioScope.launch {
+            val dirs = listOfNotNull(
+                context.getExternalFilesDir("Ebooks"),
+                File(context.filesDir, "ebooks"),
+                File("/sdcard/Documents/VibeAudio/Ebooks")
+            )
+            val seen = mutableSetOf<String>()
+            val arr = JSArray()
+            for (dir in dirs) {
+                try {
+                    if (!dir.exists() || !dir.isDirectory || !dir.canRead()) continue
+                    dir.listFiles()?.sortedBy { it.name.lowercase(Locale.ROOT) }?.forEach { f ->
+                        if (!f.isFile || !f.canRead()) return@forEach
+                        val lower = f.name.lowercase(Locale.ROOT)
+                        if (!lower.endsWith(".ebook.json") && !lower.endsWith(".json")) return@forEach
+                        if (!seen.add(f.name)) return@forEach
+                        try {
+                            // Read head only to extract bookId/lang/title/author fast without loading whole book
+                            val head = f.inputStream().use { inp ->
+                                val buf = ByteArray(1024)
+                                val n = inp.read(buf)
+                                if (n > 0) String(buf, 0, n, Charsets.UTF_8) else ""
+                            }
+                            fun pick(key: String): String {
+                                val m = Regex("\"$key\"\\s*:\\s*\"([^\"]{0,160})\"").find(head)
+                                return m?.groupValues?.get(1) ?: ""
+                            }
+                            val bookId = pick("bookId")
+                            val lang = pick("lang").ifBlank { if (lower.contains("-hi")) "hi" else "en" }
+                            val title = pick("title").ifBlank { f.name }
+                            val author = pick("author")
+                            arr.put(JSObject().apply {
+                                put("fileName", f.name)
+                                put("bookId", bookId)
+                                put("lang", lang)
+                                put("title", title)
+                                put("author", author)
+                                put("sizeBytes", f.length())
+                            })
+                        } catch (_: Throwable) {}
+                    }
+                } catch (_: Throwable) {}
+            }
+            call.resolve(JSObject().put("files", arr))
+        }
+    }
+
+    @PluginMethod
+    fun readAppEbook(call: PluginCall) {
+        val rawName = (call.getString("fileName") ?: "").trim()
+        if (rawName.isBlank() || rawName.contains('/') || rawName.contains('\\') || rawName.contains("..")) {
+            return call.reject("Invalid ebook filename")
+        }
+        ioScope.launch {
+            val dirs = listOfNotNull(
+                context.getExternalFilesDir("Ebooks"),
+                File(context.filesDir, "ebooks"),
+                File("/sdcard/Documents/VibeAudio/Ebooks")
+            )
+            val target = dirs.map { File(it, rawName) }.firstOrNull { it.isFile && it.canRead() }
+            if (target == null) {
+                call.resolve(JSObject().put("found", false))
+                return@launch
+            }
+            try {
+                val text = target.readText(Charsets.UTF_8)
+                call.resolve(JSObject().put("found", true).put("fileName", rawName).put("content", text))
+            } catch (e: Exception) {
+                call.reject("Unable to read ebook: ${e.message}")
+            }
+        }
+    }
+
     override fun handleOnDestroy() {
         ioScope.cancel()
         super.handleOnDestroy()

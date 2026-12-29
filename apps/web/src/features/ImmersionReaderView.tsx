@@ -12,14 +12,15 @@ import {
 import {
   ArrowDown,
   Bookmark,
+  BookOpen,
   ChevronDown,
   Pause,
   Play,
   RotateCcw,
   RotateCw,
-  Type,
   Upload
 } from 'lucide-react';
+import { isAndroidNative, SafLibrary } from '../adapters/capacitor-native-adapter.ts';
 import { importEbookFile, importSyncMapFile } from '../adapters/ebook-loader.ts';
 import { db } from '../adapters/local-db.ts';
 import { useVibeStore } from '../stores/useVibeStore.ts';
@@ -38,13 +39,15 @@ export default function ImmersionReaderView() {
     togglePlayPause,
     skipBy,
     seekTo,
-    openBook,
+    switchAudioLanguage,
     addBookmark,
     showToast
   } = useVibeStore();
 
   const [docs, setDocs] = useState<Record<string, EbookDocument>>({});
   const [syncMaps, setSyncMaps] = useState<Record<string, EbookSyncMap>>({});
+  const [stagedFiles, setStagedFiles] = useState<Array<{ fileName: string; bookId: string; lang: string; title: string; author: string; sizeBytes: number }>>([]);
+  const [autoLoading, setAutoLoading] = useState(false);
   const [lang, setLang] = useState<EbookLang>('en');
   const [fontSize, setFontSize] = useState(19);
   const [followAudio, setFollowAudio] = useState(true);
@@ -61,24 +64,70 @@ export default function ImmersionReaderView() {
   useEffect(() => {
     if (!currentBook) return;
     let mounted = true;
-    Promise.all([
-      db.ebooks.where('bookId').equals(currentBook.bookId).toArray(),
-      db.ebookSyncMaps.where('bookId').equals(currentBook.bookId).toArray()
-    ]).then(([ebList, smList]) => {
+    (async () => {
+      const [ebList, smList] = await Promise.all([
+        db.ebooks.where('bookId').equals(currentBook.bookId).toArray(),
+        db.ebookSyncMaps.where('bookId').equals(currentBook.bookId).toArray()
+      ]);
       if (!mounted) return;
       const dMap: Record<string, EbookDocument> = {};
       for (const d of ebList) dMap[d.lang] = d;
       const sMap: Record<string, EbookSyncMap> = {};
       for (const s of smList) sMap[s.lang] = s;
-      setDocs(dMap);
+
+      // Zero-friction Android auto-discovery from app Ebooks folder (e.g. HP1 EN + HI)
+      if (isAndroidNative()) {
+        try {
+          const { files } = await SafLibrary.listAppEbooks();
+          if (!mounted) return;
+          setStagedFiles(files || []);
+          const matches = (files || []).filter((f) => {
+            if (f.bookId !== currentBook.bookId) return false;
+            const targetLang = f.lang === 'hi' ? 'hi' : 'en';
+            const existing = dMap[targetLang];
+            // Auto-load missing OR re-sync updated staged ebook bundles (e.g. upgraded Kruti Dev Unicode fixes)
+            return !existing || !existing.sourceName?.includes('v2');
+          });
+          if (matches.length > 0) {
+            setAutoLoading(true);
+            for (const m of matches) {
+              try {
+                const res = await SafLibrary.readAppEbook({ fileName: m.fileName });
+                if (!res.found || !res.content) continue;
+                const raw = JSON.parse(res.content) as EbookDocument;
+                if (!Array.isArray(raw.chapters)) continue;
+                const l: EbookLang = raw.lang === 'hi' ? 'hi' : 'en';
+                const normalized: EbookDocument = {
+                  ...raw,
+                  id: `${currentBook.bookId}:${l}`,
+                  bookId: currentBook.bookId,
+                  lang: l,
+                  sourceName: `${raw.sourceName || m.fileName} [v2]`,
+                  updatedAt: new Date().toISOString()
+                };
+                await db.ebooks.put(normalized);
+                dMap[l] = normalized;
+              } catch {
+                // Skip unreadable file silently
+              }
+            }
+            if (mounted) setAutoLoading(false);
+          }
+        } catch {
+          if (mounted) setAutoLoading(false);
+        }
+      }
+
+      if (!mounted) return;
+      setDocs({ ...dMap });
       setSyncMaps(sMap);
       if (dMap.en && !dMap.hi) setLang('en');
       else if (dMap.hi && !dMap.en) setLang('hi');
-      else if (dMap.hi) {
+      else if (dMap.hi && dMap.en) {
         const chName = currentBook.chapters[currentChapterIndex]?.name || '';
         setLang(/[\u0900-\u097F]/.test(chName) ? 'hi' : 'en');
       }
-    });
+    })();
     return () => {
       mounted = false;
     };
@@ -162,17 +211,46 @@ export default function ImmersionReaderView() {
     }
   };
 
+  const loadStagedByName = async (fileName: string) => {
+    if (!currentBook || !isAndroidNative()) return;
+    setImporting(true);
+    try {
+      const res = await SafLibrary.readAppEbook({ fileName });
+      if (!res.found || !res.content) throw new Error('Ebook file not found');
+      const raw = JSON.parse(res.content) as EbookDocument;
+      if (!Array.isArray(raw.chapters)) throw new Error('Invalid .ebook.json');
+      const l: EbookLang = raw.lang === 'hi' ? 'hi' : 'en';
+      const normalized: EbookDocument = {
+        ...raw,
+        id: `${currentBook.bookId}:${l}`,
+        bookId: currentBook.bookId,
+        lang: l,
+        updatedAt: new Date().toISOString()
+      };
+      await db.ebooks.put(normalized);
+      setDocs((prev) => ({ ...prev, [l]: normalized }));
+      setLang(l);
+      showToast(`Loaded ${normalized.chapters.length} ${l === 'hi' ? 'Hindi' : 'English'} chapters`);
+    } catch (e) {
+      showToast(e instanceof Error ? e.message : 'Unable to load staged ebook');
+    } finally {
+      setImporting(false);
+    }
+  };
+
   const handleSwitchLang = async (nextLang: EbookLang) => {
     setLang(nextLang);
     setUserScrolledAway(false);
+    if (scrollRef.current) scrollRef.current.scrollTop = 0;
     if (!currentBook) return;
-    // Also swap audio track cleanly by chapter number if book has bilingual chapters_en (e.g. Harry Potter 1!)
-    if (nextLang === 'en' && currentBook.chaptersEn?.length) {
-      const idx = currentBook.chaptersEn.findIndex((c) => matchChapterNumber(c.name) === targetChNum);
-      if (idx >= 0) {
-        const swapped = { ...currentBook, chapters: currentBook.chaptersEn };
-        await openBook(swapped, idx, isPlaying);
-        showToast(`Switched to English · Ch ${targetChNum}`);
+    // Swap audio track ONLY when target audio language actually exists & has playable chapters
+    const hasAudioForLang = nextLang === 'en' ? Boolean(currentBook.chaptersEn?.length) : Boolean(currentBook.chaptersHi?.length);
+    if (hasAudioForLang) {
+      const alreadySame = nextLang === 'en'
+        ? currentBook.chapters === currentBook.chaptersEn
+        : currentBook.chapters === currentBook.chaptersHi;
+      if (!alreadySame) {
+        await switchAudioLanguage(nextLang);
       }
     }
   };
@@ -241,22 +319,31 @@ export default function ImmersionReaderView() {
         </div>
 
         <div className="flex shrink-0 items-center gap-1.5">
-          {(docs.en || docs.hi) && (
-            <button
-              type="button"
-              onClick={() => handleSwitchLang(lang === 'en' ? 'hi' : 'en')}
-              className="min-h-[36px] rounded-full bg-[var(--accent-soft)] px-2.5 text-[11px] font-bold text-[var(--accent)]"
-            >
-              {lang === 'en' ? 'EN' : 'हिंदी'}
-            </button>
+          {docs.en && docs.hi && (
+            <div className="flex rounded-full bg-[var(--surface-sunken)] p-0.5" role="group" aria-label="Reader language">
+              {(['en', 'hi'] as const).map((l) => (
+                <button
+                  key={l}
+                  type="button"
+                  onClick={() => handleSwitchLang(l)}
+                  className={`min-h-[30px] rounded-full px-2.5 text-[11px] font-bold transition ${
+                    lang === l
+                      ? 'bg-[var(--accent)] text-[var(--accent-ink)]'
+                      : 'text-[var(--ink-secondary)]'
+                  }`}
+                >
+                  {l === 'en' ? 'EN' : 'हिंदी'}
+                </button>
+              ))}
+            </div>
           )}
           <button
             type="button"
             onClick={() => setShowAa((v) => !v)}
             aria-label="Typography settings"
-            className="flex h-10 w-10 items-center justify-center rounded-full bg-[var(--surface-sunken)] text-[var(--ink-primary)]"
+            className="font-display flex h-10 w-10 items-center justify-center rounded-full bg-[var(--surface-sunken)] text-[14px] font-semibold text-[var(--ink-primary)]"
           >
-            <Type className="h-4 w-4" />
+            Aa
           </button>
         </div>
       </header>
@@ -320,19 +407,46 @@ export default function ImmersionReaderView() {
         className="relative flex-1 overflow-y-auto px-6 py-6"
       >
         {!activeDoc ? (
-          <div className="mx-auto flex max-w-[340px] flex-col items-center gap-3 py-14 text-center">
+          <div className="mx-auto flex max-w-[360px] flex-col items-center gap-3 py-12 text-center">
+            <div className="flex h-14 w-14 items-center justify-center rounded-full bg-[var(--accent-soft)] text-[var(--accent)]">
+              <BookOpen className="h-6 w-6" />
+            </div>
             <h2 className="font-display text-[26px] font-semibold text-[var(--ink-primary)]">
-              Immersion Reading
+              {autoLoading ? 'Loading ebook…' : 'Immersion Reading'}
             </h2>
             <p className="text-[13px] leading-relaxed text-[var(--ink-secondary)]">
-              Import an <strong>.epub</strong>, <strong>.pdf</strong> (Hindi Kruti Dev auto-fixed to Unicode!), or pre-built{' '}
-              <strong>.ebook.json</strong> to read along live with audio.
+              {autoLoading
+                ? 'Linking your offline English & Hindi book editions automatically…'
+                : 'Import an .epub, .pdf (Hindi Kruti Dev auto-fixed to Unicode), or pre-built .ebook.json to read along live with audio.'}
             </p>
+            {stagedFiles.length > 0 && !autoLoading && (
+              <div className="mt-1 flex w-full flex-col gap-2 text-left">
+                {stagedFiles.map((f) => (
+                  <button
+                    key={f.fileName}
+                    type="button"
+                    disabled={importing}
+                    onClick={() => loadStagedByName(f.fileName)}
+                    className="paper-card flex items-center justify-between gap-2 rounded-[16px] px-4 py-3 transition active:scale-[0.98]"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-[13px] font-semibold text-[var(--ink-primary)]">{f.title}</p>
+                      <p className="text-[11px] text-[var(--ink-tertiary)]">
+                        {f.lang === 'hi' ? 'हिंदी · Unicode' : 'English'} · {Math.round(f.sizeBytes / 1024)} KB
+                      </p>
+                    </div>
+                    <span className="shrink-0 rounded-full bg-[var(--accent-soft)] px-3 py-1 text-[11px] font-bold text-[var(--accent)]">
+                      Load
+                    </span>
+                  </button>
+                ))}
+              </div>
+            )}
             <button
               type="button"
-              disabled={importing}
+              disabled={importing || autoLoading}
               onClick={() => fileRef.current?.click()}
-              className="mt-2 inline-flex h-12 items-center gap-2 rounded-full bg-[var(--accent)] px-6 text-[13.5px] font-semibold text-[var(--accent-ink)]"
+              className="mt-2 inline-flex h-12 items-center gap-2 rounded-full bg-[var(--accent)] px-6 text-[13.5px] font-semibold text-[var(--accent-ink)] disabled:opacity-50"
             >
               <Upload className="h-4 w-4 shrink-0" />
               {importing ? 'Importing…' : 'Import Ebook File'}
@@ -340,6 +454,7 @@ export default function ImmersionReaderView() {
           </div>
         ) : (
           <article
+            key={`${activeDoc.id}:${readerChapter?.chapterNum ?? targetChNum}`}
             className="font-display mx-auto max-w-[660px] pb-20 text-[var(--ink-primary)]"
             style={{ fontSize: `${fontSize}px`, lineHeight: 1.72 }}
           >
@@ -384,7 +499,8 @@ export default function ImmersionReaderView() {
             setUserScrolledAway(false);
             activeSentRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
           }}
-          className="liquid-glass fixed bottom-24 left-1/2 z-[75] inline-flex min-h-[38px] -translate-x-1/2 items-center gap-1.5 rounded-full px-4 text-[12px] font-semibold text-[var(--accent)]"
+          style={{ bottom: 'calc(92px + var(--safe-bottom))' }}
+          className="liquid-glass fixed left-1/2 z-[75] inline-flex min-h-[38px] -translate-x-1/2 items-center gap-1.5 rounded-full px-4 text-[12px] font-semibold text-[var(--accent)]"
         >
           <ArrowDown className="h-3.5 w-3.5" /> Jump to Audio
         </button>

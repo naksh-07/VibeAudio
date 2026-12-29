@@ -121,8 +121,13 @@ export function formatProgressReadout(params: {
 }): string {
   const { mode, positionMs, durationMs, chapterIndex, totalChapters, playbackSpeed } = params;
   const speed = Math.max(0.5, playbackSpeed || 1);
-  const chLeftMs = Math.max(0, durationMs - positionMs) / speed;
   const speedSuffix = Math.abs(speed - 1) > 0.04 ? ` · ${speed.toFixed(2).replace(/\.?0+$/, '')}×` : '';
+
+  if (mode === 'files' || !Number.isFinite(durationMs) || durationMs <= 0) {
+    return `Ch ${chapterIndex + 1} of ${Math.max(1, totalChapters)}${speedSuffix}`;
+  }
+
+  const chLeftMs = Math.max(0, durationMs - positionMs) / speed;
 
   if (mode === 'book_left') {
     const total = params.bookTotalMs && params.bookTotalMs > 0 ? params.bookTotalMs : durationMs * Math.max(1, totalChapters);
@@ -138,9 +143,6 @@ export function formatProgressReadout(params: {
   }
   if (mode === 'elapsed_total') {
     return `${formatTimecode(positionMs)} / ${formatTimecode(durationMs)}`;
-  }
-  if (mode === 'files') {
-    return `Ch ${chapterIndex + 1} of ${Math.max(1, totalChapters)}${speedSuffix}`;
   }
   return `-${formatTimecode(chLeftMs)} left${speedSuffix}`;
 }

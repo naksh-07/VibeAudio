@@ -178,6 +178,24 @@ textarea:focus-visible,
   outline-offset: 2px;
 }
 
+/* Remove Chromium/Android WebView duplicate native clear "x" on search fields */
+input[type='search']::-webkit-search-decoration,
+input[type='search']::-webkit-search-cancel-button,
+input[type='search']::-webkit-search-results-button,
+input[type='search']::-webkit-search-results-decoration {
+  -webkit-appearance: none;
+  appearance: none;
+  display: none;
+}
+
+.va-search-pill:focus-within {
+  box-shadow: 0 0 0 1.5px var(--accent);
+}
+
+.va-search-pill input:focus-visible {
+  outline: none;
+}
+
 /* Wrapped in @layer components so Tailwind v4 positioning utilities ALWAYS win */
 @layer components {
   .font-display {

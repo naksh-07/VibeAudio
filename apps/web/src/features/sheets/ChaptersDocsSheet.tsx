@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { computePageMatchTimestamp, formatTimecode } from '@vibeaudio/core';
-import { BookOpen, Check, Download, Trash2 } from 'lucide-react';
+import { BookOpen, Check, Download, Loader2, Trash2 } from 'lucide-react';
 import { isAndroidNative } from '../../adapters/capacitor-native-adapter.ts';
 import { VibeToggle, WaveformBars } from '../../components/StudioControls.tsx';
 import { useVibeStore } from '../../stores/useVibeStore.ts';
@@ -31,6 +31,7 @@ export function ChaptersDocsSheet() {
     seekTo,
     downloadChapter,
     deleteFinishedFiles,
+    switchAudioLanguage,
     setReaderOpen,
     closeSheet
   } = useVibeStore();
@@ -85,19 +86,49 @@ export function ChaptersDocsSheet() {
 
       {tab === 'chapters' && (
         <div className="flex flex-col gap-1">
-          <input
-            type="search"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Find chapter..."
-            className="mb-2 h-10 w-full rounded-full bg-[var(--surface-sunken)] px-4 text-[13px] text-[var(--ink-primary)] focus:outline-none"
-          />
+          {Boolean(currentBook.chaptersHi?.length && currentBook.chaptersEn?.length) && (
+            <div className="mb-2 flex rounded-full bg-[var(--surface-sunken)] p-1">
+              <button
+                type="button"
+                onClick={() => switchAudioLanguage('hi')}
+                className={`h-8 flex-1 rounded-full text-[12px] font-semibold transition ${
+                  currentBook.chapters === currentBook.chaptersHi
+                    ? 'bg-[var(--surface-elevated)] text-[var(--ink-primary)] shadow-sm'
+                    : 'text-[var(--ink-secondary)]'
+                }`}
+              >
+                हिंदी Audio
+              </button>
+              <button
+                type="button"
+                onClick={() => switchAudioLanguage('en')}
+                className={`h-8 flex-1 rounded-full text-[12px] font-semibold transition ${
+                  currentBook.chapters === currentBook.chaptersEn
+                    ? 'bg-[var(--surface-elevated)] text-[var(--ink-primary)] shadow-sm'
+                    : 'text-[var(--ink-secondary)]'
+                }`}
+              >
+                English Audio
+              </button>
+            </div>
+          )}
+          <div className="va-search-pill mb-2 flex h-10 w-full items-center rounded-full bg-[var(--surface-sunken)] px-4">
+            <input
+              type="search"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Find chapter..."
+              className="w-full bg-transparent text-[13px] text-[var(--ink-primary)] focus:outline-none"
+            />
+          </div>
           <div className="flex flex-col divide-y divide-[var(--hairline)]">
             {currentBook.chapters
               .filter((c) => !search.trim() || c.name.toLowerCase().includes(search.trim().toLowerCase()))
               .map((c) => {
                 const active = c.index === currentChapterIndex;
-                const dl = offlineMap[`${currentBook.bookId}:${c.index}`]?.status === 'downloaded';
+                const offState = offlineMap[`${currentBook.bookId}:${c.index}`];
+                const dl = offState?.status === 'downloaded';
+                const dlActive = offState?.status === 'downloading' || offState?.status === 'queued';
                 return (
                   <button
                     key={c.index}
@@ -131,6 +162,14 @@ export function ChaptersDocsSheet() {
                       ) : null}
                       {dl ? (
                         <Check className="h-4 w-4 shrink-0 text-[var(--success)]" aria-label="Downloaded" />
+                      ) : dlActive ? (
+                        <span
+                          aria-label={`Downloading ${offState?.progressPercent ?? 0}%`}
+                          className="inline-flex h-8 min-w-[44px] items-center justify-center gap-1 rounded-full bg-[var(--accent-soft)] px-2 text-[10.5px] font-bold text-[var(--accent)]"
+                        >
+                          <Loader2 className="h-3 w-3 shrink-0 animate-spin" />
+                          <span className="font-mono-num">{offState?.progressPercent ? `${offState.progressPercent}%` : '…'}</span>
+                        </span>
                       ) : currentBook.sourceKind === 'cloud' && isAndroidNative() ? (
                         <span
                           role="button"
