@@ -38,7 +38,12 @@ docs/
 ├── security/
 │   └── VibeAudio-Backend-Security-Baseline.md                       [A] SEC-BASE-001: Threat Catalog & Remediation Blueprints
 │
+├── product/
+│   ├── VibeAudio-Light-UI-PRD.md                                    [S] Supporting Light UI PRD
+│   └── VibeAudio-v4-Master-Product-And-Tech-Stack-Blueprint.md      [A] BP-VIBE-004: Complete v4 Feature & Tech Stack Blueprint
+│
 ├── design/
+│   ├── VibeAudio-v4-UI-Prototype-Maker-Brief.md                     [A] Ready-to-Send UI / Frontend Prototype Brief (15 Surfaces)
 │   ├── VibeAudio-Stitch-Implementation-Verification.md              [A] SPEC-DESIGN-001: Continuous Stitch Visual QA Loop
 │   ├── VibeAudio-Light-Design-System.md                             [S] Supporting Design System Guide
 │   ├── VibeAudio-Component-Spec.md                                  [S] Supporting Component Specification
@@ -59,6 +64,11 @@ docs/
 │   └── VibeAudio-Jules-Task-Catalog.md                              [A] AGENT-CAT-001: 22-Task Catalog & Prompts (EXP 01-03)
 │
 ├── research/
+│   ├── README.md                                                    [S] Research Hub Index (Audiobook Teardowns & AI Stack)
+│   ├── sabp/                                                        [S] Complete 6-Doc Smart AudioBook Player v11.7.8 Teardown
+│   ├── smart-audiobook-player-11.7.8-teardown.md                    [S] SABP v11.7.8 1-Page Executive Summary
+│   ├── vibeaudio-libs-and-poco-f5-live-asr-research.md              [S] OSS Audio Stack & Poco F5 Hindi/English Live ASR Research
+│   ├── global-audiobook-apps-and-github-ecosystem-2026.md           [S] Global 21-App Benchmark & GitHub 2025-2026 Ecosystem
 │   ├── VibeAudio-Frontend-Backend-Stitch-Architecture-Deep-Research.md [S] DOC-RES-001: Foundational Architecture Research
 │   └── VibeAudio-Jules-Capability-And-Agent-Workflow-Deep-Research.md  [S] WF-VIBE-04: Foundational Agent Research
 │

@@ -1,0 +1,2057 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light" data-blur="on" data-motion="full">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>VibeAudio v4 — Interactive UI Prototype</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23a93f10'/%3E%3Cpath d='M10 9l14 7-14 7z' fill='%23faf6ee'/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400;1,6..72,500&family=Noto+Serif+Devanagari:wght@400;500;600&display=swap" rel="stylesheet">
+  <style>
+    /* ──────────────────────────────────────────────────────────────
+       VibeAudio v4 — Atelier Editorial × Optical Liquid Glass Tokens
+       Aligned to apps/web/src/design-system/tokens.css + AA/AMOLED/Devanagari
+       ────────────────────────────────────────────────────────────── */
+    :root {
+      color-scheme: light;
+      --canvas: #efeae0;
+      --surface-elevated: #f8f4ec;
+      --surface-sunken: #e4ddd0;
+      --glass-chrome: rgba(248, 244, 236, 0.72);
+      --glass-sheet: rgba(248, 244, 236, 0.90);
+      --glass-border: rgba(255, 252, 246, 0.78);
+      --glass-rim-bottom: rgba(28, 24, 20, 0.07);
+      --glass-shadow:
+        0 18px 42px -10px rgba(28, 24, 20, 0.16),
+        0 4px 12px rgba(28, 24, 20, 0.06),
+        inset 0 1px 0 rgba(255, 252, 246, 0.85),
+        inset 0 -1px 0 rgba(28, 24, 20, 0.06);
+      --paper-shadow: 0 8px 24px -10px rgba(28, 24, 20, 0.10), 0 1px 2px rgba(28, 24, 20, 0.05);
+      --book-shadow:
+        0 14px 26px -8px rgba(28, 24, 20, 0.28),
+        0 4px 10px -2px rgba(28, 24, 20, 0.14),
+        2px 0 0 -1px rgba(244, 238, 226, 0.92),
+        4px 1px 0 -2px rgba(206, 196, 178, 0.78);
+      --book-shadow-lg:
+        0 26px 48px -12px rgba(28, 24, 20, 0.36),
+        0 8px 18px -4px rgba(28, 24, 20, 0.18),
+        4px 0 0 -1px rgba(244, 238, 226, 0.95),
+        7px 2px 0 -2px rgba(200, 190, 172, 0.78);
+      --hairline: rgba(28, 24, 20, 0.09);
+      --rule-strong: rgba(28, 24, 20, 0.16);
+      --ink-primary: #1c1814;
+      --ink-secondary: #5b5248;
+      --ink-tertiary: #64594e; /* WCAG 5.69:1 on #EFEAE0 */
+      --accent: #a93f10;       /* WCAG 5.14:1 on #EFEAE0 */
+      --accent-bright: #c24e19;
+      --accent-2: #8f3710;
+      --accent-ink: #faf6ee;
+      --accent-soft: rgba(169, 63, 16, 0.11);
+      --accent-glow: rgba(194, 78, 25, 0.28);
+      --nav-active-bg: rgba(28, 24, 20, 0.09);
+      --success: #246840;      /* WCAG 5.60:1 */
+      --success-soft: rgba(36, 104, 64, 0.13);
+      --warning: #9e5a08;
+      --warning-soft: rgba(184, 107, 17, 0.14);
+      --danger: #a62b22;
+      --danger-soft: rgba(184, 50, 39, 0.12);
+      --scrim: rgba(24, 20, 16, 0.42);
+      --grain-opacity: 0.032;
+      --dock-fade: rgba(239, 234, 224, 0.94);
+      --font-display: 'Newsreader', 'Noto Serif Devanagari', Georgia, serif;
+      --font-ui: 'Inter', 'Noto Serif Devanagari', -apple-system, BlinkMacSystemFont, sans-serif;
+      --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+      --desk-bg: #e2dcd0;
+    }
+
+    [data-theme="dark"] {
+      color-scheme: dark;
+      --canvas: #12100f;
+      --surface-elevated: #1c1917;
+      --surface-sunken: #26221f;
+      --glass-chrome: rgba(28, 25, 23, 0.68);
+      --glass-sheet: rgba(24, 21, 19, 0.88);
+      --glass-border: rgba(245, 239, 230, 0.14);
+      --glass-rim-bottom: rgba(245, 239, 230, 0.06);
+      --glass-shadow:
+        0 22px 48px -10px rgba(4, 3, 2, 0.68),
+        0 4px 14px rgba(4, 3, 2, 0.36),
+        inset 0 1px 0 rgba(255, 248, 236, 0.16),
+        inset 0 -1px 0 rgba(245, 239, 230, 0.05);
+      --paper-shadow: 0 10px 28px -8px rgba(4, 3, 2, 0.45), inset 0 1px 0 rgba(255, 248, 236, 0.05);
+      --book-shadow:
+        0 18px 34px -8px rgba(4, 3, 2, 0.68),
+        0 6px 12px -2px rgba(4, 3, 2, 0.40),
+        2px 0 0 -1px rgba(215, 205, 190, 0.25),
+        4px 2px 0 -2px rgba(120, 110, 98, 0.22);
+      --book-shadow-lg:
+        0 32px 62px -14px rgba(4, 3, 2, 0.82),
+        0 10px 22px -4px rgba(4, 3, 2, 0.48),
+        4px 0 0 -1px rgba(226, 215, 198, 0.28),
+        7px 3px 0 -2px rgba(110, 100, 88, 0.24);
+      --hairline: rgba(245, 239, 230, 0.09);
+      --rule-strong: rgba(245, 239, 230, 0.17);
+      --ink-primary: #f5efe6;
+      --ink-secondary: #aba197;
+      --ink-tertiary: #91877d; /* WCAG 5.39:1 on #12100F */
+      --accent: #e89b54;
+      --accent-bright: #f4ba7f;
+      --accent-2: #d1823b;
+      --accent-ink: #171310;
+      --accent-soft: rgba(232, 155, 84, 0.17);
+      --accent-glow: rgba(232, 155, 84, 0.36);
+      --nav-active-bg: rgba(245, 239, 230, 0.13);
+      --success: #63c987;      /* WCAG 8.52:1 on #1C1917 */
+      --success-soft: rgba(99, 201, 135, 0.15);
+      --warning: #f0a84b;
+      --warning-soft: rgba(240, 168, 75, 0.15);
+      --danger: #f26e65;
+      --danger-soft: rgba(242, 110, 101, 0.15);
+      --scrim: rgba(6, 5, 4, 0.66);
+      --grain-opacity: 0.048;
+      --dock-fade: rgba(18, 16, 15, 0.94);
+      --desk-bg: #0c0b0a;
+    }
+
+    [data-theme="amoled"] {
+      color-scheme: dark;
+      --canvas: #050505;
+      --surface-elevated: #0e0d0c;
+      --surface-sunken: #181614;
+      --glass-chrome: rgba(14, 13, 12, 0.86);
+      --glass-sheet: rgba(12, 11, 10, 0.95);
+      --glass-border: rgba(245, 239, 230, 0.16);
+      --glass-rim-bottom: rgba(245, 239, 230, 0.05);
+      --glass-shadow:
+        0 18px 40px -10px rgba(0, 0, 0, 0.9),
+        inset 0 1px 0 rgba(255, 248, 236, 0.14);
+      --paper-shadow: inset 0 0 0 1px rgba(245, 239, 230, 0.06);
+      --book-shadow:
+        0 14px 28px -8px rgba(0, 0, 0, 0.85),
+        2px 0 0 -1px rgba(215, 205, 190, 0.22);
+      --book-shadow-lg:
+        0 26px 54px -12px rgba(0, 0, 0, 0.92),
+        4px 0 0 -1px rgba(226, 215, 198, 0.25);
+      --hairline: rgba(245, 239, 230, 0.10);
+      --rule-strong: rgba(245, 239, 230, 0.20);
+      --ink-primary: #f5efe6;
+      --ink-secondary: #b5aba1;
+      --ink-tertiary: #968c82;
+      --accent: #f0a45c;
+      --accent-bright: #f7c792;
+      --accent-2: #d68538;
+      --accent-ink: #0c0a08;
+      --accent-soft: rgba(240, 164, 92, 0.18);
+      --accent-glow: rgba(240, 164, 92, 0.32);
+      --nav-active-bg: rgba(245, 239, 230, 0.15);
+      --success: #63c987;
+      --success-soft: rgba(99, 201, 135, 0.16);
+      --warning: #f0a84b;
+      --warning-soft: rgba(240, 168, 75, 0.16);
+      --danger: #f26e65;
+      --danger-soft: rgba(242, 110, 101, 0.16);
+      --scrim: rgba(0, 0, 0, 0.78);
+      --grain-opacity: 0.0;
+      --dock-fade: rgba(5, 5, 5, 0.96);
+      --desk-bg: #020202;
+    }
+
+    [data-blur="off"] .liquid-glass,
+    [data-blur="off"] .liquid-glass-sheet {
+      backdrop-filter: none !important;
+      -webkit-backdrop-filter: none !important;
+      background: var(--surface-elevated) !important;
+    }
+
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    html, body {
+      margin: 0; padding: 0; min-height: 100%;
+      background: var(--desk-bg);
+      color: var(--ink-primary);
+      font-family: var(--font-ui);
+      -webkit-font-smoothing: antialiased;
+      transition: background-color 280ms ease, color 200ms ease;
+    }
+    button, input, select, textarea { font-family: inherit; color: inherit; }
+    button { cursor: pointer; border: none; background: none; padding: 0; }
+    button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible {
+      outline: 2px solid var(--accent); outline-offset: 2px;
+    }
+
+    /* ── Desktop Inspector Workspace ── */
+    .workspace {
+      display: grid;
+      grid-template-columns: 280px minmax(390px, 1fr) 268px;
+      gap: 28px;
+      max-width: 1220px;
+      margin: 0 auto;
+      min-height: 100dvh;
+      padding: 24px 20px;
+      align-items: start;
+    }
+    .rail {
+      position: sticky; top: 24px;
+      background: var(--surface-elevated);
+      border: 1px solid var(--hairline);
+      border-radius: 20px;
+      padding: 18px;
+      box-shadow: var(--paper-shadow);
+    }
+    .rail-brand {
+      font-family: var(--font-display);
+      font-size: 22px; font-weight: 600; letter-spacing: -0.02em;
+      margin: 0 0 2px;
+    }
+    .rail-sub { font-size: 11.5px; color: var(--ink-tertiary); margin: 0 0 14px; }
+    .rail-group { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--hairline); }
+    .rail-label {
+      font-size: 10px; font-weight: 700; letter-spacing: 0.14em;
+      text-transform: uppercase; color: var(--ink-tertiary); margin-bottom: 8px;
+    }
+    .rail-btns { display: flex; flex-direction: column; gap: 4px; }
+    .rail-btn {
+      display: flex; align-items: center; justify-content: space-between;
+      width: 100%; text-align: left;
+      padding: 8px 10px; border-radius: 10px;
+      font-size: 12.5px; font-weight: 500; color: var(--ink-secondary);
+      transition: background 150ms, color 150ms;
+    }
+    .rail-btn:hover { background: var(--surface-sunken); color: var(--ink-primary); }
+    .rail-btn.active { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+    .rail-seg {
+      display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px;
+      background: var(--surface-sunken); padding: 3px; border-radius: 10px;
+    }
+    .rail-seg-2 { grid-template-columns: repeat(2, 1fr); }
+    .rail-seg button {
+      font-size: 11px; font-weight: 600; padding: 6px 4px; border-radius: 8px;
+      color: var(--ink-secondary); transition: 150ms;
+    }
+    .rail-seg button.active {
+      background: var(--surface-elevated); color: var(--ink-primary);
+      box-shadow: 0 1px 3px rgba(28, 24, 20, 0.12);
+    }
+    .rail-chip-grid { display: flex; flex-wrap: wrap; gap: 5px; }
+    .rail-chip {
+      font-size: 11px; font-weight: 600; padding: 5px 9px; border-radius: 999px;
+      background: var(--surface-sunken); color: var(--ink-secondary);
+    }
+    .rail-chip.active { background: var(--accent); color: var(--accent-ink); }
+    .rail-note { font-size: 11px; line-height: 1.45; color: var(--ink-tertiary); margin-top: 8px; }
+
+    /* ── Phone Frame (390 × 844) ── */
+    .phone-stage { display: flex; justify-content: center; align-items: flex-start; }
+    .phone {
+      position: relative;
+      width: 390px; height: 844px;
+      border-radius: 44px;
+      background: var(--canvas);
+      color: var(--ink-primary);
+      overflow: hidden;
+      box-shadow:
+        0 38px 90px -20px rgba(10, 8, 6, 0.55),
+        0 0 0 10px #1f1b18,
+        0 0 0 11px rgba(245, 239, 230, 0.12);
+      transition: background-color 280ms ease;
+    }
+    .phone::before {
+      /* Procedural archival linen / anodized velvet grain */
+      content: ''; position: absolute; inset: 0; pointer-events: none; z-index: 60;
+      opacity: var(--grain-opacity);
+      background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 180 180' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.88' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+    }
+    .status-bar {
+      position: absolute; top: 0; left: 0; right: 0; height: 42px; z-index: 50;
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 8px 24px 0;
+      font-size: 12px; font-weight: 600;
+      pointer-events: none;
+    }
+    .dynamic-island {
+      width: 96px; height: 24px; border-radius: 999px;
+      background: #0d0b0a;
+    }
+    .gesture-bar {
+      position: absolute; bottom: 7px; left: 50%; transform: translateX(-50%);
+      width: 118px; height: 4px; border-radius: 999px;
+      background: var(--ink-primary); opacity: 0.28; z-index: 70; pointer-events: none;
+    }
+
+    /* Scroll container */
+    .view-scroll {
+      position: absolute; inset: 0;
+      overflow-y: auto; overflow-x: hidden;
+      padding: 50px 22px 176px;
+      scrollbar-width: none;
+    }
+    .view-scroll::-webkit-scrollbar { display: none; }
+
+    /* Shared utility classes */
+    .serif { font-family: var(--font-display); font-optical-sizing: auto; letter-spacing: -0.025em; }
+    .mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+    .deva { font-family: 'Noto Serif Devanagari', var(--font-display); line-height: 1.48; }
+    .eyebrow {
+      font-size: 10.5px; font-weight: 700; letter-spacing: 0.15em;
+      text-transform: uppercase; color: var(--ink-tertiary);
+    }
+    .hairline-rule { height: 1px; background: var(--hairline); border: 0; margin: 20px 0; }
+    .line-1 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .line-2 { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+    .h-scroll {
+      display: flex; gap: 14px; overflow-x: auto; padding-bottom: 10px; scrollbar-width: none;
+      mask-image: linear-gradient(90deg, #000 0%, #000 88%, transparent 100%);
+      -webkit-mask-image: linear-gradient(90deg, #000 0%, #000 88%, transparent 100%);
+      padding-right: 26px;
+    }
+    .h-scroll::-webkit-scrollbar { display: none; }
+
+    /* Optical Liquid Glass */
+    .liquid-glass {
+      position: relative;
+      background: var(--glass-chrome);
+      backdrop-filter: blur(28px) saturate(200%);
+      -webkit-backdrop-filter: blur(28px) saturate(200%);
+      border: 1px solid var(--glass-border);
+      box-shadow: var(--glass-shadow);
+      will-change: transform;
+    }
+    .liquid-glass-sheet {
+      background: var(--glass-sheet);
+      backdrop-filter: blur(34px) saturate(210%);
+      -webkit-backdrop-filter: blur(34px) saturate(210%);
+      border-top: 1px solid var(--glass-border);
+      box-shadow: var(--glass-shadow);
+    }
+    .paper-group {
+      background: var(--surface-elevated);
+      border: 1px solid var(--hairline);
+      border-radius: 18px;
+      box-shadow: var(--paper-shadow);
+      overflow: hidden;
+    }
+    .paper-row {
+      display: flex; align-items: center; justify-content: space-between; gap: 12px;
+      width: 100%; text-align: left;
+      padding: 12px 15px; min-height: 50px;
+      border-bottom: 1px solid var(--hairline);
+      transition: background 140ms;
+    }
+    .paper-row:last-child { border-bottom: none; }
+    .paper-row:hover { background: var(--accent-soft); }
+
+    /* Touch targets >= 44px */
+    .icon-orb {
+      min-width: 44px; min-height: 44px; border-radius: 999px;
+      display: inline-flex; align-items: center; justify-content: center;
+      color: var(--ink-primary); transition: transform 140ms, background 150ms;
+    }
+    .icon-orb:active { transform: scale(0.92); }
+    .icon-orb.tinted { background: var(--surface-sunken); }
+
+    /* ── Realistic 3D Clothbound Hardcover Jackets ── */
+    .jacket {
+      position: relative; flex-shrink: 0;
+      border-radius: 3px 9px 9px 3px;
+      box-shadow: var(--book-shadow);
+      overflow: hidden;
+      display: flex; flex-direction: column; justify-content: space-between;
+      padding: 10px 9px 9px 14px;
+      color: #f8f1e4;
+      transform: translateZ(0);
+    }
+    .jacket.lg {
+      border-radius: 5px 13px 13px 5px;
+      box-shadow: var(--book-shadow-lg);
+      padding: 16px 14px 14px 22px;
+    }
+    .jacket::before {
+      content: ''; position: absolute; top: 0; bottom: 0; left: 6px; width: 7px; z-index: 3; pointer-events: none;
+      background: linear-gradient(90deg, rgba(0,0,0,0.34), rgba(0,0,0,0.06) 40%, rgba(255,255,255,0.22) 62%, rgba(0,0,0,0.18));
+      opacity: 0.72;
+    }
+    .jacket::after {
+      content: ''; position: absolute; inset: 0; z-index: 4; pointer-events: none;
+      background: linear-gradient(132deg, rgba(255,255,255,0.22) 0%, rgba(255,255,255,0.03) 30%, transparent 55%, rgba(0,0,0,0.22) 100%);
+      mix-blend-mode: overlay;
+    }
+    .jacket.mini { padding: 4px; border-radius: 2px 5px 5px 2px; }
+    .jacket.mini::before { left: 2px; width: 3px; }
+    .jacket-title { font-family: var(--font-display); font-weight: 600; line-height: 1.06; position: relative; z-index: 2; }
+    .jacket-author { font-size: 9px; letter-spacing: 0.08em; text-transform: uppercase; opacity: 0.82; position: relative; z-index: 2; }
+    .ribbon {
+      position: absolute; bottom: -5px; right: 14px; width: 10px; height: 22px; z-index: 5;
+      background: linear-gradient(180deg, #b83227, #8b1e16);
+      clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 74%, 0 100%);
+      box-shadow: 0 2px 5px rgba(0,0,0,0.32);
+    }
+    .disc-badge {
+      position: absolute; top: 6px; right: 6px; z-index: 6;
+      font-size: 8.5px; font-weight: 700; letter-spacing: 0.03em;
+      padding: 2px 6px; border-radius: 999px; white-space: nowrap;
+      background: rgba(18, 16, 15, 0.78); color: #f5efe6;
+      backdrop-filter: blur(8px);
+    }
+    .jacket.has-disc { padding-top: 26px; }
+    .cover-meditations { background: radial-gradient(circle at 80% 15%, #735a44, #2f2621 70%, #1d1714); }
+    .cover-godan { background: radial-gradient(circle at 25% 15%, #b85d2d, #6f2d14 68%, #3c180a); }
+    .cover-siddhartha { background: radial-gradient(circle at 75% 20%, #4e7d6c, #24473c 70%, #142a24); }
+    .cover-rashmirathi { background: radial-gradient(circle at 65% 22%, #c98838, #7c3f18 68%, #3f1d09); }
+    .cover-karamazov { background: radial-gradient(circle at 30% 25%, #556178, #273041 72%, #151a24); }
+    .cover-madhushala { background: radial-gradient(circle at 75% 18%, #9b4b63, #522031 70%, #2a1019); }
+
+    /* ── Animated Aurora Mesh (Now Playing & Hero) ── */
+    @keyframes drift1 { 0%,100%{transform:translate3d(-8%,-6%,0) scale(1)} 50%{transform:translate3d(12%,10%,0) scale(1.16)} }
+    @keyframes drift2 { 0%,100%{transform:translate3d(14%,-4%,0) scale(1.1)} 50%{transform:translate3d(-12%,12%,0) scale(0.95)} }
+    @keyframes pulseHalo { 0%,100%{transform:scale(1);opacity:.55} 50%{transform:scale(1.14);opacity:.22} }
+    @keyframes waveBar { 0%,100%{transform:scaleY(0.32)} 50%{transform:scaleY(1)} }
+    .aurora { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+    .blob { position: absolute; border-radius: 999px; filter: blur(56px) saturate(140%); will-change: transform; }
+    .blob-1 { width: 260px; height: 260px; top: -40px; left: -60px; animation: drift1 18s ease-in-out infinite; }
+    .blob-2 { width: 240px; height: 240px; top: 80px; right: -70px; animation: drift2 22s ease-in-out infinite; }
+    .blob-3 { width: 280px; height: 200px; bottom: 80px; left: 30px; animation: drift1 26s ease-in-out infinite reverse; }
+    [data-motion="reduced"] .blob,
+    [data-motion="reduced"] .play-halo,
+    [data-motion="reduced"] .wave span { animation: none !important; }
+    @media (prefers-reduced-motion: reduce) {
+      .blob, .play-halo, .wave span { animation: none !important; }
+    }
+
+    /* Animated 3-bar waveform */
+    .wave { display: inline-flex; align-items: flex-end; gap: 2px; height: 12px; }
+    .wave span { width: 2.5px; height: 100%; border-radius: 2px; background: currentColor; transform-origin: bottom; animation: waveBar 1.1s ease-in-out infinite; }
+    .wave span:nth-child(2) { animation-delay: 0.2s; }
+    .wave span:nth-child(3) { animation-delay: 0.42s; }
+    .wave.paused span { animation: none; transform: scaleY(0.35); }
+
+    /* ── Bottom Floating Dock (Scrim + Mini-Player + Capsule Nav) ── */
+    .dock-scrim {
+      position: absolute; bottom: 0; left: 0; right: 0; height: 174px; z-index: 28; pointer-events: none;
+      background: linear-gradient(180deg, transparent 0%, var(--dock-fade) 68%, var(--canvas) 100%);
+    }
+    .dock {
+      position: absolute; bottom: 20px; left: 14px; right: 14px; z-index: 35;
+      display: flex; flex-direction: column; gap: 8px;
+    }
+    .mini-player {
+      display: flex; align-items: center; gap: 11px;
+      padding: 8px 10px 8px 11px; border-radius: 22px;
+      min-height: 62px;
+    }
+    .mini-progress {
+      position: absolute; left: 18px; right: 18px; bottom: 0; height: 2px;
+      background: var(--hairline); border-radius: 99px; overflow: hidden;
+    }
+    .mini-progress > i { display: block; height: 100%; background: var(--accent); }
+    .nav-capsule {
+      display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px;
+      padding: 5px; border-radius: 999px;
+    }
+    .nav-tab {
+      display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+      min-height: 46px; border-radius: 999px;
+      font-size: 10.5px; font-weight: 600; color: var(--ink-secondary);
+      transition: background 180ms, color 180ms;
+    }
+    .nav-tab.active {
+      background: var(--nav-active-bg);
+      color: var(--ink-primary);
+      box-shadow: inset 0 1px 0 rgba(255, 252, 246, 0.28);
+    }
+
+    /* ── Pills, Chips, Segmented Controls, iOS Spring Switches ── */
+    .cta-primary {
+      display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+      min-height: 44px; padding: 0 20px; border-radius: 999px;
+      background: linear-gradient(180deg, var(--accent-bright) 0%, var(--accent) 100%);
+      color: var(--accent-ink); font-size: 14px; font-weight: 600;
+      box-shadow: inset 0 1px 0 rgba(255, 244, 230, 0.34), 0 8px 20px -6px var(--accent-glow);
+      transition: transform 140ms;
+    }
+    .cta-primary:active { transform: scale(0.96); }
+    .pill-ghost {
+      display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+      min-height: 40px; padding: 0 14px; border-radius: 999px;
+      background: var(--surface-sunken); color: var(--ink-primary);
+      font-size: 12.5px; font-weight: 600; border: 1px solid var(--hairline);
+    }
+    .pill-ghost.active { background: var(--accent-soft); color: var(--accent); border-color: transparent; }
+    .seg {
+      display: flex; gap: 3px; padding: 3px; border-radius: 12px;
+      background: var(--surface-sunken); border: 1px solid var(--hairline);
+    }
+    .seg button {
+      flex: 1; min-height: 36px; border-radius: 9px;
+      font-size: 12px; font-weight: 600; color: var(--ink-secondary);
+      transition: background 150ms, color 150ms;
+    }
+    .seg button.active {
+      background: var(--surface-elevated); color: var(--ink-primary);
+      box-shadow: 0 1px 4px rgba(28, 24, 20, 0.14);
+    }
+    .switch {
+      position: relative; width: 46px; height: 28px; border-radius: 999px;
+      background: var(--surface-sunken); border: 1px solid var(--rule-strong);
+      flex-shrink: 0; transition: background 200ms, border-color 200ms;
+    }
+    .switch::after {
+      content: ''; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 999px;
+      background: #f8f4ec; box-shadow: 0 2px 5px rgba(28, 24, 20, 0.25);
+      transition: transform 220ms cubic-bezier(0.32, 1.32, 0.56, 1);
+    }
+    .switch.on { background: var(--accent); border-color: var(--accent); }
+    .switch.on::after { transform: translateX(18px); }
+    .badge {
+      display: inline-flex; align-items: center; gap: 4px;
+      font-size: 10px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase;
+      padding: 3px 8px; border-radius: 999px; white-space: nowrap; flex-shrink: 0;
+      background: var(--surface-sunken); color: var(--ink-secondary);
+    }
+    .badge.ok { background: var(--success-soft); color: var(--success); }
+    .badge.warn { background: var(--warning-soft); color: var(--warning); }
+    .badge.err { background: var(--danger-soft); color: var(--danger); }
+    .badge.accent { background: var(--accent-soft); color: var(--accent); }
+
+    /* Custom studio range sliders */
+    input[type="range"].studio-range {
+      -webkit-appearance: none; appearance: none; width: 100%; height: 28px; background: transparent; cursor: pointer;
+    }
+    input[type="range"].studio-range::-webkit-slider-runnable-track {
+      height: 4px; border-radius: 999px; background: var(--rule-strong);
+    }
+    input[type="range"].studio-range::-webkit-slider-thumb {
+      -webkit-appearance: none; width: 18px; height: 18px; border-radius: 999px; margin-top: -7px;
+      background: var(--accent); border: 2px solid var(--surface-elevated);
+      box-shadow: 0 2px 6px rgba(28, 24, 20, 0.35);
+    }
+
+    /* ── Full-Screen Player & Drive Mode Overlays ── */
+    .overlay-screen {
+      position: absolute; inset: 0; z-index: 42;
+      background: var(--canvas);
+      display: flex; flex-direction: column;
+      transform: translateY(100%); opacity: 0; pointer-events: none;
+      transition: transform 320ms cubic-bezier(0.22, 1, 0.36, 1), opacity 220ms ease;
+    }
+    .overlay-screen.open { transform: translateY(0); opacity: 1; pointer-events: auto; }
+    .player-orb {
+      position: relative; width: 76px; height: 76px; border-radius: 999px;
+      background: linear-gradient(180deg, var(--accent-bright) 0%, var(--accent) 100%);
+      color: var(--accent-ink);
+      display: flex; align-items: center; justify-content: center;
+      box-shadow: inset 0 1px 0 rgba(255,244,230,0.42), 0 12px 28px -6px var(--accent-glow);
+    }
+    .play-halo {
+      position: absolute; inset: -10px; border-radius: 999px;
+      background: radial-gradient(circle, var(--accent-glow), transparent 70%);
+      animation: pulseHalo 2.8s ease-in-out infinite; pointer-events: none;
+    }
+    .utility-strip {
+      display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px;
+      padding: 6px; border-radius: 20px;
+    }
+    .util-pill {
+      display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+      min-height: 46px; border-radius: 14px;
+      font-size: 10px; font-weight: 600; color: var(--ink-secondary);
+      transition: background 150ms, color 150ms;
+    }
+    .util-pill.active { background: var(--accent-soft); color: var(--accent); }
+    .util-pill:disabled { opacity: 0.36; cursor: not-allowed; }
+
+    /* ── L2 Liquid Glass Bottom Sheet ── */
+    .sheet-backdrop {
+      position: absolute; inset: 0; z-index: 48;
+      background: var(--scrim); opacity: 0; pointer-events: none;
+      transition: opacity 220ms ease;
+    }
+    .sheet-backdrop.open { opacity: 1; pointer-events: auto; }
+    .sheet {
+      position: absolute; left: 0; right: 0; bottom: 0; max-height: 86%;
+      z-index: 49; border-radius: 26px 26px 0 0;
+      display: flex; flex-direction: column;
+      transform: translateY(104%);
+      transition: transform 300ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .sheet.open { transform: translateY(0); }
+    .sheet-grab { width: 38px; height: 4px; border-radius: 99px; background: var(--rule-strong); margin: 10px auto 4px; flex-shrink: 0; }
+    .sheet-head {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 6px 20px 12px; border-bottom: 1px solid var(--hairline); flex-shrink: 0;
+    }
+    .sheet-body {
+      overflow-y: auto; padding: 14px 20px 30px; scrollbar-width: none;
+    }
+    .sheet-body::-webkit-scrollbar { display: none; }
+
+    /* ── Offline Banner & Toast ── */
+    .offline-pill {
+      position: absolute; top: 44px; left: 22px; right: 22px; z-index: 44;
+      display: flex; align-items: center; justify-content: center; gap: 6px;
+      padding: 6px 12px; border-radius: 999px;
+      background: var(--warning-soft); color: var(--warning);
+      border: 1px solid rgba(184, 107, 17, 0.25);
+      font-size: 11px; font-weight: 600;
+      backdrop-filter: blur(12px);
+    }
+    .toast {
+      position: absolute; left: 50%; bottom: 162px; transform: translate(-50%, 16px);
+      z-index: 58; opacity: 0; pointer-events: none;
+      display: flex; align-items: center; gap: 10px;
+      padding: 9px 14px; border-radius: 999px;
+      background: var(--ink-primary); color: var(--canvas);
+      font-size: 12px; font-weight: 600; white-space: nowrap;
+      box-shadow: 0 12px 28px rgba(18, 16, 15, 0.35);
+      transition: opacity 200ms, transform 200ms;
+    }
+    .toast.show { opacity: 1; transform: translate(-50%, 0); pointer-events: auto; }
+
+    /* ── EQ Faders ── */
+    .eq-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; margin-top: 8px; }
+    .eq-col { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+    .eq-track-wrap { position: relative; width: 32px; height: 92px; display: flex; justify-content: center; }
+    .eq-track { position: relative; width: 4px; height: 100%; border-radius: 99px; background: var(--rule-strong); }
+    .eq-fill { position: absolute; left: 0; right: 0; border-radius: 99px; background: var(--accent); }
+    .eq-range-v {
+      position: absolute; inset: 0; width: 92px; height: 32px;
+      transform: rotate(-90deg) translate(-30px, -30px);
+      opacity: 0; cursor: pointer;
+    }
+    .eq-knob {
+      position: absolute; left: 50%; width: 16px; height: 16px; border-radius: 999px;
+      transform: translate(-50%, -50%);
+      background: var(--surface-elevated); border: 2.5px solid var(--accent);
+      box-shadow: 0 2px 6px rgba(18,16,15,0.32); pointer-events: none;
+    }
+
+    /* ── Ruler Scrubber ── */
+    .ruler-wrap { position: relative; cursor: pointer; user-select: none; padding: 12px 0 4px; }
+    .ruler-needle {
+      position: absolute; top: 4px; bottom: 0; width: 2.5px; border-radius: 99px;
+      background: var(--accent); transform: translateX(-50%);
+      box-shadow: 0 0 10px var(--accent-glow);
+    }
+    .ruler-needle::before {
+      content: ''; position: absolute; top: -3px; left: 50%; transform: translateX(-50%);
+      width: 9px; height: 9px; border-radius: 999px; background: var(--accent);
+    }
+
+    /* ── Heatmap & Widgets ── */
+    .heatmap { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
+    .hm-cell { aspect-ratio: 1; border-radius: 5px; background: var(--surface-sunken); }
+    .hm-1 { background: color-mix(in srgb, var(--accent) 26%, var(--surface-sunken)); }
+    .hm-2 { background: color-mix(in srgb, var(--accent) 52%, var(--surface-sunken)); }
+    .hm-3 { background: color-mix(in srgb, var(--accent) 80%, var(--surface-sunken)); }
+    .hm-4 { background: var(--accent); }
+
+    /* Quote Card Preview */
+    .quote-stage {
+      border-radius: 16px; padding: 20px; color: #f8f1e4;
+      background: linear-gradient(150deg, #5d4635 0%, #2b211b 60%, #171210 100%);
+      display: flex; flex-direction: column; justify-content: space-between;
+      box-shadow: var(--book-shadow);
+      transition: aspect-ratio 200ms ease;
+    }
+
+    /* ── State Card (Empty / Loading / Error) ── */
+    .state-panel {
+      display: flex; flex-direction: column; align-items: center; text-align: center;
+      padding: 40px 22px; gap: 10px;
+    }
+    .shimmer {
+      background: linear-gradient(90deg, var(--surface-sunken) 25%, var(--surface-elevated) 50%, var(--surface-sunken) 75%);
+      background-size: 200% 100%; animation: shimmer 1.4s infinite; border-radius: 12px;
+    }
+    @keyframes shimmer { 0%{background-position:200% 0} 100%{background-position:-200% 0} }
+
+    /* Scale phone cleanly on laptop heights so entire floating dock shows */
+    @media (min-width: 981px) and (max-height: 900px) {
+      .workspace { padding: 14px 18px; }
+      .phone { transform: scale(0.81); transform-origin: top center; margin-bottom: -160px; }
+    }
+    /* Mobile viewport: go full-screen native */
+    @media (max-width: 980px) {
+      .workspace { display: block; padding: 0; max-width: none; }
+      .rail { display: none; }
+      .phone { width: 100%; height: 100dvh; border-radius: 0; box-shadow: none; }
+      .dynamic-island { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <div class="workspace">
+    <!-- Left Inspector Rail: Direct Screen & Sheet Jumps -->
+    <aside class="rail">
+      <h1 class="rail-brand">VibeAudio v4</h1>
+      <p class="rail-sub">Interactive UX Prototype · 4-Tier Calm IA</p>
+
+      <div class="rail-group">
+        <div class="rail-label">L0 — Primary Tabs</div>
+        <div class="rail-btns" id="railNav">
+          <button class="rail-btn active" data-jump="tab:listen">Listen (Home Sanctuary) <span>L0</span></button>
+          <button class="rail-btn" data-jump="tab:library">Library (Flat / Series / Folders) <span>L0</span></button>
+          <button class="rail-btn" data-jump="tab:notes">Notes (Marks · Quotes · Cast) <span>L0</span></button>
+          <button class="rail-btn" data-jump="tab:you">You (Stats · Studio · Tools) <span>L0</span></button>
+        </div>
+      </div>
+
+      <div class="rail-group">
+        <div class="rail-label">L1 — Full-Screen Listening</div>
+        <div class="rail-btns">
+          <button class="rail-btn" data-jump="overlay:player">Now Playing Sanctuary <span>L1</span></button>
+          <button class="rail-btn" data-jump="overlay:drive">Drive / Car Mode <span>L1</span></button>
+        </div>
+      </div>
+
+      <div class="rail-group">
+        <div class="rail-label">L2 — Liquid Glass Sheets</div>
+        <div class="rail-btns">
+          <button class="rail-btn" data-jump="sheet:audio">Audio Studio (Voice · EQ · Guard)</button>
+          <button class="rail-btn" data-jump="sheet:sleep">Sleep Dial &amp; Gestures</button>
+          <button class="rail-btn" data-jump="sheet:subai">Subtitles (EN/HI/Hinglish) &amp; AI</button>
+          <button class="rail-btn" data-jump="sheet:chapters">Chapters · Files · Page Match</button>
+          <button class="rail-btn" data-jump="sheet:mark">Bookmark · Clip · Quote Card</button>
+          <button class="rail-btn" data-jump="sheet:history">History Rescue Log (~50)</button>
+          <button class="rail-btn" data-jump="sheet:details">Book Details &amp; Metadata Diff</button>
+        </div>
+      </div>
+
+      <div class="rail-group">
+        <div class="rail-label">L3 — Power Sub-Pages</div>
+        <div class="rail-btns">
+          <button class="rail-btn" data-jump="sheet:models">AI Model Pack Manager</button>
+          <button class="rail-btn" data-jump="sheet:opus">Storage &amp; MP3→Opus Converter</button>
+          <button class="rail-btn" data-jump="sheet:integrations">Cast · Tasker · BT · Widgets</button>
+          <button class="rail-btn" data-jump="sheet:backup">USB &amp; XML/JSON Backup</button>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Center Phone Stage -->
+    <main class="phone-stage">
+      <div class="phone" id="phone">
+        <div class="status-bar">
+          <span class="mono" style="font-size:11.5px;">9:41</span>
+          <div class="dynamic-island"></div>
+          <span style="display:flex;align-items:center;gap:4px;font-size:10.5px;">5G · 82%</span>
+        </div>
+
+        <div id="offlineBanner" class="offline-pill" style="display:none;">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M1 1l22 22"/><path d="M16.72 11.06A10.94 10.94 0 0 1 19 12.55M5 12.55a10.94 10.94 0 0 1 5.17-2.39M10.71 5.05A16 16 0 0 1 22.58 9M1.42 9a15.91 15.91 0 0 1 4.7-2.88M8.53 16.11a6 6 0 0 1 6.95 0M12 20h.01"/></svg>
+          Offline — local playback works seamlessly
+        </div>
+
+        <!-- L0 Main Scroll Area -->
+        <div class="view-scroll" id="viewRoot"></div>
+
+        <!-- Bottom Scrim + Floating Mini-Player + 4-Tab Capsule -->
+        <div class="dock-scrim"></div>
+        <div class="dock">
+          <div class="mini-player liquid-glass" id="miniPlayer" role="button" aria-label="Open Now Playing">
+            <div class="jacket mini cover-meditations" style="width:36px;height:50px;"></div>
+            <div style="flex:1;min-width:0;">
+              <div class="serif line-1" style="font-size:14.5px;font-weight:600;">Meditations</div>
+              <div class="mono line-1" style="font-size:10.5px;color:var(--ink-secondary);" id="miniSub">Ch. 12 · -33:50 · 1.25×</div>
+            </div>
+            <div class="wave paused" id="miniWave" style="color:var(--accent);margin-right:2px;"><span></span><span></span><span></span></div>
+            <button class="icon-orb" id="miniRewind" aria-label="Rewind 15 seconds">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><text x="12" y="15.2" font-size="7.2" text-anchor="middle" fill="currentColor" stroke="none" font-family="JetBrains Mono,monospace" font-weight="700">15</text></svg>
+            </button>
+            <button class="icon-orb" id="miniPlay" aria-label="Play or pause" style="background:var(--accent);color:var(--accent-ink);min-width:38px;min-height:38px;width:38px;height:38px;">
+              <svg id="miniPlayIcon" width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M7 5v14l11-7z"/></svg>
+            </button>
+            <div class="mini-progress"><i id="miniProg" style="width:26%;"></i></div>
+          </div>
+
+          <nav class="nav-capsule liquid-glass" aria-label="Primary navigation">
+            <button class="nav-tab active" data-tab="listen">
+              <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>
+              Listen
+            </button>
+            <button class="nav-tab" data-tab="library">
+              <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M4 19.5V5a2 2 0 0 1 2-2h3v18H6a2 2 0 0 1-2-1.5Z"/><path d="M9 3h5v18H9z"/><path d="m14 5 5-1 2 16-5 1z"/></svg>
+              Library
+            </button>
+            <button class="nav-tab" data-tab="notes">
+              <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M6 3h12a1 1 0 0 1 1 1v17l-7-4-7 4V4a1 1 0 0 1 1-1z"/></svg>
+              Notes
+            </button>
+            <button class="nav-tab" data-tab="you">
+              <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>
+              You
+            </button>
+          </nav>
+        </div>
+
+        <!-- L1 Now Playing Sanctuary -->
+        <section class="overlay-screen" id="playerScreen" aria-label="Now Playing">
+          <div class="aurora">
+            <div class="blob blob-1" style="background:rgba(169,112,72,0.34);"></div>
+            <div class="blob blob-2" style="background:rgba(194,78,25,0.22);"></div>
+            <div class="blob blob-3" style="background:rgba(82,66,54,0.30);"></div>
+          </div>
+          <div style="position:relative;z-index:2;display:flex;flex-direction:column;height:100%;padding:44px 20px 26px;">
+            <div style="display:flex;align-items:center;justify-content:space-between;">
+              <button class="icon-orb" data-close-overlay="player" aria-label="Minimize player">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 9 6 6 6-6"/></svg>
+              </button>
+              <button style="display:flex;align-items:center;gap:6px;white-space:nowrap;" data-open-sheet="details" title="Progress fingerprint resilient to rename/move">
+                <span style="width:7px;height:7px;border-radius:999px;background:var(--success);display:inline-block;flex-shrink:0;"></span>
+                <span class="eyebrow">Now Listening</span>
+              </button>
+              <div style="display:flex;align-items:center;">
+                <button class="icon-orb" id="lockBtn" aria-label="Lock seek controls" title="Lock accidental seek taps">
+                  <svg id="lockIcon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+                </button>
+                <button class="icon-orb" data-open-sheet="details" aria-label="Book options and metadata">
+                  <svg width="19" height="19" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>
+                </button>
+              </div>
+            </div>
+
+            <!-- Cover Artwork (tap toggles Live Subtitles) -->
+            <div style="display:flex;flex-direction:column;align-items:center;margin:14px 0 16px;position:relative;">
+              <button data-open-sheet="subai" aria-label="Tap cover for live subtitles" style="position:relative;">
+                <div class="jacket lg cover-meditations" style="width:196px;height:278px;">
+                  <div class="eyebrow" style="color:rgba(248,241,228,0.68);font-size:9px;">Penguin Classics · Unabridged</div>
+                  <div>
+                    <div class="jacket-title" style="font-size:27px;">Meditations</div>
+                    <div style="font-family:var(--font-display);font-style:italic;font-size:13px;opacity:0.86;margin-top:4px;">Marcus Aurelius</div>
+                  </div>
+                  <div class="jacket-author">Trans. Gregory Hays</div>
+                  <div class="ribbon"></div>
+                </div>
+              </button>
+              <div id="rewindFeedback" class="badge accent" style="margin-top:12px;display:none;">
+                Rewound 12s after 18m pause · <button id="undoRewind" style="text-decoration:underline;font-weight:700;">Undo</button>
+              </div>
+            </div>
+
+            <!-- Metadata -->
+            <div style="display:flex;align-items:flex-end;justify-content:space-between;gap:8px;margin-bottom:6px;">
+              <div style="min-width:0;">
+                <div class="eyebrow line-1" style="margin-bottom:4px;color:var(--accent);">Book IV · Ch. 12 — The Citadel Within</div>
+                <div class="serif line-1" style="font-size:29px;font-weight:600;line-height:1.08;">Meditations</div>
+                <div class="serif" style="font-style:italic;font-size:14.5px;color:var(--ink-secondary);">Marcus Aurelius · Narr. Duncan Steen</div>
+              </div>
+              <button class="badge ok" data-open-sheet="chapters" title="Offline cached · M4B chapters">M4B · Offline</button>
+            </div>
+
+            <!-- 48-Tick Graduated Precision Scrubber -->
+            <div class="ruler-wrap" id="ruler" aria-label="Seek timeline ruler">
+              <svg id="rulerSvg" viewBox="0 0 350 34" style="width:100%;height:34px;display:block;"></svg>
+              <div class="ruler-needle" id="rulerNeedle" style="left:25.3%;"></div>
+            </div>
+            <div style="display:flex;align-items:center;justify-content:space-between;margin-top:4px;margin-bottom:14px;">
+              <span class="mono" style="font-size:11.5px;color:var(--ink-secondary);" id="elapsedTxt">14:22</span>
+              <button class="mono" id="readoutBtn" title="Tap to cycle remaining-time format" style="font-size:11px;color:var(--ink-tertiary);padding:3px 8px;border-radius:999px;background:var(--surface-sunken);">-33:50 left · 1.25×</button>
+            </div>
+
+            <!-- Transport Controls -->
+            <div style="display:flex;align-items:center;justify-content:space-between;padding:0 4px;margin-bottom:18px;">
+              <button class="icon-orb seek-ctrl" id="prevChBtn" aria-label="Previous chapter">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><path d="M6 5h2v14H6zM19 5v14L9 12z"/></svg>
+              </button>
+              <button class="icon-orb seek-ctrl" id="rewBtn" aria-label="Rewind 15s (hold for 60s)" title="Tap -15s · Hold -60s">
+                <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><text x="12" y="15.3" font-size="6.8" text-anchor="middle" fill="currentColor" stroke="none" font-family="JetBrains Mono,monospace" font-weight="700">15</text></svg>
+              </button>
+              <div style="position:relative;">
+                <div class="play-halo" id="bigHalo"></div>
+                <button class="player-orb" id="bigPlayBtn" aria-label="Play or pause">
+                  <svg id="bigPlayIcon" width="28" height="28" viewBox="0 0 24 24" fill="currentColor"><path d="M7 5v14l11-7z"/></svg>
+                </button>
+              </div>
+              <button class="icon-orb seek-ctrl" id="fwdBtn" aria-label="Forward 30s (hold for 120s)" title="Tap +30s · Hold +120s">
+                <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/><text x="12" y="15.3" font-size="6.8" text-anchor="middle" fill="currentColor" stroke="none" font-family="JetBrains Mono,monospace" font-weight="700">30</text></svg>
+              </button>
+              <button class="icon-orb seek-ctrl" id="nextChBtn" aria-label="Next chapter">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><path d="M16 5h2v14h-2zM5 5v14l10-7z"/></svg>
+              </button>
+            </div>
+
+            <!-- Calm 5-Pill Utility Bar -->
+            <div class="utility-strip liquid-glass">
+              <button class="util-pill" data-open-sheet="audio" id="pillSpeed">
+                <span class="mono" style="font-size:12.5px;font-weight:700;color:var(--ink-primary);">1.25×</span>
+                <span>Studio</span>
+              </button>
+              <button class="util-pill" data-open-sheet="sleep" id="pillSleep">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
+                <span id="sleepPillTxt">Sleep</span>
+              </button>
+              <button class="util-pill" data-open-sheet="subai">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 12h4M13 12h4M7 15h10"/></svg>
+                <span>CC · HI</span>
+              </button>
+              <button class="util-pill active" data-open-sheet="subai" data-subtab="ai">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/></svg>
+                <span>Ask AI</span>
+              </button>
+              <button class="util-pill" id="quickMarkBtn">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M6 3h12a1 1 0 0 1 1 1v17l-7-4-7 4V4a1 1 0 0 1 1-1z"/></svg>
+                <span>Mark</span>
+              </button>
+            </div>
+
+            <!-- Quiet Footer Peek -->
+            <div style="display:flex;align-items:center;justify-content:space-between;margin-top:auto;padding-top:10px;border-top:1px solid var(--hairline);">
+              <button data-open-sheet="chapters" class="eyebrow" style="min-height:44px;display:flex;align-items:center;">Chapters · Files · Page Match</button>
+              <div style="display:flex;gap:2px;">
+                <button class="icon-orb" data-open-sheet="history" aria-label="History rescue log" title="History Rescue Log">
+                  <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M12 7v5l3 2"/></svg>
+                </button>
+                <button class="icon-orb" data-open-overlay="drive" aria-label="Open Drive Mode" title="Drive Mode">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.5"/><path d="M12 14.5V21M3.5 9.5l6.5 1.5M20.5 9.5L14 11"/></svg>
+                </button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- L1 Drive Mode -->
+        <section class="overlay-screen" id="driveScreen" aria-label="Drive Mode">
+          <div class="aurora">
+            <div class="blob blob-1" style="background:rgba(232,155,84,0.20);"></div>
+            <div class="blob blob-3" style="background:rgba(120,76,46,0.22);"></div>
+          </div>
+          <div style="position:relative;z-index:2;flex:1;display:flex;flex-direction:column;justify-content:space-between;padding:56px 24px 36px;text-align:center;">
+            <div>
+              <div style="display:inline-flex;align-items:center;gap:6px;margin-bottom:8px;">
+                <span style="width:7px;height:7px;border-radius:999px;background:var(--accent);"></span>
+                <span class="eyebrow">Drive Mode · Screen Awake</span>
+              </div>
+              <div class="serif" style="font-size:32px;font-weight:600;">Meditations</div>
+              <div class="mono" style="font-size:13px;color:var(--ink-secondary);margin-top:4px;">Book IV · Ch. 12 · -33:50 left · 1.25×</div>
+            </div>
+
+            <div style="display:flex;flex-direction:column;align-items:center;gap:28px;">
+              <div style="position:relative;">
+                <div class="play-halo" style="inset:-18px;"></div>
+                <button class="player-orb" id="drivePlayBtn" style="width:136px;height:136px;" aria-label="Play or pause">
+                  <svg id="drivePlayIcon" width="46" height="46" viewBox="0 0 24 24" fill="currentColor"><path d="M7 5v14l11-7z"/></svg>
+                </button>
+              </div>
+
+              <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;width:100%;">
+                <button class="paper-group" id="driveRew" style="min-height:94px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;font-weight:700;font-size:19px;">
+                  <span class="mono">-15s</span>
+                  <span class="eyebrow" style="font-size:9.5px;">Hold -60s</span>
+                </button>
+                <button class="paper-group" id="driveFwd" style="min-height:94px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;font-weight:700;font-size:19px;">
+                  <span class="mono">+30s</span>
+                  <span class="eyebrow" style="font-size:9.5px;">Hold +120s</span>
+                </button>
+              </div>
+
+              <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;width:100%;">
+                <button class="pill-ghost" style="min-height:60px;" id="driveMark">Add Bookmark</button>
+                <button class="pill-ghost" style="min-height:60px;" data-open-sheet="history">Undo Jump</button>
+              </div>
+            </div>
+
+            <button class="pill-ghost" data-close-overlay="drive" style="min-height:48px;width:100%;border-color:var(--rule-strong);">Exit Drive Mode</button>
+          </div>
+        </section>
+
+        <!-- L2 Liquid Glass Bottom Sheet -->
+        <div class="sheet-backdrop" id="sheetBackdrop"></div>
+        <section class="sheet liquid-glass-sheet" id="sheet" aria-modal="true" role="dialog">
+          <div class="sheet-grab"></div>
+          <div class="sheet-head">
+            <div>
+              <div class="eyebrow" id="sheetEyebrow">Studio</div>
+              <div class="serif" id="sheetTitle" style="font-size:23px;font-weight:600;">Audio Studio</div>
+            </div>
+            <button class="icon-orb tinted" id="sheetClose" aria-label="Close sheet">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6 6 18M6 6l12 12"/></svg>
+            </button>
+          </div>
+          <div class="sheet-body" id="sheetBody"></div>
+        </section>
+
+        <div class="toast" id="toast"></div>
+        <div class="gesture-bar"></div>
+      </div>
+    </main>
+
+    <!-- Right Inspector Rail: Theme, Blur, Motion & State Simulator -->
+    <aside class="rail">
+      <div class="rail-label" style="margin-top:0;">Appearance &amp; Optics</div>
+      <div class="rail-seg" id="themeSeg">
+        <button class="active" data-theme-set="light">Paper</button>
+        <button data-theme-set="dark">Charcoal</button>
+        <button data-theme-set="amoled">AMOLED</button>
+      </div>
+
+      <div class="rail-group">
+        <div class="rail-label">Liquid Glass Blur</div>
+        <div class="rail-seg rail-seg-2" id="blurSeg">
+          <button class="active" data-blur-set="on">Optical Blur</button>
+          <button data-blur-set="off">Solid (Battery)</button>
+        </div>
+      </div>
+
+      <div class="rail-group">
+        <div class="rail-label">Motion Accessibility</div>
+        <div class="rail-seg rail-seg-2" id="motionSeg">
+          <button class="active" data-motion-set="full">Full</button>
+          <button data-motion-set="reduced">Reduced</button>
+        </div>
+      </div>
+
+      <div class="rail-group">
+        <div class="rail-label">Simulate Edge State</div>
+        <div class="rail-chip-grid" id="stateChips">
+          <button class="rail-chip active" data-state-set="normal">Normal</button>
+          <button class="rail-chip" data-state-set="empty">Empty</button>
+          <button class="rail-chip" data-state-set="loading">Loading</button>
+          <button class="rail-chip" data-state-set="offline">Offline</button>
+          <button class="rail-chip" data-state-set="error">Error</button>
+        </div>
+        <p class="rail-note">Tests how the current L0 screen handles empty states, scanning shimmer, offline local playback, and missing/corrupt files.</p>
+      </div>
+
+      <div class="rail-group">
+        <div class="rail-label">Quick Try Tips</div>
+        <ul style="margin:0;padding-left:16px;font-size:11.5px;color:var(--ink-secondary);line-height:1.55;">
+          <li>Tap <b>-33:50 left</b> on Player to cycle all 6 readout formats.</li>
+          <li>Drag the <b>5 EQ faders</b> — Bezier curve recalculates live.</li>
+          <li>Switch <b>EN / हिन्दी / Hinglish</b> subtitles &amp; tap any line to seek.</li>
+          <li>Ask the <b>Spoiler-Free AI</b> a question (hard-locked to 14:22).</li>
+          <li>Test the <b>Opus converter</b> backup checkbox safety gate.</li>
+        </ul>
+      </div>
+    </aside>
+  </div>
+
+  <script>
+    /* ──────────────────────────────────────────────────────────────
+       VibeAudio v4 — Interactive State Store
+       ────────────────────────────────────────────────────────────── */
+    const BOOKS = [
+      { id:'med', title:'Meditations', author:'Marcus Aurelius', narr:'Duncan Steen', cover:'cover-meditations', series:'Stoic Canon', order:1, status:'started', source:'Local', pct:26, left:'-33:50', dur:'9h 12m', ch:'Ch. 12', discs:0, ribbon:true, tags:['Philosophy','Classic'], fmt:'M4B' },
+      { id:'god', title:'गोदान (Godan)', author:'Munshi Premchand', narr:'Ankit Tiwari', cover:'cover-godan', series:'Hindi Classics', order:1, status:'started', source:'Local', pct:58, left:'-4h 12m', dur:'11h 40m', ch:'Ch. 19', discs:3, ribbon:true, tags:['Hindi','Fiction'], fmt:'MP3' },
+      { id:'ras', title:'रश्मिरथी (Rashmirathi)', author:'Ramdhari Singh Dinkar', narr:'Piyush Mishra', cover:'cover-rashmirathi', series:'Epic Poetry', order:1, status:'new', source:'ABS', pct:0, left:'4h 05m', dur:'4h 05m', ch:'Sarga 1', discs:0, ribbon:false, tags:['Poetry','Hindi'], fmt:'OPUS' },
+      { id:'sid', title:'Siddhartha', author:'Hermann Hesse', narr:'Grover Gardner', cover:'cover-siddhartha', series:'Eastern Thought', order:1, status:'finished', source:'OPDS', pct:100, left:'Finished', dur:'4h 58m', ch:'Done', discs:0, ribbon:false, tags:['Classic'], fmt:'M4B' },
+      { id:'kar', title:'Brothers Karamazov', author:'Fyodor Dostoevsky', narr:'Luke Thompson', cover:'cover-karamazov', series:'Russian Masters', order:2, status:'new', source:'WebDAV', pct:0, left:'37h 10m', dur:'37h 10m', ch:'Book I', discs:4, ribbon:false, tags:['Novel'], fmt:'M4B' },
+      { id:'mad', title:'मधुशाला (Madhushala)', author:'H. R. Bachchan', narr:'Self / Archive', cover:'cover-madhushala', series:'Epic Poetry', order:2, status:'started', source:'Local', pct:41, left:'-1h 02m', dur:'1h 45m', ch:'Track 6', discs:0, ribbon:true, tags:['Poetry','Hindi'], fmt:'M4A' },
+    ];
+
+    const SUBS = {
+      en: [
+        { t: 842, txt: 'You have power over your mind — not outside events.' },
+        { t: 851, txt: 'Realize this, and you will find quiet strength.' },
+        { t: 862, txt: 'Look within: the citadel of reason needs no walls.' },
+        { t: 874, txt: 'Waste no more time arguing what a good person should be. Be one.' },
+        { t: 888, txt: 'Very little is needed to make a happy life; it is all within.' },
+      ],
+      hi: [
+        { t: 842, txt: 'बाहरी घटनाओं पर नहीं, केवल अपने मन पर तुम्हारा अधिकार है।' },
+        { t: 851, txt: 'इसे समझ लो, और तुम्हें भीतर एक शांत शक्ति मिल जाएगी।' },
+        { t: 862, txt: 'भीतर देखो: विवेक के इस दुर्ग को किसी दीवार की आवश्यकता नहीं।' },
+        { t: 874, txt: 'अच्छा इंसान कैसा हो, इस पर बहस छोड़ो — स्वयं वैसा बन जाओ।' },
+        { t: 888, txt: 'संतुष्ट जीवन के लिए बहुत कम चाहिए; वह सब तुम्हारे भीतर है।' },
+      ],
+      hinglish: [
+        { t: 842, txt: 'Bahari ghatnaon par nahi, sirf apne mann par tumhara control hai.' },
+        { t: 851, txt: 'Ise samajh lo, aur andar ek shaant taqat mil jaayegi.' },
+        { t: 862, txt: 'Andar dekho: vivek ke is qile ko kisi deewar ki zaroorat nahi.' },
+        { t: 874, txt: 'Accha insaan kaisa ho, behas chhodo — khud waisa ban jaao.' },
+        { t: 888, txt: 'Khushhal zindagi ke liye bahut kam chahiye; sab andar hi hai.' },
+      ],
+    };
+
+    const MODEL_PACKS = [
+      { id:'en-hi-bal', name:'English + Hindi Balanced', size:'152 MB', note:'Whisper Small · Best daily driver', status:'installed', active:true },
+      { id:'en-hi-hq', name:'English + Hindi Accurate', size:'357 MB', note:'Whisper Medium-int8 · Higher Hindi accuracy', status:'available', active:false },
+      { id:'hi-pure', name:'Pure Hindi (Devanagari)', size:'164 MB', note:'Tuned for literary Hindi & matras', status:'available', active:false },
+      { id:'hinglish-fast', name:'Hinglish Roman (Fast)', size:'81 MB', note:'Low RAM · Conversational Roman script', status:'installed', active:false },
+      { id:'hinglish-hq', name:'Hinglish Roman (High Acc)', size:'595 MB', note:'Best for mixed podcasts & commentary', status:'available', active:false },
+      { id:'hi-heavy', name:'Heavy Hindi Overnight', size:'848 MB', note:'Batch chapter .srt overnight only', status:'available', active:false },
+      { id:'denoise', name:'Studio Noise Reducer', size:'8.2 MB', note:'Neural cleanup for vintage recordings', status:'installed', active:true },
+    ];
+
+    const TASKER_INTENTS = [
+      'vibeaudio.action.PLAY','vibeaudio.action.PAUSE','vibeaudio.action.TOGGLE',
+      'vibeaudio.action.SEEK_FWD','vibeaudio.action.SEEK_REW','vibeaudio.action.NEXT_CHAPTER',
+      'vibeaudio.action.PREV_CHAPTER','vibeaudio.action.ADD_BOOKMARK','vibeaudio.action.SET_SPEED',
+      'vibeaudio.action.SLEEP_START','vibeaudio.action.SLEEP_CANCEL','vibeaudio.action.DRIVE_MODE',
+      'vibeaudio.action.AI_RECAP_30M','vibeaudio.action.SYNC_NOW'
+    ];
+
+    const S = {
+      tab: 'listen',
+      state: 'normal', // normal | empty | loading | offline | error
+      playing: false,
+      elapsed: 862,    // 14:22
+      duration: 3400,  // 56:40 total
+      speed: 1.25,
+      savedSpeed: 1.0,
+      pitch: 0,
+      silence: 'Gentle',
+      voiceBoost: true,
+      volBoost: 4,
+      eq: [-2, 1, 4, 3, 1], // 60, 230, 910, 4k, 14k Hz (±15 dB)
+      mono: false,
+      balance: 0,
+      denoise: 'Light',
+      repeat: 'Off',
+      skipIntro: 12,
+      skipOutro: 8,
+      btKeepalive: true,
+      callPause: true,
+      wiredAuto: true,
+      readoutIdx: 0,
+      locked: false,
+      sleepMin: 30,
+      sleepSchedule: true,
+      shakeWindow: 'Fadeout',
+      flipPause: true,
+      libView: 'flat',   // flat | series | folders
+      libStatus: 'all',  // all | started | new | finished
+      libSrc: 'All',
+      libQuery: '',
+      notesTab: 'bookmarks',
+      subScript: 'en',
+      subCached: true,
+      subSearch: '',
+      subAiTab: 'transcript',
+      audioTab: 'voice',
+      chapTab: 'chapters',
+      markTab: 'bookmark',
+      quoteAspect: '4:5',
+      quoteWatermark: true,
+      rawUseFilename: false,
+      deleteBookmarked: false,
+      opusBackupOk: false,
+      opusBattery: 40,
+      opusProgress: 0,
+      opusRunning: false,
+      metaPreview: false,
+      chat: [
+        { role:'ai', txt:'Spoiler wall locked at <b>14:22</b> (Book IV · Ch. 12). Ask about characters, quotes, or the last 30 minutes — zero future chapters read.' }
+      ],
+      history: [
+        { ev:'Paused', detail:'Auto-rewind armed (+12s)', t:'14:22', ago:'2m ago' },
+        { ev:'Bookmark', detail:'“The citadel of reason”', t:'14:22', ago:'6m ago' },
+        { ev:'Chapter', detail:'Entered Book IV · Ch. 12', t:'00:00', ago:'16m ago' },
+        { ev:'Seek +30s', detail:'Skipped short pause', t:'08:40', ago:'21m ago' },
+        { ev:'Speed', detail:'1.0× → 1.25× (saved)', t:'04:12', ago:'28m ago' },
+      ],
+      bookmarks: [
+        { id:1, book:'Meditations', t:'14:22', sec:862, title:'Inner citadel quote', note:'Look within: the citadel of reason needs no walls.', file:'med_b4_c12.m4b' },
+        { id:2, book:'गोदान (Godan)', t:'22:08', sec:1328, title:'Hori’s debt monologue', note:'Strong narration turn in Disc 2.', file:'godan_cd2_04.mp3' },
+      ],
+      characters: [
+        { name:'Marcus Aurelius', role:'Author / Emperor', first:'00:00', book:'Meditations', note:'Reflects privately on duty while campaigning.' },
+        { name:'Rusticus', role:'Stoic Mentor', first:'06:18', book:'Meditations', note:'Taught discipline of character over rhetoric.' },
+        { name:'Hori', role:'Protagonist', first:'01:12', book:'गोदान (Godan)', note:'Idealistic peasant farmer navigating feudal debt.' },
+      ],
+      queue: ['god', 'ras', 'kar'],
+    };
+
+    const $ = id => document.getElementById(id);
+    const fmt = sec => {
+      sec = Math.max(0, Math.round(sec));
+      const m = Math.floor(sec / 60), s = sec % 60;
+      return `${String(m).padStart(2,'0')}:${String(s).padStart(2,'0')}`;
+    };
+
+    let toastTimer;
+    function toast(msg, undoLabel, onUndo) {
+      const el = $('toast');
+      el.innerHTML = `<span>${msg}</span>${undoLabel ? `<button id="toastUndo" style="color:var(--accent-bright);font-weight:700;">${undoLabel}</button>` : ''}`;
+      el.classList.add('show');
+      if (undoLabel && onUndo) $('toastUndo').onclick = () => { onUndo(); el.classList.remove('show'); };
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => el.classList.remove('show'), 2800);
+    }
+
+    function updateReadout() {
+      const remRaw = Math.max(0, S.duration - S.elapsed);
+      const remAdj = remRaw / S.speed;
+      const pct = Math.round((S.elapsed / S.duration) * 100);
+      const formats = [
+        `-${fmt(remAdj)} left · ${S.speed.toFixed(2).replace(/\.00$/,'')}×`,
+        `-8h 26m book left`,
+        `${pct}% of Ch. 12`,
+        `File 12 / 24`,
+        `${fmt(S.elapsed)} / ${fmt(S.duration)}`,
+        `Time hidden`
+      ];
+      $('readoutBtn').textContent = formats[S.readoutIdx % formats.length];
+      $('elapsedTxt').textContent = fmt(S.elapsed);
+      $('miniSub').textContent = `Ch. 12 · -${fmt(remAdj)} · ${S.speed}×`;
+      $('miniProg').style.width = `${(S.elapsed / S.duration) * 100}%`;
+      $('rulerNeedle').style.left = `${(S.elapsed / S.duration) * 100}%`;
+      $('pillSpeed').querySelector('span').textContent = `${S.speed}×`;
+      $('sleepPillTxt').textContent = S.sleepMin ? `${S.sleepMin}m` : 'Sleep';
+    }
+
+    function drawRuler() {
+      const svg = $('rulerSvg');
+      let d = '';
+      // Intro/outro subtle tint zones
+      d += `<rect x="0" y="18" width="10" height="8" rx="2" fill="var(--warning)" opacity="0.35"/>`;
+      d += `<rect x="342" y="18" width="8" height="8" rx="2" fill="var(--warning)" opacity="0.35"/>`;
+      const n = 48;
+      for (let i = 0; i < n; i++) {
+        const x = 3 + i * (344 / (n - 1));
+        const tall = i % 6 === 0 ? 18 : i % 3 === 0 ? 12 : 7;
+        const y1 = 26 - tall;
+        const passed = i / (n - 1) <= S.elapsed / S.duration;
+        d += `<line x1="${x.toFixed(1)}" y1="${y1}" x2="${x.toFixed(1)}" y2="26" stroke="${passed ? 'var(--accent)' : 'var(--ink-tertiary)'}" stroke-opacity="${passed ? 0.95 : 0.45}" stroke-width="${i%6===0?1.8:1.2}" stroke-linecap="round"/>`;
+      }
+      // Bookmark dots
+      d += `<circle cx="91" cy="31" r="2.3" fill="var(--accent)"/>`;
+      d += `<circle cx="198" cy="31" r="2.1" fill="var(--success)"/>`;
+      d += `<circle cx="272" cy="31" r="2.1" fill="var(--ink-tertiary)" opacity="0.6"/>`;
+      svg.innerHTML = d;
+    }
+
+    let playTick;
+    function setPlaying(p) {
+      S.playing = p;
+      const playSvg = `<path d="M7 5v14l11-7z"/>`;
+      const pauseSvg = `<rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/>`;
+      $('miniPlayIcon').innerHTML = p ? pauseSvg : playSvg;
+      $('bigPlayIcon').innerHTML = p ? pauseSvg : playSvg;
+      $('drivePlayIcon').innerHTML = p ? pauseSvg : playSvg;
+      $('miniWave').classList.toggle('paused', !p);
+      $('bigHalo').style.opacity = p ? '1' : '0.35';
+      clearInterval(playTick);
+      if (p) {
+        playTick = setInterval(() => {
+          S.elapsed = Math.min(S.duration, S.elapsed + S.speed);
+          updateReadout(); drawRuler();
+        }, 1000);
+      } else {
+        $('rewindFeedback').style.display = 'inline-flex';
+      }
+    }
+
+    function jacketHtml(b, size='md') {
+      const w = size==='hero' ? 116 : size==='lg' ? 104 : size==='sm' ? 54 : 96;
+      const h = size==='hero' ? 168 : size==='lg' ? 152 : size==='sm' ? 80 : 140;
+      const fs = size==='hero' ? 16 : size==='sm' ? 9.5 : 13.5;
+      return `<div class="jacket ${size==='hero'?'lg':''} ${size==='sm'?'mini':''} ${b.discs && size!=='sm'?'has-disc':''} ${b.cover}" style="width:${w}px;height:${h}px;">
+        ${b.discs ? `<span class="disc-badge">${b.discs} Discs</span>` : ''}
+        <div class="jacket-title" style="font-size:${fs}px;">${size==='sm'?'':b.title}</div>
+        <div class="jacket-author">${size==='sm'?'':b.author.split(' ').slice(-1)[0]}</div>
+        ${b.ribbon && size!=='sm' ? `<div class="ribbon"></div>` : ''}
+      </div>`;
+    }
+
+    /* ── Edge State Helper ── */
+    function renderEdgeState() {
+      if (S.state === 'loading') {
+        return `<div style="display:flex;flex-direction:column;gap:14px;padding-top:12px;">
+          <div class="shimmer" style="height:28px;width:55%;"></div>
+          <div class="shimmer" style="height:186px;width:100%;border-radius:20px;"></div>
+          <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px;">
+            <div class="shimmer" style="height:130px;"></div><div class="shimmer" style="height:130px;"></div><div class="shimmer" style="height:130px;"></div>
+          </div>
+          <div class="eyebrow" style="text-align:center;margin-top:6px;">Scanning local SAF folders &amp; catalog…</div>
+        </div>`;
+      }
+      if (S.state === 'empty') {
+        return `<div class="state-panel">
+          <div style="width:60px;height:60px;border-radius:999px;background:var(--accent-soft);color:var(--accent);display:flex;align-items:center;justify-content:center;">
+            <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 19.5V5a2 2 0 0 1 2-2h12v18H6a2 2 0 0 1-2-1.5z"/><path d="M8 7h8M8 11h5"/></svg>
+          </div>
+          <div class="serif" style="font-size:24px;font-weight:600;">Your shelf is quiet</div>
+          <p style="font-size:13px;color:var(--ink-secondary);max-width:260px;margin:0 0 8px;">Mount a local M4B/MP3 folder (zero file copying) or connect Audiobookshelf / OPDS.</p>
+          <button class="cta-primary" onclick="toast('Android SAF folder picker opened')">Mount local folder</button>
+          <button class="pill-ghost" onclick="setState('normal')">Restore sample shelf</button>
+        </div>`;
+      }
+      if (S.state === 'error') {
+        return `<div class="state-panel">
+          <span class="badge err">Playback &amp; Storage Warning</span>
+          <div class="serif" style="font-size:22px;font-weight:600;">Loose .m4b &amp; missing file</div>
+          <p style="font-size:13px;color:var(--ink-secondary);max-width:270px;margin:0;">1 file moved or unreadable (<b>godan_cd2_04.mp3</b>) and 1 loose <code>.m4b</code> sits in your root folder. Fingerprinted progress is safe.</p>
+          <div style="display:flex;flex-direction:column;gap:8px;width:100%;margin-top:8px;">
+            <button class="cta-primary" onclick="toast('Relinked via audio fingerprint!')">Relink by fingerprint</button>
+            <button class="pill-ghost" onclick="toast('Battery optimization guide opened')">Fix battery restriction</button>
+          </div>
+        </div>`;
+      }
+      return null;
+    }
+
+    /* ── L0 Screens ── */
+    function renderListen() {
+      const hero = BOOKS[0];
+      return `
+        <div style="display:flex;align-items:flex-end;justify-content:space-between;margin-bottom:16px;">
+          <div>
+            <div class="eyebrow">Tuesday · 29 Dec</div>
+            <h2 class="serif" style="font-size:36px;font-weight:600;line-height:1.0;margin:4px 0 0;">Sanctuary</h2>
+          </div>
+          <div style="display:flex;gap:4px;">
+            <button class="icon-orb tinted" onclick="setTab('library')" aria-label="Search library">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+            </button>
+            <button class="icon-orb tinted" onclick="cycleTheme()" aria-label="Toggle theme">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
+            </button>
+          </div>
+        </div>
+
+        <!-- Asymmetric Editorial Hero Spread (unclipped shadow) -->
+        <section style="position:relative;padding:14px 0 22px;">
+          <div class="aurora" style="inset:-16px -22px -6px;opacity:0.42;mask-image:linear-gradient(180deg,transparent 0%,#000 18%,#000 72%,transparent 100%);-webkit-mask-image:linear-gradient(180deg,transparent 0%,#000 18%,#000 72%,transparent 100%);">
+            <div class="blob blob-1" style="background:rgba(169,63,16,0.28);width:200px;height:200px;"></div>
+            <div class="blob blob-2" style="background:rgba(115,90,68,0.24);width:180px;height:180px;"></div>
+          </div>
+          <div style="position:relative;z-index:2;display:flex;gap:18px;align-items:center;">
+            <button onclick="openOverlay('player')" aria-label="Open Meditations">${jacketHtml(hero,'hero')}</button>
+            <div style="flex:1;min-width:0;">
+              <div class="eyebrow" style="color:var(--accent);">Currently Listening</div>
+              <div class="serif" style="font-size:28px;font-weight:600;line-height:1.05;margin-top:4px;">Meditations</div>
+              <div class="serif" style="font-style:italic;font-size:14px;color:var(--ink-secondary);margin-top:2px;">Marcus Aurelius</div>
+              <div style="height:3px;border-radius:99px;background:var(--rule-strong);margin:12px 0 6px;overflow:hidden;">
+                <div style="width:26%;height:100%;background:var(--accent);"></div>
+              </div>
+              <div class="mono" style="font-size:11px;color:var(--ink-tertiary);margin-bottom:12px;">Ch. 12 · -33:50 · 1.25×</div>
+              <div style="display:flex;gap:8px;align-items:center;">
+                <button class="cta-primary" onclick="openOverlay('player');setPlaying(true);">Resume</button>
+                <button class="icon-orb tinted" onclick="openSheet('subai','ai')" title="Spoiler-Free Recap" aria-label="Spoiler-free recap">
+                  <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="2"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/></svg>
+                </button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <hr class="hairline-rule" style="margin:6px 0 18px;" />
+
+        <!-- Picked Up (Quick-Switch Started Books) -->
+        <div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:10px;">
+          <h3 class="serif" style="font-size:22px;font-weight:600;margin:0;">Picked Up</h3>
+          <button style="font-size:12px;font-weight:600;color:var(--accent);" onclick="setTab('library')">Library</button>
+        </div>
+        <div class="h-scroll">
+          ${BOOKS.filter(b=>b.status==='started').map(b => `
+            <button onclick="openOverlay('player')" style="width:104px;text-align:left;flex-shrink:0;">
+              ${jacketHtml(b,'lg')}
+              <div class="serif line-1" style="font-size:13.5px;font-weight:600;margin-top:9px;">${b.title}</div>
+              <div class="mono line-1" style="font-size:10.5px;color:var(--ink-tertiary);">${b.left}</div>
+            </button>
+          `).join('')}
+        </div>
+
+        <hr class="hairline-rule" />
+
+        <!-- On This Phone (1-col calm stacked M4B rows) -->
+        <div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:10px;">
+          <h3 class="serif" style="font-size:22px;font-weight:600;margin:0;">On This Phone</h3>
+          <span class="badge ok">SAF In-Place</span>
+        </div>
+        <div class="paper-group">
+          ${BOOKS.filter(b=>b.source==='Local').slice(0,2).map(b => `
+            <button class="paper-row" onclick="openOverlay('player')">
+              ${jacketHtml(b,'sm')}
+              <div style="flex:1;min-width:0;">
+                <div class="serif line-1" style="font-size:15.5px;font-weight:600;">${b.title}</div>
+                <div style="font-size:12px;color:var(--ink-secondary);font-style:italic;" class="line-1">${b.author}</div>
+                <div class="mono" style="font-size:10.5px;color:var(--ink-tertiary);margin-top:3px;">${b.fmt} · ${b.dur}${b.discs?` · ${b.discs} Discs merged`:''}</div>
+              </div>
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--ink-tertiary)" stroke-width="2"><path d="m9 18 6-6-6-6"/></svg>
+            </button>
+          `).join('')}
+        </div>
+
+        <!-- Subtle Up Next Queue Peek -->
+        <div style="margin-top:20px;display:flex;align-items:center;justify-content:space-between;padding:12px 15px;border-radius:16px;background:var(--accent-soft);">
+          <div>
+            <div class="eyebrow" style="color:var(--accent);">Up Next Queue</div>
+            <div class="serif" style="font-size:15px;font-weight:600;">गोदान → रश्मिरथी → Karamazov</div>
+          </div>
+          <button style="font-size:12px;font-weight:700;color:var(--accent);" onclick="setTab('library')">Edit</button>
+        </div>
+      `;
+    }
+
+    function renderLibrary() {
+      const list = BOOKS.filter(b => {
+        if (S.libStatus !== 'all' && b.status !== S.libStatus) return false;
+        if (S.libSrc !== 'All' && b.source !== S.libSrc) return false;
+        if (S.libQuery && !(b.title + b.author + b.narr).toLowerCase().includes(S.libQuery.toLowerCase())) return false;
+        return true;
+      });
+      return `
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;">
+          <h2 class="serif" style="font-size:32px;font-weight:600;margin:0;">Library</h2>
+          <button class="badge accent" style="min-height:32px;padding:0 11px;" onclick="toast('SAF folder picker opened')">+ Mount Folder</button>
+        </div>
+
+        <!-- Multi-field Search -->
+        <div style="display:flex;align-items:center;gap:8px;padding:0 13px;min-height:44px;border-radius:14px;background:var(--surface-sunken);border:1px solid var(--hairline);margin-bottom:12px;">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--ink-tertiary)" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <input id="libSearch" value="${S.libQuery}" placeholder="Search title, author, narrator…" style="flex:1;background:none;border:none;font-size:13px;outline:none;"/>
+        </div>
+
+        <!-- View Mode: Flat / Series / Folders -->
+        <div class="seg" style="margin-bottom:12px;">
+          ${['flat','series','folders'].map(v=>`<button class="${S.libView===v?'active':''}" onclick="S.libView='${v}';render();">${v==='flat'?'Flat':v==='series'?'Series':'Folders'}</button>`).join('')}
+        </div>
+
+        <!-- Lifecycle Underline Tabs -->
+        <div style="display:flex;gap:18px;border-bottom:1px solid var(--hairline);margin-bottom:10px;">
+          ${['all','started','new','finished'].map(s=>`
+            <button onclick="S.libStatus='${s}';render();" style="padding:8px 0 9px;font-size:12.5px;font-weight:600;text-transform:capitalize;color:${S.libStatus===s?'var(--ink-primary)':'var(--ink-tertiary)'};border-bottom:2px solid ${S.libStatus===s?'var(--accent)':'transparent'};">${s}</button>
+          `).join('')}
+        </div>
+
+        <!-- Source Filter Pills -->
+        <div class="h-scroll" style="gap:6px;margin-bottom:12px;">
+          ${['All','Local','ABS','OPDS','WebDAV'].map(src=>`<button class="pill-ghost ${S.libSrc===src?'active':''}" style="min-height:34px;font-size:11.5px;padding:0 12px;flex-shrink:0;" onclick="S.libSrc='${src}';render();">${src}</button>`).join('')}
+        </div>
+
+        ${S.libView === 'flat' ? `
+          <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:14px 12px;">
+            ${list.map(b => `
+              <button onclick="openOverlay('player')" style="text-align:left;min-width:0;">
+                ${jacketHtml(b,'md').replace('width:96px;height:140px;','width:100%;aspect-ratio:2/3;')}
+                <div class="serif line-1" style="font-size:12.5px;font-weight:600;margin-top:6px;">${b.title}</div>
+                <div class="line-1" style="font-size:10.5px;color:var(--ink-tertiary);">${b.source}${b.discs?' · Merged':''}</div>
+              </button>
+            `).join('')}
+          </div>
+        ` : S.libView === 'series' ? `
+          <div class="paper-group">
+            ${['Stoic Canon','Hindi Classics','Epic Poetry','Russian Masters'].map(sr => `
+              <button class="paper-row" onclick="openSheet('details')">
+                <div>
+                  <div class="serif" style="font-size:16px;font-weight:600;">${sr}</div>
+                  <div class="mono" style="font-size:11px;color:var(--ink-tertiary);">${sr==='Epic Poetry'?'2 books · Ordered':sr==='Russian Masters'?'Book 2 · 4 Discs':'1 book'}</div>
+                </div>
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--ink-tertiary)" stroke-width="2"><path d="m9 18 6-6-6-6"/></svg>
+              </button>
+            `).join('')}
+          </div>
+        ` : `
+          <div class="paper-group">
+            <button class="paper-row" onclick="toast('Folder opened')"><div><div style="font-size:14px;font-weight:600;">/Audiobooks/Hindi/</div><div class="mono" style="font-size:10.5px;color:var(--ink-tertiary);">Godan (CD1–CD3 merged) · Madhushala</div></div><span class="badge ok">Local</span></button>
+            <button class="paper-row" onclick="toast('Folder opened')"><div><div style="font-size:14px;font-weight:600;">/Audiobooks/Philosophy/</div><div class="mono" style="font-size:10.5px;color:var(--ink-tertiary);">Meditations.m4b · Fingerprint OK</div></div><span class="badge">M4B</span></button>
+            <button class="paper-row" onclick="openSheet('opus')"><div><div style="font-size:14px;font-weight:600;">/Audiobooks/Inbox/</div><div class="mono" style="font-size:10.5px;color:var(--warning);">⚠ 1 loose .m4b in root folder</div></div><span class="badge warn">Fix</span></button>
+          </div>
+        `}
+
+        <button class="pill-ghost" style="width:100%;margin-top:16px;min-height:44px;color:var(--danger);" onclick="openSheet('details')">Safe Delete Finished Files…</button>
+      `;
+    }
+
+    function renderNotes() {
+      return `
+        <h2 class="serif" style="font-size:32px;font-weight:600;margin:0 0 12px;">Notes Vault</h2>
+        <div class="seg" style="margin-bottom:14px;">
+          ${[['bookmarks','Marks'],['quotes','Quotes'],['characters','Cast'],['docs','Docs']].map(([k,l])=>`<button class="${S.notesTab===k?'active':''}" onclick="S.notesTab='${k}';render();">${l}</button>`).join('')}
+        </div>
+
+        ${S.notesTab==='bookmarks' ? `
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+            <span class="eyebrow">${S.bookmarks.length} Bookmarks</span>
+            <button class="pill-ghost" style="min-height:34px;font-size:11px;" onclick="openSheet('mark','bookmark')">+ Add w/ Preview</button>
+          </div>
+          <div class="paper-group">
+            ${S.bookmarks.map(bm => `
+              <button class="paper-row" onclick="openSheet('mark','bookmark')">
+                <div style="flex:1;min-width:0;">
+                  <div class="serif" style="font-size:15.5px;font-weight:600;">${bm.title}</div>
+                  <div style="font-size:12px;color:var(--ink-secondary);font-style:italic;" class="line-1">“${bm.note}”</div>
+                  <div class="mono" style="font-size:10.5px;color:var(--ink-tertiary);margin-top:3px;">${bm.book} · ${bm.t} · ${bm.file}</div>
+                </div>
+                <span class="badge accent">Edit</span>
+              </button>
+            `).join('')}
+          </div>
+          <button class="pill-ghost" style="width:100%;margin-top:12px;" onclick="openSheet('mark','clip')">Export 15–60s Audio Clip (.m4a / .opus)</button>
+        ` : S.notesTab==='quotes' ? `
+          <div class="quote-stage" style="aspect-ratio:${S.quoteAspect.replace(':','/')};margin-bottom:14px;">
+            <div class="eyebrow" style="color:rgba(248,241,228,0.68);">Meditations · Book IV · Ch. 12</div>
+            <div class="serif" style="font-size:20px;line-height:1.3;">“Look within: the citadel of reason needs no walls.”</div>
+            <div style="display:flex;justify-content:space-between;align-items:center;">
+              <span style="font-size:12px;font-style:italic;opacity:0.85;">Marcus Aurelius</span>
+              ${S.quoteWatermark?`<span class="eyebrow" style="font-size:9px;color:rgba(248,241,228,0.55);">VibeAudio</span>`:''}
+            </div>
+          </div>
+          <button class="cta-primary" style="width:100%;" onclick="openSheet('mark','quote')">Customize Quote Card (Ratio &amp; Watermark)</button>
+        ` : S.notesTab==='characters' ? `
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+            <span class="eyebrow">Glossary · Zero Spoilers</span>
+            <button class="pill-ghost" style="min-height:34px;font-size:11px;" onclick="toast('Imported 4 characters from finished Book I!')">Import from Series</button>
+          </div>
+          <div class="paper-group">
+            ${S.characters.map(c => `
+              <div class="paper-row" style="align-items:flex-start;">
+                <div style="flex:1;">
+                  <div class="serif" style="font-size:16px;font-weight:600;">${c.name} <span style="font-family:var(--font-ui);font-size:11px;font-weight:500;color:var(--ink-tertiary);">· ${c.role}</span></div>
+                  <div style="font-size:12px;color:var(--ink-secondary);margin-top:2px;">${c.note}</div>
+                  <div class="mono" style="font-size:10px;color:var(--accent);margin-top:4px;">First heard ${c.first} · ${c.book}</div>
+                </div>
+              </div>
+            `).join('')}
+          </div>
+        ` : `
+          <div class="paper-group">
+            <button class="paper-row" onclick="toast('Opened companion PDF')"><div><div style="font-size:14px;font-weight:600;">Meditations_Notes.pdf</div><div class="mono" style="font-size:10.5px;color:var(--ink-tertiary);">4.2 MB · Companion PDF</div></div><span class="badge">Open</span></button>
+            <button class="paper-row" onclick="toast('Opened EPUB reader')"><div><div style="font-size:14px;font-weight:600;">Godan_Text.epub</div><div class="mono" style="font-size:10.5px;color:var(--ink-tertiary);">1.8 MB · Synchronized text</div></div><span class="badge">EPUB</span></button>
+            <button class="paper-row" onclick="openSheet('chapters','match')"><div><div style="font-size:14px;font-weight:600;">Physical Book Page Match</div><div class="mono" style="font-size:10.5px;color:var(--ink-tertiary);">Page # / Total or ISBN → timestamp</div></div><span class="badge accent">Jump</span></button>
+          </div>
+        `}
+      `;
+    }
+
+    function renderYou() {
+      const hm = [0,1,2,3,1,4,2, 2,3,4,1,2,3,4, 0,1,3,4,3,2,1, 3,4,2,4,3,1,2];
+      return `
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;">
+          <h2 class="serif" style="font-size:32px;font-weight:600;margin:0;">You</h2>
+          <span class="badge ok">100% Local Stats</span>
+        </div>
+
+        <!-- Time Saved Hero Card -->
+        <div class="paper-group" style="padding:18px;margin-bottom:16px;">
+          <div class="eyebrow" style="color:var(--accent);">Time Saved (Speed + Smart Speed)</div>
+          <div class="serif" style="font-size:38px;font-weight:600;line-height:1.05;margin-top:4px;">18h 42m</div>
+          <div class="mono" style="font-size:11.5px;color:var(--ink-secondary);margin-top:4px;">124.5h listened · 19-day streak · +4h 18m silence cut</div>
+          <!-- Monthly Bars SVG -->
+          <svg viewBox="0 0 300 54" style="width:100%;height:54px;margin:14px 0 8px;">
+            ${[22,31,18,40,46,35,50,38,44,29,48,42].map((h,i)=>`<rect x="${i*25+4}" y="${52-h}" width="16" height="${h}" rx="4" fill="${i===11?'var(--accent)':'var(--rule-strong)'}"/>`).join('')}
+          </svg>
+          <div class="eyebrow" style="margin-bottom:6px;">Last 28 Days Heatmap</div>
+          <div class="heatmap">${hm.map(v=>`<div class="hm-cell ${v?`hm-${v}`:''}"></div>`).join('')}</div>
+        </div>
+
+        <!-- L3 System Groups -->
+        <div class="eyebrow" style="margin:0 0 8px 4px;">Studio &amp; Device</div>
+        <div class="paper-group" style="margin-bottom:16px;">
+          <button class="paper-row" onclick="openSheet('models')"><div><div style="font-size:14.5px;font-weight:600;">On-Device AI Model Packs</div><div class="mono" style="font-size:10.5px;color:var(--ink-tertiary);">EN+HI Balanced active · 241 MB used</div></div><span class="badge accent">Manage</span></button>
+          <button class="paper-row" onclick="openSheet('opus')"><div><div style="font-size:14.5px;font-weight:600;">Storage &amp; MP3 → 32 kbps Opus</div><div class="mono" style="font-size:10.5px;color:var(--ink-tertiary);">1.42 GB saved · .nomedia On</div></div><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--ink-tertiary)" stroke-width="2"><path d="m9 18 6-6-6-6"/></svg></button>
+          <button class="paper-row" onclick="openSheet('integrations')"><div><div style="font-size:14.5px;font-weight:600;">Integrations, Hardware &amp; Widgets</div><div class="mono" style="font-size:10.5px;color:var(--ink-tertiary);">Cast · Auto · Tasker (14) · BT · Wear OS</div></div><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--ink-tertiary)" stroke-width="2"><path d="m9 18 6-6-6-6"/></svg></button>
+          <button class="paper-row" onclick="openSheet('backup')"><div><div style="font-size:14.5px;font-weight:600;">Backup &amp; Restore</div><div class="mono" style="font-size:10.5px;color:var(--ink-tertiary);">USB incremental · XML / JSON portable</div></div><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--ink-tertiary)" stroke-width="2"><path d="m9 18 6-6-6-6"/></svg></button>
+        </div>
+
+        <div class="eyebrow" style="margin:0 0 8px 4px;">Appearance &amp; Language</div>
+        <div class="paper-group">
+          <div class="paper-row" style="flex-direction:column;align-items:stretch;gap:8px;">
+            <span style="font-size:14px;font-weight:600;">Theme Palette</span>
+            <div class="seg">
+              <button onclick="setTheme('light')" class="${document.documentElement.dataset.theme==='light'?'active':''}">Warm Paper</button>
+              <button onclick="setTheme('dark')" class="${document.documentElement.dataset.theme==='dark'?'active':''}">Charcoal</button>
+              <button onclick="setTheme('amoled')" class="${document.documentElement.dataset.theme==='amoled'?'active':''}">AMOLED</button>
+            </div>
+          </div>
+          <div class="paper-row"><span style="font-size:14px;font-weight:500;">Disable Glass Blur (AMOLED battery)</span><button class="switch ${document.documentElement.dataset.blur==='off'?'on':''}" onclick="setBlur(document.documentElement.dataset.blur==='on'?'off':'on')"></button></div>
+          <div class="paper-row"><span style="font-size:14px;font-weight:500;">Portrait Orientation Lock</span><button class="switch on" onclick="this.classList.toggle('on')"></button></div>
+          <div class="paper-row"><span style="font-size:14px;font-weight:500;">App Language</span><span class="badge">EN / हिन्दी</span></div>
+        </div>
+      `;
+    }
+
+    function render() {
+      const edge = renderEdgeState();
+      $('offlineBanner').style.display = S.state === 'offline' ? 'flex' : 'none';
+      const html = edge || (S.tab==='listen' ? renderListen() : S.tab==='library' ? renderLibrary() : S.tab==='notes' ? renderNotes() : renderYou());
+      $('viewRoot').innerHTML = html;
+
+      document.querySelectorAll('.nav-tab').forEach(b => b.classList.toggle('active', b.dataset.tab === S.tab));
+      document.querySelectorAll('#railNav .rail-btn').forEach(b => b.classList.toggle('active', b.dataset.jump === `tab:${S.tab}`));
+
+      const si = $('libSearch');
+      if (si) si.oninput = e => { S.libQuery = e.target.value; render(); };
+      updateReadout();
+    }
+
+    /* ── L2/L3 Liquid Glass Sheets ── */
+    function eqSvgPath() {
+      // Linear ±15 dB → y=12 (+15) to y=60 (-15), center y=36 (0 dB)
+      const xs = [18, 86, 155, 224, 292];
+      const ys = S.eq.map(db => 36 - (db / 15) * 24);
+      let d = `M ${xs[0]} ${ys[0]}`;
+      for (let i = 0; i < xs.length - 1; i++) {
+        const cx = (xs[i] + xs[i+1]) / 2;
+        d += ` C ${cx} ${ys[i]}, ${cx} ${ys[i+1]}, ${xs[i+1]} ${ys[i+1]}`;
+      }
+      return { line: d, area: `${d} L ${xs[4]} 68 L ${xs[0]} 68 Z`, xs, ys };
+    }
+
+    function renderSheet(kind) {
+      const body = $('sheetBody');
+      const setHead = (eye, title) => { $('sheetEyebrow').textContent = eye; $('sheetTitle').textContent = title; };
+
+      if (kind === 'audio') {
+        setHead('Audio Engine', 'Audio Studio');
+        const g = eqSvgPath();
+        const freqs = ['60Hz','230Hz','910Hz','4kHz','14kHz'];
+        body.innerHTML = `
+          <div class="seg" style="margin-bottom:14px;">
+            ${[['voice','Voice'],['eq','5-Band EQ'],['res','Resilience']].map(([k,l])=>`<button class="${S.audioTab===k?'active':''}" onclick="S.audioTab='${k}';renderSheet('audio');">${l}</button>`).join('')}
+          </div>
+          ${S.audioTab==='voice' ? `
+            <div class="paper-group" style="padding:14px;margin-bottom:12px;">
+              <div style="display:flex;justify-content:space-between;align-items:center;">
+                <span class="eyebrow">Speed Ruler (0.5×–3.0×)</span>
+                <button class="badge accent" onclick="const t=S.speed;S.speed=S.savedSpeed;S.savedSpeed=t;updateReadout();renderSheet('audio');">Swap ↔ ${S.savedSpeed}× · Now ${S.speed}×</button>
+              </div>
+              <input type="range" class="studio-range" min="0.5" max="3.0" step="0.05" value="${S.speed}" oninput="S.speed=parseFloat(this.value);updateReadout();this.nextElementSibling.querySelector('b').textContent=S.speed+'×';"/>
+              <div class="mono" style="display:flex;justify-content:space-between;font-size:11px;color:var(--ink-tertiary);"><span>0.5×</span><b>${S.speed}×</b><span>3.0×</span></div>
+              <div style="display:flex;gap:6px;margin-top:10px;flex-wrap:wrap;">
+                ${[0.85,1.0,1.25,1.5,1.75,2.0].map(sp=>`<button class="pill-ghost ${S.speed===sp?'active':''}" style="min-height:34px;padding:0 10px;font-size:11.5px;" onclick="S.speed=${sp};updateReadout();renderSheet('audio');">${sp}×</button>`).join('')}
+              </div>
+            </div>
+            <div class="paper-group" style="padding:14px;margin-bottom:12px;">
+              <div style="display:flex;justify-content:space-between;"><span style="font-size:13.5px;font-weight:600;">Independent Voice Pitch</span><span class="mono" style="font-size:12px;">${S.pitch>0?'+':''}${S.pitch} st</span></div>
+              <input type="range" class="studio-range" min="-6" max="6" step="1" value="${S.pitch}" oninput="S.pitch=+this.value;renderSheet('audio');"/>
+              <div style="display:flex;justify-content:space-between;margin-top:8px;"><span style="font-size:13.5px;font-weight:600;">Volume Boost (Anti-Clip)</span><span class="mono" style="font-size:12px;color:var(--success);">+${S.volBoost} dB · Safe</span></div>
+              <input type="range" class="studio-range" min="0" max="15" step="1" value="${S.volBoost}" oninput="S.volBoost=+this.value;renderSheet('audio');"/>
+            </div>
+            <div class="paper-group" style="padding:14px;">
+              <div style="display:flex;justify-content:space-between;margin-bottom:8px;"><span class="eyebrow">Smart Speed · Skip Silence</span><span class="mono" style="font-size:10.5px;color:var(--success);">Est. 18m saved</span></div>
+              <div class="seg">${['Off','Gentle','Normal','Aggr.'].map(l=>`<button class="${S.silence===l?'active':''}" onclick="S.silence='${l}';renderSheet('audio');">${l}</button>`).join('')}</div>
+              <div class="paper-row" style="padding:12px 0 0;border:0;"><span style="font-size:13.5px;font-weight:500;">Voice Boost (Dynamic Leveling)</span><button class="switch ${S.voiceBoost?'on':''}" onclick="S.voiceBoost=!S.voiceBoost;renderSheet('audio');"></button></div>
+            </div>
+          ` : S.audioTab==='eq' ? `
+            <div class="paper-group" style="padding:14px;margin-bottom:12px;">
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+                <div style="display:flex;gap:5px;flex-wrap:wrap;">
+                  ${[['Voice',[-2,1,4,3,1]],['Flat',[0,0,0,0,0]],['Night',[-4,0,3,2,-2]],['Warm',[4,2,0,1,2]]].map(([n,arr])=>`<button class="badge" onclick="S.eq=[${arr}];renderSheet('audio');">${n}</button>`).join('')}
+                </div>
+                <button style="font-size:11px;font-weight:600;color:var(--accent);" onclick="toast('Saved EQ preset for Meditations')">Save</button>
+              </div>
+              <svg viewBox="0 0 310 72" style="width:100%;height:72px;">
+                <defs><linearGradient id="eqg" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="var(--accent)" stop-opacity="0.32"/><stop offset="100%" stop-color="var(--accent)" stop-opacity="0.02"/></linearGradient></defs>
+                <line x1="12" y1="36" x2="298" y2="36" stroke="var(--rule-strong)" stroke-dasharray="3 4"/>
+                <path d="${g.area}" fill="url(#eqg)"/>
+                <path d="${g.line}" fill="none" stroke="var(--accent)" stroke-width="2.4" stroke-linecap="round"/>
+                ${g.xs.map((x,i)=>`<circle cx="${x}" cy="${g.ys[i]}" r="3.4" fill="var(--surface-elevated)" stroke="var(--accent)" stroke-width="2"/>`).join('')}
+              </svg>
+              <div class="eq-grid">
+                ${S.eq.map((db,i)=>{
+                  const pct = 50 - (db/15)*44;
+                  const top = Math.min(50,pct), h = Math.abs(pct-50);
+                  return `<div class="eq-col">
+                    <span class="mono" style="font-size:10px;color:var(--ink-secondary);">${db>0?'+':''}${db}</span>
+                    <div class="eq-track-wrap">
+                      <div class="eq-track"><div class="eq-fill" style="top:${top}%;height:${h}%;"></div></div>
+                      <div class="eq-knob" style="top:${pct}%;"></div>
+                      <input type="range" class="eq-range-v" min="-15" max="15" step="1" value="${db}" oninput="S.eq[${i}]=+this.value;renderSheet('audio');"/>
+                    </div>
+                    <span class="mono" style="font-size:9.5px;color:var(--ink-tertiary);">${freqs[i]}</span>
+                  </div>`;
+                }).join('')}
+              </div>
+            </div>
+            <div class="paper-group">
+              <div class="paper-row" style="flex-direction:column;align-items:stretch;gap:6px;">
+                <span class="eyebrow">Neural Noise Reduction</span>
+                <div class="seg">${['Off','Light','Studio'].map(m=>`<button class="${S.denoise===m?'active':''}" onclick="S.denoise='${m}';renderSheet('audio');">${m}</button>`).join('')}</div>
+              </div>
+              <div class="paper-row"><span style="font-size:13.5px;">Mono Downmix</span><button class="switch ${S.mono?'on':''}" onclick="S.mono=!S.mono;renderSheet('audio');"></button></div>
+              <div class="paper-row" style="flex-direction:column;align-items:stretch;gap:4px;">
+                <div style="display:flex;justify-content:space-between;"><span style="font-size:13.5px;">Left / Right Balance</span><span class="mono" style="font-size:11px;">${S.balance===0?'Center':S.balance<0?`L ${-S.balance}`:`R ${S.balance}`}</span></div>
+                <input type="range" class="studio-range" min="-10" max="10" value="${S.balance}" oninput="S.balance=+this.value;renderSheet('audio');"/>
+              </div>
+            </div>
+          ` : `
+            <div class="paper-group">
+              <div class="paper-row"><div><div style="font-size:13.5px;font-weight:600;">Per-Book Skip Intro / Outro</div><div class="mono" style="font-size:10.5px;color:var(--ink-tertiary);">Trim start ${S.skipIntro}s · end ${S.skipOutro}s</div></div><button class="badge accent" onclick="S.skipIntro=(S.skipIntro+5)%30;renderSheet('audio');drawRuler();">+5s Intro</button></div>
+              <div class="paper-row" style="flex-direction:column;align-items:stretch;gap:6px;">
+                <span class="eyebrow">Repeat Mode (File / Book)</span>
+                <div class="seg">${['Off','File 2×','Book 3×','Book ∞'].map(r=>`<button class="${S.repeat===r?'active':''}" onclick="S.repeat='${r}';renderSheet('audio');">${r}</button>`).join('')}</div>
+              </div>
+              <div class="paper-row"><div><div style="font-size:13.5px;">Dynamic Auto-Rewind</div><div class="mono" style="font-size:10.5px;color:var(--ink-tertiary);">2–30s scaled by pause duration</div></div><span class="badge ok">Active</span></div>
+              <div class="paper-row"><div><div style="font-size:13.5px;">Prevent BT Word Clipping</div><div class="mono" style="font-size:10.5px;color:var(--ink-tertiary);">Subtle silent keepalive noise</div></div><button class="switch ${S.btKeepalive?'on':''}" onclick="S.btKeepalive=!S.btKeepalive;renderSheet('audio');"></button></div>
+              <div class="paper-row"><span style="font-size:13.5px;">Pause on calls &amp; auto-resume</span><button class="switch ${S.callPause?'on':''}" onclick="S.callPause=!S.callPause;renderSheet('audio');"></button></div>
+              <div class="paper-row"><span style="font-size:13.5px;">Auto-play on wired headset</span><button class="switch ${S.wiredAuto?'on':''}" onclick="S.wiredAuto=!S.wiredAuto;renderSheet('audio');"></button></div>
+            </div>
+          `}
+        `;
+      }
+
+      if (kind === 'sleep') {
+        setHead('Timer & Sensors', 'Sleep & Gestures');
+        const C = 2 * Math.PI * 72;
+        const frac = Math.min(1, S.sleepMin / 90);
+        body.innerHTML = `
+          <div style="display:flex;justify-content:center;margin:4px 0 12px;">
+            <svg viewBox="0 0 180 180" style="width:176px;height:176px;">
+              <circle cx="90" cy="90" r="72" fill="none" stroke="var(--rule-strong)" stroke-width="8"/>
+              <circle cx="90" cy="90" r="72" fill="none" stroke="var(--accent)" stroke-width="8" stroke-linecap="round"
+                transform="rotate(-90 90 90)" stroke-dasharray="${C.toFixed(1)}" stroke-dashoffset="${(C*(1-frac)).toFixed(1)}"/>
+              <circle cx="90" cy="90" r="58" fill="none" stroke="var(--ink-tertiary)" stroke-opacity="0.45" stroke-width="2" stroke-dasharray="2 28.37"/>
+              <text x="90" y="92" text-anchor="middle" fill="var(--ink-primary)" font-family="JetBrains Mono,monospace" font-size="28" font-weight="600">${S.sleepMin||'Off'}</text>
+              <text x="90" y="112" text-anchor="middle" fill="var(--ink-tertiary)" font-family="Inter,sans-serif" font-size="10.5" letter-spacing="1.4">${S.sleepMin?'MINUTES':'INACTIVE'}</text>
+            </svg>
+          </div>
+          <div style="display:flex;flex-wrap:wrap;gap:6px;justify-content:center;margin-bottom:14px;">
+            ${[5,10,15,20,30,45,60,75,90].map(m=>`<button class="pill-ghost ${S.sleepMin===m?'active':''}" style="min-height:36px;padding:0 12px;" onclick="S.sleepMin=${m};updateReadout();renderSheet('sleep');">${m}m</button>`).join('')}
+            <button class="pill-ghost" style="min-height:36px;" onclick="S.sleepMin=34;updateReadout();toast('Set to End of chapter')">End of ch</button>
+          </div>
+          <div style="display:flex;gap:8px;margin-bottom:16px;">
+            <button class="cta-primary" style="flex:1;" onclick="S.sleepMin+=5;updateReadout();renderSheet('sleep');">+5m Extend</button>
+            <button class="pill-ghost" onclick="S.sleepMin=0;updateReadout();renderSheet('sleep');">Cancel</button>
+          </div>
+          <div class="eyebrow" style="margin:0 0 6px 4px;">Schedule &amp; Physical Gestures</div>
+          <div class="paper-group">
+            <div class="paper-row"><div><div style="font-size:13.5px;">Scheduled Window</div><div class="mono" style="font-size:10.5px;color:var(--ink-tertiary);">22:30 – 06:30 · Off in Android Auto</div></div><button class="switch ${S.sleepSchedule?'on':''}" onclick="S.sleepSchedule=!S.sleepSchedule;renderSheet('sleep');"></button></div>
+            <div class="paper-row"><div><div style="font-size:13.5px;">Shake to Reset Timer</div><div class="mono" style="font-size:10.5px;color:var(--ink-tertiary);">Active: ${S.shakeWindow} · Med sensitivity</div></div><button class="badge accent" onclick="S.shakeWindow=S.shakeWindow==='Always'?'Fadeout':'Always';renderSheet('sleep');">${S.shakeWindow}</button></div>
+            <div class="paper-row"><span style="font-size:13.5px;">Flip face-down pause / up resume</span><button class="switch ${S.flipPause?'on':''}" onclick="S.flipPause=!S.flipPause;renderSheet('sleep');"></button></div>
+            <div class="paper-row"><span style="font-size:13.5px;">Tilt L/R action</span><span class="badge">Seek ±15s</span></div>
+            <div class="paper-row"><span style="font-size:13.5px;">Fadeout &amp; headset chimes</span><span class="badge ok">Soft Bell</span></div>
+          </div>
+        `;
+      }
+
+      if (kind === 'subai') {
+        setHead('Synchronized · On-Device', 'Subtitles & AI');
+        const lines = SUBS[S.subScript].filter(l => !S.subSearch || l.txt.toLowerCase().includes(S.subSearch.toLowerCase()));
+        body.innerHTML = `
+          <div class="seg" style="margin-bottom:12px;">
+            <button class="${S.subAiTab==='transcript'?'active':''}" onclick="S.subAiTab='transcript';renderSheet('subai');">Transcript</button>
+            <button class="${S.subAiTab==='ai'?'active':''}" onclick="S.subAiTab='ai';renderSheet('subai');">Spoiler-Free AI</button>
+          </div>
+          ${S.subAiTab==='transcript' ? `
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:10px;flex-wrap:wrap;">
+              <div class="seg" style="flex:1;">
+                ${[['en','EN'],['hi','हिन्दी'],['hinglish','Hinglish']].map(([k,l])=>`<button class="${S.subScript===k?'active':''}" onclick="S.subScript='${k}';renderSheet('subai');">${l}</button>`).join('')}
+              </div>
+              <button class="badge ${S.subCached?'ok':'warn'}" onclick="S.subCached=!S.subCached;renderSheet('subai');">${S.subCached?'Cached .srt · 0% CPU':'Live Lookahead'}</button>
+            </div>
+            <div style="display:flex;gap:6px;margin-bottom:10px;">
+              <input value="${S.subSearch}" placeholder="Search transcript…" oninput="S.subSearch=this.value;renderSheet('subai');" style="flex:1;padding:0 12px;min-height:38px;border-radius:10px;background:var(--surface-sunken);border:1px solid var(--hairline);font-size:12.5px;"/>
+              <button class="pill-ghost" style="min-height:38px;font-size:11px;" onclick="toast('Imported .srt file')">Import .srt</button>
+            </div>
+            <div class="paper-group">
+              ${lines.map(l => {
+                const active = Math.abs(S.elapsed - l.t) < 8;
+                return `<button class="paper-row" onclick="S.elapsed=${l.t};updateReadout();drawRuler();renderSheet('subai');" style="align-items:flex-start;background:${active?'var(--accent-soft)':'transparent'};">
+                  <span class="mono" style="font-size:10.5px;color:${active?'var(--accent)':'var(--ink-tertiary)'};margin-top:3px;">${fmt(l.t)}</span>
+                  <span class="${S.subScript==='hi'?'deva':'serif'}" style="flex:1;font-size:15px;font-weight:${active?600:400};">${l.txt}</span>
+                </button>`;
+              }).join('')}
+            </div>
+            <div style="display:flex;justify-content:space-between;margin-top:12px;">
+              <button class="pill-ghost" style="font-size:11.5px;" onclick="toast('Pre-generating full Ch. 12 .srt offline…')">Pre-gen Chapter .srt</button>
+              <button class="pill-ghost" style="font-size:11.5px;" onclick="openSheet('models')">Model Packs</button>
+            </div>
+          ` : `
+            <div class="badge ok" style="margin-bottom:10px;">Temporal Wall · Strictly ≤ ${fmt(S.elapsed)} (Zero Spoilers)</div>
+            <div style="display:flex;flex-direction:column;gap:8px;margin-bottom:12px;">
+              ${S.chat.map(m => `<div style="padding:11px 14px;border-radius:16px;font-size:13px;line-height:1.45;background:${m.role==='user'?'var(--accent)':'var(--surface-elevated)'};color:${m.role==='user'?'var(--accent-ink)':'var(--ink-primary)'};border:1px solid ${m.role==='user'?'transparent':'var(--hairline)'};align-self:${m.role==='user'?'flex-end':'stretch'};">${m.txt}</div>`).join('')}
+            </div>
+            <div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px;">
+              <button class="pill-ghost" style="min-height:34px;font-size:11.5px;" onclick="askAi('Who is this character?')">Who is this character?</button>
+              <button class="pill-ghost" style="min-height:34px;font-size:11.5px;" onclick="askAi('Recap last 30 min')">Recap last 30 min</button>
+              <button class="pill-ghost" style="min-height:34px;font-size:11.5px;" onclick="askAi('Find quote about citadel')">Quote: citadel</button>
+            </div>
+            <div style="display:flex;gap:8px;">
+              <input id="aiInput" placeholder="Ask up to ${fmt(S.elapsed)}…" style="flex:1;padding:0 12px;min-height:42px;border-radius:12px;background:var(--surface-sunken);border:1px solid var(--hairline);font-size:13px;"/>
+              <button class="cta-primary" onclick="askAi($('aiInput').value||'Recap last 30 min')">Ask</button>
+            </div>
+          `}
+        `;
+      }
+
+      if (kind === 'chapters') {
+        setHead('Structure & Sync', 'Chapters & Page Match');
+        body.innerHTML = `
+          <div class="seg" style="margin-bottom:12px;">
+            ${[['chapters','Chapters'],['files','Raw Files'],['match','Page Match']].map(([k,l])=>`<button class="${S.chapTab===k?'active':''}" onclick="S.chapTab='${k}';renderSheet('chapters');">${l}</button>`).join('')}
+          </div>
+          ${S.chapTab==='chapters' ? `
+            <div class="paper-group">
+              ${[['Book IV · Ch. 11','M4B','48:10',false],['Book IV · Ch. 12 — The Citadel Within','M4B','56:40 · -33:50 left',true],['Book IV · Ch. 13','ID3','41:15',false],['Bonus Essay','CUE','19:02',false],['OverDrive Marker','Libby','24:55',false]].map(([t,src,d,act])=>`
+                <button class="paper-row" style="background:${act?'var(--accent-soft)':'transparent'};" onclick="toast('Jumped to ${t}')">
+                  <div style="flex:1;"><div class="serif" style="font-size:15px;font-weight:${act?600:500};">${t}</div><span class="badge" style="margin-top:3px;">${src}</span></div>
+                  <span class="mono" style="font-size:11px;color:${act?'var(--accent)':'var(--ink-tertiary)'};">${d}</span>
+                </button>
+              `).join('')}
+            </div>
+          ` : S.chapTab==='files' ? `
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+              <span class="eyebrow">Godan (3 Discs Merged)</span>
+              <button class="badge accent" onclick="S.rawUseFilename=!S.rawUseFilename;renderSheet('chapters');">${S.rawUseFilename?'Showing Filenames':'Showing ID3 Titles'}</button>
+            </div>
+            <div class="paper-group">
+              ${[['CD1 · Part 1','godan_cd1_01.mp3'],['CD1 · Part 2','godan_cd1_02.mp3'],['CD2 · Hori in City','godan_cd2_04.mp3']].map(([id3,fn])=>`<div class="paper-row"><span style="font-size:13.5px;">${S.rawUseFilename?fn:id3}</span><span class="mono" style="font-size:10.5px;color:var(--ink-tertiary);">32 kbps Opus</span></div>`).join('')}
+            </div>
+          ` : `
+            <div class="paper-group" style="padding:16px;">
+              <div class="eyebrow" style="color:var(--accent);">Physical Book Page Match</div>
+              <p style="font-size:12.5px;color:var(--ink-secondary);margin:6px 0 12px;">Enter your current print page and total pages (or scan ISBN) to jump directly to the matching timestamp.</p>
+              <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:12px;">
+                <label style="font-size:11px;color:var(--ink-tertiary);">Current Page<input id="pmCur" type="number" value="64" style="width:100%;margin-top:4px;padding:8px 10px;border-radius:10px;background:var(--surface-sunken);border:1px solid var(--hairline);font-family:var(--font-mono);"/></label>
+                <label style="font-size:11px;color:var(--ink-tertiary);">Total Pages<input id="pmTot" type="number" value="256" style="width:100%;margin-top:4px;padding:8px 10px;border-radius:10px;background:var(--surface-sunken);border:1px solid var(--hairline);font-family:var(--font-mono);"/></label>
+              </div>
+              <div style="display:flex;gap:8px;">
+                <button class="cta-primary" style="flex:1;" onclick="const p=Math.min(1,Math.max(0,+$('pmCur').value/Math.max(1,+$('pmTot').value)));S.elapsed=Math.round(p*S.duration);updateReadout();drawRuler();toast('Matched page '+$('pmCur').value+' → '+fmt(S.elapsed));">Jump to Timestamp</button>
+                <button class="pill-ghost" onclick="toast('ISBN scanner opened')">Scan ISBN</button>
+              </div>
+            </div>
+          `}
+        `;
+      }
+
+      if (kind === 'mark') {
+        setHead('Capture & Share', 'Bookmark · Clip · Quote');
+        body.innerHTML = `
+          <div class="seg" style="margin-bottom:12px;">
+            ${[['bookmark','Bookmark'],['clip','Clip Export'],['quote','Quote Card']].map(([k,l])=>`<button class="${S.markTab===k?'active':''}" onclick="S.markTab='${k}';renderSheet('mark');">${l}</button>`).join('')}
+          </div>
+          ${S.markTab==='bookmark' ? `
+            <div class="paper-group" style="padding:14px;margin-bottom:12px;">
+              <div class="eyebrow" style="margin-bottom:6px;">Inline Audio Preview (Pinpoint Second)</div>
+              <div style="display:flex;align-items:center;justify-content:center;gap:14px;">
+                <button class="pill-ghost" onclick="S.elapsed=Math.max(0,S.elapsed-5);updateReadout();renderSheet('mark');">-5s</button>
+                <button class="cta-primary" style="min-width:112px;" onclick="setPlaying(!S.playing);">${fmt(S.elapsed)}</button>
+                <button class="pill-ghost" onclick="S.elapsed+=5;updateReadout();renderSheet('mark');">+5s</button>
+              </div>
+            </div>
+            <input placeholder="Title" value="Inner citadel quote" style="width:100%;padding:10px 12px;border-radius:12px;background:var(--surface-sunken);border:1px solid var(--hairline);font-size:13.5px;margin-bottom:8px;"/>
+            <textarea rows="3" style="width:100%;padding:10px 12px;border-radius:12px;background:var(--surface-sunken);border:1px solid var(--hairline);font-size:13px;margin-bottom:10px;">Look within: the citadel of reason needs no walls.</textarea>
+            <button class="cta-primary" style="width:100%;" onclick="closeSheet();toast('Bookmark saved at '+fmt(S.elapsed),'Undo',()=>toast('Bookmark removed'));">Save Bookmark</button>
+          ` : S.markTab==='clip' ? `
+            <div class="paper-group" style="padding:16px;">
+              <div class="eyebrow">Export Segment (15–60s)</div>
+              <div class="mono" style="font-size:18px;font-weight:600;margin:8px 0;">14:10 → 14:40 <span style="font-size:12px;color:var(--ink-tertiary);">(30s)</span></div>
+              <input type="range" class="studio-range" min="15" max="60" value="30"/>
+              <div style="display:flex;gap:8px;margin:12px 0;">
+                <button class="pill-ghost active" style="flex:1;">.m4a (AAC)</button>
+                <button class="pill-ghost" style="flex:1;">.opus (Tiny)</button>
+              </div>
+              <button class="cta-primary" style="width:100%;" onclick="toast('Exported 30s audio clip (.m4a) & opened share sheet')">Export &amp; Share Clip</button>
+            </div>
+          ` : `
+            <div class="quote-stage" style="aspect-ratio:${S.quoteAspect.replace(':','/')};max-height:240px;margin:0 auto 12px;">
+              <div class="eyebrow" style="color:rgba(248,241,228,0.68);">Meditations · Ch. 12</div>
+              <div class="serif" style="font-size:18px;line-height:1.3;">“Look within: the citadel of reason needs no walls.”</div>
+              <div style="display:flex;justify-content:space-between;"><span style="font-size:11.5px;font-style:italic;opacity:0.85;">Marcus Aurelius</span>${S.quoteWatermark?`<span class="eyebrow" style="font-size:9px;color:rgba(248,241,228,0.55);">VibeAudio</span>`:''}</div>
+            </div>
+            <div style="display:flex;gap:8px;margin-bottom:10px;">
+              ${['1:1','4:5','9:16'].map(r=>`<button class="pill-ghost ${S.quoteAspect===r?'active':''}" style="flex:1;" onclick="S.quoteAspect='${r}';renderSheet('mark');">${r}</button>`).join('')}
+            </div>
+            <div class="paper-group" style="margin-bottom:12px;"><div class="paper-row"><span style="font-size:13.5px;">Show subtle VibeAudio watermark</span><button class="switch ${S.quoteWatermark?'on':''}" onclick="S.quoteWatermark=!S.quoteWatermark;renderSheet('mark');"></button></div></div>
+            <button class="cta-primary" style="width:100%;" onclick="toast('Rendered high-res Quote Card PNG')">Share Quote Card</button>
+          `}
+        `;
+      }
+
+      if (kind === 'history') {
+        setHead('Rescue Log (~50 Events)', 'Playback History');
+        body.innerHTML = `<div class="paper-group">${S.history.map(h=>`<button class="paper-row" onclick="toast('Jumped back to ${h.t}')"><div><div style="font-size:13.5px;font-weight:600;">${h.ev}</div><div style="font-size:12px;color:var(--ink-secondary);">${h.detail}</div></div><div style="text-align:right;"><div class="mono" style="font-size:11px;color:var(--accent);">${h.t}</div><div style="font-size:10px;color:var(--ink-tertiary);">${h.ago}</div></div></button>`).join('')}</div>`;
+      }
+
+      if (kind === 'details') {
+        setHead('Metadata & Safety', 'Book Details');
+        body.innerHTML = `
+          <div class="paper-group" style="padding:14px;margin-bottom:12px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;"><span class="eyebrow">Online Metadata Enrichment</span><button class="badge accent" onclick="S.metaPreview=!S.metaPreview;renderSheet('details');">${S.metaPreview?'Hide Diff':'Preview Diff'}</button></div>
+            ${S.metaPreview ? `
+              <div style="font-size:12px;line-height:1.6;">
+                <div><span style="color:var(--ink-tertiary);">Narrator:</span> <s style="opacity:.6;">Unknown</s> → <b>Duncan Steen</b></div>
+                <div><span style="color:var(--ink-tertiary);">Series:</span> <s style="opacity:.6;">—</s> → <b>Stoic Canon #1</b></div>
+                <button class="cta-primary" style="width:100%;margin-top:8px;min-height:38px;" onclick="toast('Metadata applied!')">Apply Verified Changes</button>
+              </div>
+            ` : `<div style="font-size:12.5px;color:var(--ink-secondary);">Edit narrator, series order, synopsis, cover search, or merge CD1–CD3 discs.</div>`}
+          </div>
+          <div class="paper-group" style="margin-bottom:12px;">
+            <div class="paper-row"><span style="font-size:13.5px;">End-of-Book Action</span><span class="badge">Next · Keep EQ</span></div>
+            <div class="paper-row"><span style="font-size:13.5px;">Progress Fingerprint</span><span class="badge ok">Resilient</span></div>
+            <button class="paper-row" onclick="toast('Searching online high-res covers…')"><span style="font-size:13.5px;">Online Cover Picker</span><span class="badge">Search</span></button>
+          </div>
+          <div class="paper-group" style="padding:14px;border-color:rgba(184,50,39,0.3);">
+            <div class="eyebrow" style="color:var(--danger);margin-bottom:6px;">Safe Delete Finished Files</div>
+            <div class="paper-row" style="padding:6px 0;border:0;"><span style="font-size:12.5px;">Also delete bookmarked files (opt-in)</span><button class="switch ${S.deleteBookmarked?'on':''}" onclick="S.deleteBookmarked=!S.deleteBookmarked;renderSheet('details');"></button></div>
+            <button class="pill-ghost" style="width:100%;color:var(--danger);margin-top:6px;" onclick="toast('${S.deleteBookmarked?'Confirmation required: incl. bookmarked files':'Deleted finished unbookmarked files only'}')">Delete Finished Books</button>
+          </div>
+        `;
+      }
+
+      if (kind === 'models') {
+        setHead('Offline Whisper & Audio AI', 'AI Model Packs');
+        body.innerHTML = `
+          <div class="paper-group" style="padding:14px;margin-bottom:12px;">
+            <div style="display:flex;justify-content:space-between;font-size:12px;margin-bottom:6px;"><span>Storage Used</span><b class="mono">241 MB / 2.0 GB cap</b></div>
+            <div style="height:6px;border-radius:99px;background:var(--surface-sunken);overflow:hidden;"><div style="width:18%;height:100%;background:var(--accent);"></div></div>
+            <div style="font-size:11px;color:var(--ink-tertiary);margin-top:6px;">Battery Guard: downloads &amp; overnight Hindi pack pause below 30%.</div>
+          </div>
+          <div class="paper-group">
+            ${MODEL_PACKS.map((p,i)=>`
+              <div class="paper-row">
+                <div style="flex:1;min-width:0;">
+                  <div style="font-size:13.5px;font-weight:600;">${p.name}</div>
+                  <div class="mono" style="font-size:10.5px;color:var(--ink-tertiary);">${p.size} · ${p.note}</div>
+                </div>
+                ${p.status==='installed'
+                  ? `<button class="badge ${p.active?'ok':''}" onclick="MODEL_PACKS.forEach(x=>x.active=false);MODEL_PACKS[${i}].active=true;renderSheet('models');">${p.active?'Active':'Select'}</button>`
+                  : `<button class="badge accent" onclick="MODEL_PACKS[${i}].status='installed';toast('Downloaded ${p.name}');renderSheet('models');">Download</button>`}
+              </div>
+            `).join('')}
+          </div>
+        `;
+      }
+
+      if (kind === 'opus') {
+        setHead('Storage Optimization', 'MP3 → 32 kbps Opus');
+        body.innerHTML = `
+          <div class="badge warn" style="width:100%;justify-content:center;padding:8px;margin-bottom:12px;">⚠ Irreversible replacement — verify backup first</div>
+          <div class="paper-group" style="padding:14px;margin-bottom:12px;">
+            <div style="display:flex;justify-content:space-between;"><span style="font-size:13px;font-weight:600;">Battery Threshold Guard</span><span class="mono">${S.opusBattery}%</span></div>
+            <input type="range" class="studio-range" min="20" max="80" step="5" value="${S.opusBattery}" oninput="S.opusBattery=+this.value;renderSheet('opus');"/>
+            <div class="paper-row" style="padding:8px 0;border:0;"><span style="font-size:13px;">Keep .mp3 extension (legacy players)</span><button class="switch on" onclick="this.classList.toggle('on')"></button></div>
+            <div class="paper-row" style="padding:8px 0;border:0;"><span style="font-size:13px;">Embed cover art into Opus</span><button class="switch on" onclick="this.classList.toggle('on')"></button></div>
+            <div class="paper-row" style="padding:8px 0;border:0;"><span style="font-size:13px;">Hide media from Music apps (.nomedia)</span><button class="switch on" onclick="this.classList.toggle('on')"></button></div>
+          </div>
+          <label style="display:flex;gap:10px;align-items:flex-start;font-size:12px;color:var(--ink-secondary);margin-bottom:12px;">
+            <input type="checkbox" ${S.opusBackupOk?'checked':''} onchange="S.opusBackupOk=this.checked;renderSheet('opus');" style="margin-top:2px;"/>
+            I confirm I have backed up my originals before converting to 32 kbps Opus.
+          </label>
+          ${S.opusProgress>0?`<div style="margin-bottom:10px;"><div class="mono" style="font-size:11px;margin-bottom:4px;">Converting Godan… ${S.opusProgress}% (Resumable)</div><div style="height:6px;border-radius:99px;background:var(--surface-sunken);overflow:hidden;"><div style="width:${S.opusProgress}%;height:100%;background:var(--success);"></div></div></div>`:''}
+          <button class="cta-primary" style="width:100%;opacity:${S.opusBackupOk?1:0.42};" ${S.opusBackupOk?'':'disabled'} onclick="S.opusProgress=64;renderSheet('opus');toast('Batch conversion started (resumable)')">Convert Folder (Est. 68% smaller)</button>
+        `;
+      }
+
+      if (kind === 'integrations') {
+        setHead('System & Automation', 'Hardware & Integrations');
+        body.innerHTML = `
+          <div class="paper-group" style="margin-bottom:12px;">
+            <div class="paper-row"><div><div style="font-size:13.5px;font-weight:600;">Google Cast</div><div style="font-size:11px;color:var(--ink-tertiary);">DSP-preserving EQ stream</div></div><button class="switch on" onclick="this.classList.toggle('on')"></button></div>
+            <div class="paper-row"><span style="font-size:13.5px;">Android Auto Display</span><span class="badge ok">Configured</span></div>
+            <div class="paper-row"><span style="font-size:13.5px;">Wired Headset 2× / 3× / 4×</span><span class="badge">Skip / Mark / Ch</span></div>
+            <div class="paper-row"><span style="font-size:13.5px;">Bluetooth Prev/Next Swap</span><button class="switch" onclick="this.classList.toggle('on')"></button></div>
+            <div class="paper-row"><span style="font-size:13.5px;">Wear OS Control Fix</span><button class="switch on" onclick="this.classList.toggle('on')"></button></div>
+          </div>
+          <div class="eyebrow" style="margin:0 0 6px 4px;">Home Widgets (Micro / Small / Large)</div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:14px;">
+            <div class="paper-group" style="padding:10px;"><div class="eyebrow" style="font-size:8.5px;">Micro 2×1</div><div class="serif" style="font-size:13px;font-weight:600;">Meditations</div><div class="mono" style="font-size:10px;color:var(--accent);">▶ -33:50</div></div>
+            <div class="paper-group" style="padding:10px;"><div class="eyebrow" style="font-size:8.5px;">Small / Large 4×2</div><div class="serif" style="font-size:13px;font-weight:600;">Ch. 12 · 1.25×</div><div class="mono" style="font-size:10px;color:var(--ink-tertiary);">-15s · ▶ · +30s · Mark</div></div>
+          </div>
+          <div class="eyebrow" style="margin:0 0 6px 4px;">Tasker / MacroDroid Intents (${TASKER_INTENTS.length})</div>
+          <div class="paper-group">
+            ${TASKER_INTENTS.map(it=>`<button class="paper-row" style="min-height:40px;padding:8px 13px;" onclick="navigator.clipboard?.writeText('${it}');toast('Copied ${it.split('.').pop()}');"><span class="mono" style="font-size:10.5px;">${it}</span><span class="badge">Copy</span></button>`).join('')}
+          </div>
+        `;
+      }
+
+      if (kind === 'backup') {
+        setHead('Portability', 'Backup & Restore');
+        body.innerHTML = `
+          <div class="paper-group">
+            <button class="paper-row" onclick="toast('Incremental USB backup complete (2.4 MB)')"><div><div style="font-size:14px;font-weight:600;">Incremental USB Backup</div><div class="mono" style="font-size:10.5px;color:var(--ink-tertiary);">Last synced · Today 09:12</div></div><span class="badge ok">Run</span></button>
+            <button class="paper-row" onclick="toast('Exported bookmarks, cast & stats JSON')"><div><div style="font-size:14px;font-weight:600;">Export JSON / XML</div><div style="font-size:11px;color:var(--ink-tertiary);">Bookmarks, characters, stats &amp; EQ presets</div></div><span class="badge">Export</span></button>
+            <button class="paper-row" onclick="toast('Import file chooser opened')"><div><div style="font-size:14px;font-weight:600;">Import Backup</div><div style="font-size:11px;color:var(--ink-tertiary);">Smart AudioBook Player XML supported</div></div><span class="badge accent">Import</span></button>
+          </div>
+        `;
+      }
+    }
+
+    function askAi(q) {
+      S.chat.push({ role:'user', txt: q });
+      const ans = q.toLowerCase().includes('character')
+        ? `Up to <b>14:22</b>, Marcus cites Stoic mentor <b>Rusticus</b> (<button class="badge accent" onclick="S.elapsed=378;updateReadout();drawRuler();">06:18</button>) — no later chapters scanned.`
+        : q.toLowerCase().includes('citadel')
+        ? `Closest quote before 14:22: <i>“Look within: the citadel of reason needs no walls.”</i> (<button class="badge accent" onclick="S.elapsed=862;updateReadout();drawRuler();">14:22</button>)`
+        : `<b>30-min Recap (00:00–14:22):</b> Marcus frames anxiety as internal judgment, contrasts outside events with the mind’s citadel, and urges action over debate (<button class="badge accent" onclick="S.elapsed=851;updateReadout();drawRuler();">14:11</button>).`;
+      S.chat.push({ role:'ai', txt: ans });
+      renderSheet('subai');
+      $('sheetBody').scrollTop = 99999;
+    }
+
+    function openSheet(kind, subtab) {
+      if (kind==='subai' && subtab) S.subAiTab = subtab;
+      if (kind==='chapters' && subtab) S.chapTab = subtab;
+      if (kind==='mark' && subtab) S.markTab = subtab;
+      renderSheet(kind);
+      $('sheetBackdrop').classList.add('open');
+      $('sheet').classList.add('open');
+    }
+    function closeSheet() {
+      $('sheetBackdrop').classList.remove('open');
+      $('sheet').classList.remove('open');
+    }
+    function openOverlay(name) {
+      if (name==='player') { $('playerScreen').classList.add('open'); drawRuler(); }
+      if (name==='drive') { $('driveScreen').classList.add('open'); }
+    }
+    function closeOverlay(name) {
+      if (name==='player') $('playerScreen').classList.remove('open');
+      if (name==='drive') $('driveScreen').classList.remove('open');
+    }
+    function setTab(t) { closeOverlay('player'); closeOverlay('drive'); closeSheet(); S.tab = t; render(); }
+    function setTheme(t) {
+      document.documentElement.dataset.theme = t;
+      document.querySelectorAll('#themeSeg button').forEach(b=>b.classList.toggle('active', b.dataset.themeSet===t));
+      render();
+    }
+    function cycleTheme() {
+      const order = ['light','dark','amoled'];
+      setTheme(order[(order.indexOf(document.documentElement.dataset.theme)+1)%3]);
+    }
+    function setBlur(v) {
+      document.documentElement.dataset.blur = v;
+      document.querySelectorAll('#blurSeg button').forEach(b=>b.classList.toggle('active', b.dataset.blurSet===v));
+    }
+    function setMotion(v) {
+      document.documentElement.dataset.motion = v;
+      document.querySelectorAll('#motionSeg button').forEach(b=>b.classList.toggle('active', b.dataset.motionSet===v));
+    }
+    function setState(st) {
+      S.state = st;
+      document.querySelectorAll('#stateChips button').forEach(b=>b.classList.toggle('active', b.dataset.stateSet===st));
+      render();
+    }
+
+    /* ── Wire Controls ── */
+    document.querySelectorAll('.nav-tab').forEach(b => b.onclick = () => setTab(b.dataset.tab));
+    $('miniPlayer').onclick = e => { if (e.target.closest('button')) return; openOverlay('player'); };
+    $('miniPlay').onclick = () => setPlaying(!S.playing);
+    $('bigPlayBtn').onclick = () => setPlaying(!S.playing);
+    $('drivePlayBtn').onclick = () => setPlaying(!S.playing);
+    $('miniRewind').onclick = () => { S.elapsed = Math.max(0,S.elapsed-15); updateReadout(); drawRuler(); toast('Rewound 15s'); };
+    $('rewBtn').onclick = () => { if (S.locked) return; S.elapsed = Math.max(0,S.elapsed-15); updateReadout(); drawRuler(); };
+    $('fwdBtn').onclick = () => { if (S.locked) return; S.elapsed = Math.min(S.duration,S.elapsed+30); updateReadout(); drawRuler(); };
+    $('driveRew').onclick = () => { S.elapsed = Math.max(0,S.elapsed-15); updateReadout(); toast('-15s'); };
+    $('driveFwd').onclick = () => { S.elapsed = Math.min(S.duration,S.elapsed+30); updateReadout(); toast('+30s'); };
+    $('prevChBtn').onclick = () => { if (!S.locked) { S.elapsed = 0; updateReadout(); drawRuler(); toast('Start of Ch. 12'); } };
+    $('nextChBtn').onclick = () => { if (!S.locked) toast('Next chapter: Ch. 13'); };
+    $('readoutBtn').onclick = () => { S.readoutIdx++; updateReadout(); };
+    $('quickMarkBtn').onclick = () => toast('Bookmark added at '+fmt(S.elapsed),'Edit',()=>openSheet('mark','bookmark'));
+    $('driveMark').onclick = () => toast('Bookmark added at '+fmt(S.elapsed));
+    $('undoRewind').onclick = () => { $('rewindFeedback').style.display='none'; toast('Auto-rewind undone'); };
+    $('lockBtn').onclick = () => {
+      S.locked = !S.locked;
+      document.querySelectorAll('.seek-ctrl').forEach(b=>b.style.opacity=S.locked?0.3:1);
+      toast(S.locked ? 'Seek controls locked (Play/Pause active)' : 'Controls unlocked');
+    };
+    $('ruler').onclick = e => {
+      if (S.locked) return;
+      const r = e.currentTarget.getBoundingClientRect();
+      S.elapsed = Math.round(((e.clientX - r.left) / r.width) * S.duration);
+      updateReadout(); drawRuler();
+    };
+    document.querySelectorAll('[data-close-overlay]').forEach(b => b.onclick = () => closeOverlay(b.dataset.closeOverlay));
+    document.querySelectorAll('[data-open-overlay]').forEach(b => b.onclick = () => openOverlay(b.dataset.openOverlay));
+    document.querySelectorAll('[data-open-sheet]').forEach(b => b.onclick = () => openSheet(b.dataset.openSheet, b.dataset.subtab));
+    $('sheetBackdrop').onclick = closeSheet;
+    $('sheetClose').onclick = closeSheet;
+
+    // Right & Left Inspector Rails
+    document.querySelectorAll('[data-jump]').forEach(b => b.onclick = () => {
+      const [type, target] = b.dataset.jump.split(':');
+      if (type==='tab') setTab(target);
+      if (type==='overlay') { closeSheet(); openOverlay(target); }
+      if (type==='sheet') { openOverlay('player'); openSheet(target); }
+    });
+    document.querySelectorAll('[data-theme-set]').forEach(b => b.onclick = () => setTheme(b.dataset.themeSet));
+    document.querySelectorAll('[data-blur-set]').forEach(b => b.onclick = () => setBlur(b.dataset.blurSet));
+    document.querySelectorAll('[data-motion-set]').forEach(b => b.onclick = () => setMotion(b.dataset.motionSet));
+    document.querySelectorAll('[data-state-set]').forEach(b => b.onclick = () => setState(b.dataset.stateSet));
+
+    render();
+    drawRuler();
+  </script>
+</body>
+</html>
