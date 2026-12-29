@@ -233,6 +233,43 @@ class VibeDownloaderPlugin : Plugin() {
         }
     }
 
+    @PluginMethod
+    fun enforceCacheCap(call: PluginCall) {
+        val maxBytes = call.getLong("maxBytes", 4L * 1024L * 1024L * 1024L) ?: (4L * 1024L * 1024L * 1024L)
+        val protectBookId = call.getString("protectBookId", "") ?: ""
+        val protectChIdx = call.getInt("protectChapterIndex", -1) ?: -1
+        scope.launch {
+            val root = offlineRoot()
+            val files = root.walkTopDown()
+                .filter { it.isFile && !it.name.endsWith(".part") && !it.name.endsWith(".etag") }
+                .sortedBy { it.lastModified() }
+                .toList()
+            var total = files.sumOf { it.length() }
+            var evicted = 0
+            var freedBytes = 0L
+            if (total > maxBytes) {
+                for (f in files) {
+                    if (total <= maxBytes) break
+                    val isProtected = protectBookId.isNotEmpty() &&
+                        f.parentFile?.name == protectBookId &&
+                        (protectChIdx < 0 || f.name.contains("_${protectChIdx}."))
+                    if (isProtected) continue
+                    val len = f.length()
+                    if (f.delete()) {
+                        total -= len
+                        freedBytes += len
+                        evicted += 1
+                    }
+                }
+            }
+            call.resolve(JSObject().apply {
+                put("evictedCount", evicted)
+                put("freedBytes", freedBytes)
+                put("usedBytes", total)
+            })
+        }
+    }
+
     override fun handleOnDestroy() {
         scope.cancel()
         super.handleOnDestroy()

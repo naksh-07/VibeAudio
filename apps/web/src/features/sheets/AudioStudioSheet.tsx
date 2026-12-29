@@ -212,17 +212,18 @@ export function AudioStudioSheet() {
                   onClick={() => openSheet('models')}
                   className="rounded-full bg-[var(--accent-soft)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--accent)]"
                 >
-                  GTCRN · 0.5 MB
+                  Models
                 </button>
               </div>
               <div className="flex rounded-full bg-[var(--surface-sunken)] p-1" role="tablist" aria-label="Neural denoise mode">
                 {(
                   [
                     { id: 'off', label: 'Off' },
-                    { id: 'light', label: 'GTCRN On' }
+                    { id: 'light', label: 'GTCRN · 0.5M' },
+                    { id: 'studio', label: 'DPDFNet · 8.4M' }
                   ] as Array<{ id: DenoiseMode; label: string }>
                 ).map((m) => {
-                  const active = m.id === 'off' ? effects.denoiseMode === 'off' : effects.denoiseMode !== 'off';
+                  const active = effects.denoiseMode === m.id;
                   return (
                     <button
                       key={m.id}
@@ -230,9 +231,9 @@ export function AudioStudioSheet() {
                       role="tab"
                       aria-selected={active}
                       onClick={() => setEffects({ denoiseMode: m.id })}
-                      className={`min-h-[36px] flex-1 rounded-full text-[11.5px] font-semibold transition ${
+                      className={`min-h-[36px] flex-1 rounded-full text-[11px] font-semibold transition ${
                         active
-                          ? 'bg-[var(--surface-elevated)] text-[var(--ink-primary)] shadow-sm'
+                          ? 'bg-[var(--accent)] text-[var(--accent-ink)] shadow-sm'
                           : 'text-[var(--ink-secondary)]'
                       }`}
                     >
@@ -242,7 +243,7 @@ export function AudioStudioSheet() {
                 })}
               </div>
               <p className="text-[11px] text-[var(--ink-secondary)]">
-                On-device sherpa-onnx speech enhancement with auto-bypass safety if CPU spikes.
+                On-device sherpa-onnx v2.0.4 denoiser (GTCRN ultra-light or DPDFNet studio) with CPU auto-bypass.
               </p>
             </div>
 
@@ -323,6 +324,64 @@ export function AudioStudioSheet() {
             />
           </div>
 
+          <div className="grid grid-cols-2 gap-2.5 py-3">
+            <label className="flex flex-col gap-1 text-[11px] font-semibold text-[var(--ink-secondary)]">
+              Tap Rewind (sec)
+              <VibeSelect
+                label="Rewind seconds"
+                className="w-full"
+                value={String(effects.skipBackSec)}
+                onChange={(e) => setEffects({ skipBackSec: Number(e.target.value) })}
+              >
+                {[5, 10, 15, 30, 45, 60].map((sec) => (
+                  <option key={sec} value={sec}>{sec}s</option>
+                ))}
+              </VibeSelect>
+            </label>
+            <label className="flex flex-col gap-1 text-[11px] font-semibold text-[var(--ink-secondary)]">
+              Tap Forward (sec)
+              <VibeSelect
+                label="Forward seconds"
+                className="w-full"
+                value={String(effects.skipForwardSec)}
+                onChange={(e) => setEffects({ skipForwardSec: Number(e.target.value) })}
+              >
+                {[5, 10, 15, 30, 45, 60].map((sec) => (
+                  <option key={sec} value={sec}>{sec}s</option>
+                ))}
+              </VibeSelect>
+            </label>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2.5 py-3">
+            <label className="flex flex-col gap-1 text-[11px] font-semibold text-[var(--ink-secondary)]">
+              Hold Rewind (sec)
+              <VibeSelect
+                label="Hold rewind seconds"
+                className="w-full"
+                value={String(effects.skipBigBackSec)}
+                onChange={(e) => setEffects({ skipBigBackSec: Number(e.target.value) })}
+              >
+                {[30, 60, 120, 180, 300].map((sec) => (
+                  <option key={sec} value={sec}>{sec}s</option>
+                ))}
+              </VibeSelect>
+            </label>
+            <label className="flex flex-col gap-1 text-[11px] font-semibold text-[var(--ink-secondary)]">
+              Hold Forward (sec)
+              <VibeSelect
+                label="Hold forward seconds"
+                className="w-full"
+                value={String(effects.skipBigForwardSec)}
+                onChange={(e) => setEffects({ skipBigForwardSec: Number(e.target.value) })}
+              >
+                {[30, 60, 120, 180, 300].map((sec) => (
+                  <option key={sec} value={sec}>{sec}s</option>
+                ))}
+              </VibeSelect>
+            </label>
+          </div>
+
           <div className="py-3">
             <div className="mb-1 flex justify-between">
               <span className="text-[12.5px] font-semibold text-[var(--ink-primary)]">Max Auto-Rewind</span>
@@ -394,6 +453,39 @@ export function AudioStudioSheet() {
                     </button>
                   ))}
                 </div>
+                {rules.repeatMode !== 'off' && (
+                  <div className="flex items-center justify-between pt-1">
+                    <span className="text-[11.5px] font-medium text-[var(--ink-secondary)]">Repeat Count</span>
+                    <div className="flex gap-1">
+                      {[2, 3, 4, 5, 0].map((cnt) => (
+                        <button
+                          key={cnt}
+                          type="button"
+                          onClick={() => setBookRules(currentBook.bookId, { repeatCount: cnt })}
+                          className={`font-mono-num min-h-[30px] rounded-full px-2.5 text-[11px] font-semibold ${
+                            rules.repeatCount === cnt
+                              ? 'bg-[var(--accent)] text-[var(--accent-ink)]'
+                              : 'bg-[var(--surface-sunken)] text-[var(--ink-secondary)]'
+                          }`}
+                        >
+                          {cnt === 0 ? '∞' : `${cnt}×`}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              <div className="flex items-center justify-between py-3">
+                <div>
+                  <p className="text-[12.5px] font-semibold text-[var(--ink-primary)]">Show Raw Filenames</p>
+                  <p className="text-[11px] text-[var(--ink-secondary)]">Override ID3 chapter titles in chapter list</p>
+                </div>
+                <VibeToggle
+                  checked={!rules.showId3Titles}
+                  onChange={(v) => setBookRules(currentBook.bookId, { showId3Titles: !v })}
+                  label="Toggle raw filenames"
+                />
               </div>
 
               <div className="flex flex-col gap-1.5 py-3">

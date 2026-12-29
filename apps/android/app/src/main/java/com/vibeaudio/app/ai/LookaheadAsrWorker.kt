@@ -86,6 +86,18 @@ class LookaheadAsrWorker(
                 provider = "cpu",
                 debug = false
             )
+            "whisper-hinglish-int8" -> OfflineModelConfig(
+                whisper = OfflineWhisperModelConfig(
+                    encoder = File(dir, "encoder.int8.onnx").absolutePath,
+                    decoder = File(dir, "decoder.int8.onnx").absolutePath,
+                    language = "",
+                    task = "transcribe"
+                ),
+                tokens = File(dir, "tokens.txt").absolutePath,
+                numThreads = 4,
+                provider = "cpu",
+                debug = false
+            )
             else -> return null
         }
 
@@ -142,6 +154,33 @@ class LookaheadAsrWorker(
         return String.format(Locale.US, "%02d:%02d:%02d,%03d", h, m, s, milli)
     }
 
+    private fun parseSrtTimeToMs(raw: String): Long {
+        val m = Regex("(\\d+):(\\d+):(\\d+)[,.](\\d+)").find(raw.trim()) ?: return 0L
+        val (h, min, s, ms) = m.destructured
+        return h.toLong() * 3_600_000L + min.toLong() * 60_000L + s.toLong() * 1000L + ms.padEnd(3, '0').take(3).toLong()
+    }
+
+    private fun readExistingCues(file: File, chapterIndex: Int): List<RagCueRow> {
+        if (!file.exists()) return emptyList()
+        return try {
+            val blocks = file.readText().trim().split(Regex("\\r?\\n\\r?\\n+"))
+            blocks.mapNotNull { block ->
+                val lines = block.lines().map { it.trim() }.filter { it.isNotEmpty() }
+                val timeIdx = lines.indexOfFirst { it.contains("-->") }
+                if (timeIdx < 0) return@mapNotNull null
+                val parts = lines[timeIdx].split("-->")
+                if (parts.size != 2) return@mapNotNull null
+                val text = lines.drop(timeIdx + 1).joinToString(" ").trim()
+                if (text.isEmpty()) return@mapNotNull null
+                val start = parseSrtTimeToMs(parts[0])
+                val end = parseSrtTimeToMs(parts[1]).coerceAtLeast(start + 500L)
+                RagCueRow(chapterIndex, start, end, text)
+            }
+        } catch (_: Throwable) {
+            emptyList()
+        }
+    }
+
     fun start(
         bookId: String,
         chapterIndex: Int,
@@ -163,7 +202,7 @@ class LookaheadAsrWorker(
             return
         }
 
-        val cappedLookaheadMs = lookaheadSec.coerceIn(15, 180) * 1000L
+        val cappedLookaheadMs = lookaheadSec.coerceIn(15, 3600) * 1000L
         val endMs = startMs + cappedLookaheadMs
         isRunning = true
 
@@ -253,18 +292,30 @@ class LookaheadAsrWorker(
                 }
 
                 if (collected.isNotEmpty()) {
-                    // Save permanent .srt cache for 0% CPU replays + index into Spoiler-Free FTS5 RAG
+                    // Merge into existing cached .srt (never clobber earlier cues when generating subsequent windows)
+                    val targetFile = cacheFile(bookId, chapterIndex)
+                    val merged = (readExistingCues(targetFile, chapterIndex) + collected)
+                        .sortedBy { it.startMs }
+                        .fold(mutableListOf<RagCueRow>()) { acc, row ->
+                            val prev = acc.lastOrNull()
+                            if (prev != null && kotlin.math.abs(prev.startMs - row.startMs) < 1200L) {
+                                acc[acc.lastIndex] = if (row.text.length >= prev.text.length) row else prev
+                            } else {
+                                acc.add(row)
+                            }
+                            acc
+                        }
                     val srt = buildString {
-                        collected.forEachIndexed { idx, row ->
+                        merged.forEachIndexed { idx, row ->
                             append(idx + 1).append('\n')
                             append(formatSrtTime(row.startMs)).append(" --> ").append(formatSrtTime(row.endMs)).append('\n')
                             append(row.text).append("\n\n")
                         }
                     }
-                    cacheFile(bookId, chapterIndex).writeText(srt)
-                    ragIndex.indexChapterCues(bookId, chapterIndex, collected)
+                    targetFile.writeText(srt)
+                    ragIndex.indexChapterCues(bookId, chapterIndex, merged)
                 }
-                onStatus("done", "Generated ${collected.size} subtitle cues (cached offline).")
+                onStatus("done", "Generated ${collected.size} new subtitle cues (merged offline).")
             } catch (e: Exception) {
                 onStatus("error", "Transcription stopped: ${e.javaClass.simpleName}")
             } finally {

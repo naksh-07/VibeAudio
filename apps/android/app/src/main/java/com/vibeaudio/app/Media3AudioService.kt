@@ -75,6 +75,8 @@ class Media3AudioService : MediaLibraryService() {
     @Volatile var skipIntroSec: Int = 0
     @Volatile var skipOutroSec: Int = 0
     @Volatile var repeatModeStr: String = "off"
+    @Volatile var repeatCountLimit: Int = 0 // 0 = infinite
+    private var fileRepeatDone: Int = 0
     @Volatile var currentBookId: String = ""
     @Volatile var currentChapterIndex: Int = 0
     @Volatile var currentOffsetMs: Long = 0L
@@ -85,6 +87,9 @@ class Media3AudioService : MediaLibraryService() {
     @Volatile var shakeToResetSleep: Boolean = true
     @Volatile var shakeWindow: String = "fadeout"
     @Volatile var sleepOffInAuto: Boolean = true
+    @Volatile var sleepScheduleEnabled: Boolean = false
+    @Volatile var sleepStartHHMM: String = "22:30"
+    @Volatile var sleepEndHHMM: String = "06:30"
 
     // Native sleep timer state
     @Volatile var sleepActive: Boolean = false
@@ -215,6 +220,25 @@ class Media3AudioService : MediaLibraryService() {
         lastPausedAtMs = 0L
     }
 
+    private fun isInsideSleepSchedule(): Boolean {
+        if (!sleepScheduleEnabled) return false
+        fun parseMin(hhmm: String): Int {
+            val parts = hhmm.trim().split(":")
+            val h = parts.getOrNull(0)?.toIntOrNull()?.coerceIn(0, 23) ?: 22
+            val m = parts.getOrNull(1)?.toIntOrNull()?.coerceIn(0, 59) ?: 0
+            return h * 60 + m
+        }
+        val cal = java.util.Calendar.getInstance()
+        val now = cal.get(java.util.Calendar.HOUR_OF_DAY) * 60 + cal.get(java.util.Calendar.MINUTE)
+        val start = parseMin(sleepStartHHMM)
+        val end = parseMin(sleepEndHHMM)
+        return if (start <= end) now in start..end else (now >= start || now <= end)
+    }
+
+    fun resetFileRepeatCounter() {
+        fileRepeatDone = 0
+    }
+
     fun applySmartResume() {
         val p = player ?: return
         refreshBluetoothRouting()
@@ -229,6 +253,10 @@ class Media3AudioService : MediaLibraryService() {
                 eventListener?.onAutoRewindApplied(rewindMs, gap)
             }
             lastPausedAtMs = 0L
+        }
+        // Auto-engage bedtime sleep timer (30m) if enabled and inside configured schedule window
+        if (!sleepActive && isInsideSleepSchedule() && !(sleepOffInAuto && autoSessionConnected)) {
+            startNativeSleepTimer(30, false)
         }
         p.play()
         recordHistory("play", p.currentPosition)
@@ -460,10 +488,12 @@ class Media3AudioService : MediaLibraryService() {
                         eventListener?.onStateChanged()
                         return
                     }
-                    if (repeatModeStr == "file") {
+                    if (repeatModeStr == "file" && (repeatCountLimit <= 0 || fileRepeatDone < repeatCountLimit - 1)) {
+                        fileRepeatDone += 1
                         exo.seekTo(currentOffsetMs + skipIntroSec * 1000L)
                         exo.play()
                     } else {
+                        fileRepeatDone = 0
                         eventListener?.onChapterEnded()
                     }
                 }

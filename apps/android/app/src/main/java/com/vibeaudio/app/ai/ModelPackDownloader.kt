@@ -12,6 +12,7 @@ import okhttp3.Request
 import java.io.File
 import java.io.FileOutputStream
 import java.net.URI
+import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
@@ -123,6 +124,21 @@ class ModelPackDownloader(private val context: Context) {
         throw IllegalStateException("Too many redirects")
     }
 
+    private fun verifySha256(file: File, expectedHex: String?): Boolean {
+        if (expectedHex.isNullOrBlank()) return true
+        val md = MessageDigest.getInstance("SHA-256")
+        file.inputStream().use { input ->
+            val buf = ByteArray(64 * 1024)
+            while (true) {
+                val n = input.read(buf)
+                if (n <= 0) break
+                md.update(buf, 0, n)
+            }
+        }
+        val actual = md.digest().joinToString("") { "%02x".format(it) }
+        return actual.equals(expectedHex.trim(), ignoreCase = true)
+    }
+
     suspend fun downloadPack(
         packId: String,
         onProgress: (percent: Int, downloadedBytes: Long, totalBytes: Long, fileName: String) -> Unit
@@ -187,6 +203,11 @@ class ModelPackDownloader(private val context: Context) {
                         }
                     }
 
+                    if (!verifySha256(part, fileSpec.sha256)) {
+                        part.delete()
+                        etagFile.delete()
+                        throw SecurityException("SHA-256 mismatch for ${fileSpec.fileName}")
+                    }
                     if (target.exists()) target.delete()
                     if (!part.renameTo(target)) {
                         part.copyTo(target, overwrite = true)

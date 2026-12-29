@@ -35,9 +35,10 @@ import java.util.Locale
 @CapacitorPlugin(name = "SafLibrary")
 class SafLibraryPlugin : Plugin() {
     private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val audioExtRegex = Regex("\\.(m4b|m4a|mp3|ogg|oga|opus|flac|wav|mka|aac|wma|wv)$", RegexOption.IGNORE_CASE)
+    private val audioExtRegex = Regex("\\.(m4b|m4a|mp3|ogg|oga|opus|flac|wav|mka|aac|wma|wv|3gp|amr|awb|aiff|mp2|m4v|mkv|webm)$", RegexOption.IGNORE_CASE)
     private val coverNameRegex = Regex("^(cover|folder|front)\\.(jpe?g|png|webp)$", RegexOption.IGNORE_CASE)
-    private val docExtRegex = Regex("\\.(srt|pdf|epub|txt|cue|json)$", RegexOption.IGNORE_CASE)
+    private val docExtRegex = Regex("\\.(srt|pdf|epub|txt|cue|json|xml)$", RegexOption.IGNORE_CASE)
+    private val discDirRegex = Regex("^(cd|disc|disk|part)\\s*0*\\d+$", RegexOption.IGNORE_CASE)
     private val sidecarNameRegex = Regex("^[a-zA-Z0-9._-]+\\.(xml|srt|vtt|txt|json)$", RegexOption.IGNORE_CASE)
 
     private fun resolveFolderDocument(folderUriStr: String): DocumentFile? {
@@ -128,21 +129,54 @@ class SafLibraryPlugin : Plugin() {
 
             val booksArray = JSArray()
             val children = root.listFiles()
+
+            fun scanBookDir(dir: DocumentFile, depth: Int) {
+                if (depth > 3) return
+                val entries = dir.listFiles().filterNotNull()
+                val directAudio = entries.filter { it.isFile && audioExtRegex.containsMatchIn(it.name ?: "") }
+                val subDirs = entries.filter { it.isDirectory }.sortedBy { naturalSortKey(it.name ?: "") }
+
+                // Multi-disc merge: if subdirectories are CD1/CD2/Disc 1, merge all tracks into one book!
+                val allDiscs = subDirs.isNotEmpty() && subDirs.all { discDirRegex.matches((it.name ?: "").trim()) }
+                if (allDiscs) {
+                    val mergedAudio = mutableListOf<DocumentFile>()
+                    val mergedSiblings = entries.toMutableList()
+                    for (disc in subDirs) {
+                        val dChildren = disc.listFiles().filterNotNull()
+                        mergedSiblings.addAll(dChildren)
+                        mergedAudio.addAll(
+                            dChildren
+                                .filter { it.isFile && audioExtRegex.containsMatchIn(it.name ?: "") }
+                                .sortedBy { naturalSortKey(it.name ?: "") }
+                        )
+                    }
+                    if (mergedAudio.isNotEmpty()) {
+                        buildBookObject(dir.uri.toString(), dir.name ?: "Audiobook", mergedAudio, mergedSiblings, keepOrder = true)?.let {
+                            booksArray.put(it)
+                        }
+                    }
+                    return
+                }
+
+                if (directAudio.isNotEmpty()) {
+                    buildBookObject(dir.uri.toString(), dir.name ?: "Audiobook", directAudio, entries)?.let {
+                        booksArray.put(it)
+                    }
+                }
+                for (sub in subDirs) {
+                    scanBookDir(sub, depth + 1)
+                }
+            }
+
+            // Support direct books in root OR nested Author/Book/ & multi-disc CD1/CD2 folders (up to 3 levels deep)
             val rootAudioFiles = children.filter { it.isFile && audioExtRegex.containsMatchIn(it.name ?: "") }
             if (rootAudioFiles.isNotEmpty()) {
                 buildBookObject(uriStr, root.name ?: "Local Audiobook", rootAudioFiles, children.filterNotNull())?.let {
                     booksArray.put(it)
                 }
             }
-
             for (dir in children.filter { it.isDirectory }) {
-                val subChildren = dir.listFiles()
-                val audioFiles = subChildren.filter { it.isFile && audioExtRegex.containsMatchIn(it.name ?: "") }
-                if (audioFiles.isNotEmpty()) {
-                    buildBookObject(dir.uri.toString(), dir.name ?: "Audiobook", audioFiles, subChildren.filterNotNull())?.let {
-                        booksArray.put(it)
-                    }
-                }
+                scanBookDir(dir, 1)
             }
 
             call.resolve(JSObject().put("books", booksArray))
@@ -394,9 +428,10 @@ class SafLibraryPlugin : Plugin() {
         folderUri: String,
         folderTitle: String,
         audioFiles: List<DocumentFile>,
-        allSiblings: List<DocumentFile>
+        allSiblings: List<DocumentFile>,
+        keepOrder: Boolean = false
     ): JSObject? {
-        val sorted = audioFiles.sortedBy { naturalSortKey(it.name ?: "") }
+        val sorted = if (keepOrder) audioFiles else audioFiles.sortedBy { naturalSortKey(it.name ?: "") }
         val first = sorted.firstOrNull() ?: return null
         var author = "Local Audiobook"
         var coverUri = ""
@@ -430,6 +465,7 @@ class SafLibraryPlugin : Plugin() {
         val fingerprint = computeFileFingerprint(first.uri, first.length(), firstDurationMs)
 
         val companionDocs = JSArray()
+        var infoDescription = ""
         for (doc in allSiblings) {
             val name = doc.name ?: continue
             if (!doc.isFile || !docExtRegex.containsMatchIn(name)) continue
@@ -439,6 +475,13 @@ class SafLibraryPlugin : Plugin() {
                 put("uri", doc.uri.toString())
                 put("type", ext)
             })
+            if (name.equals("info.txt", ignoreCase = true) && doc.length() in 1..65536L) {
+                try {
+                    infoDescription = context.contentResolver.openInputStream(doc.uri)?.use {
+                        it.bufferedReader(Charsets.UTF_8).readText().trim()
+                    } ?: ""
+                } catch (_: Throwable) {}
+            }
         }
 
         val chapters = JSArray()
@@ -461,6 +504,7 @@ class SafLibraryPlugin : Plugin() {
             put("author", author)
             put("cover", coverUri)
             put("genre", "Local")
+            if (infoDescription.isNotBlank()) put("description", infoDescription)
             put("moods", JSArray().put("On Device"))
             put("sourceKind", "local")
             put("localFolderUri", folderUri)

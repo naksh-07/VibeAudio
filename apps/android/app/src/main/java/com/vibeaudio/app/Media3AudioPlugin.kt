@@ -401,10 +401,13 @@ class Media3AudioPlugin : Plugin() {
                     svc.headsetDoubleAction = headsetMap.getString("doubleTap") ?: "seek_back"
                     svc.headsetTripleAction = headsetMap.getString("tripleTap") ?: "seek_fwd"
                     svc.headsetQuadAction = headsetMap.getString("quadTap") ?: "bookmark"
-                    svc.btSwapButtons = headsetMap.getBoolean("btSwap") == true
+                    svc.btSwapButtons = headsetMap.optBoolean("btSwap", false)
                 }
                 if (sleepSchedule != null) {
-                    svc.sleepOffInAuto = sleepSchedule.getBoolean("offInAuto")
+                    svc.sleepScheduleEnabled = sleepSchedule.optBoolean("enabled", false)
+                    svc.sleepStartHHMM = sleepSchedule.getString("startHHMM") ?: "22:30"
+                    svc.sleepEndHHMM = sleepSchedule.getString("endHHMM") ?: "06:30"
+                    svc.sleepOffInAuto = sleepSchedule.optBoolean("offInAuto", false)
                 }
                 svc.player?.skipSilenceEnabled = skipSilence != "off"
             }
@@ -476,11 +479,14 @@ class Media3AudioPlugin : Plugin() {
         val skipIntro = call.getInt("skipIntroSec", 0) ?: 0
         val skipOutro = call.getInt("skipOutroSec", 0) ?: 0
         val repeatMode = call.getString("repeatMode", "off") ?: "off"
+        val repeatCount = call.getInt("repeatCount", 0) ?: 0
         mainHandler.post {
             Media3AudioService.instance?.let {
                 it.skipIntroSec = skipIntro
                 it.skipOutroSec = skipOutro
                 it.repeatModeStr = repeatMode
+                it.repeatCountLimit = repeatCount
+                it.resetFileRepeatCounter()
             }
             call.resolve()
         }

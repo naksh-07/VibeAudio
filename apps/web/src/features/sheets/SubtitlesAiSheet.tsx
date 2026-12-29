@@ -24,7 +24,7 @@ export function SubtitlesAiSheet() {
   const [search, setSearch] = useState('');
   const [prompt, setPrompt] = useState('');
   const [showAllCues, setShowAllCues] = useState(false);
-  const [aiModel, setAiModel] = useState<'whisper-base-en-hi' | 'indic-conformer-hi' | 'whisper-small-en-hi'>('whisper-base-en-hi');
+  const [aiModel, setAiModel] = useState<'whisper-base-en-hi' | 'indic-conformer-hi' | 'whisper-small-en-hi' | 'whisper-hinglish-int8'>('whisper-base-en-hi');
   const [aiStatus, setAiStatus] = useState<string>('');
   const [aiRunning, setAiRunning] = useState(false);
   const [ragAnswer, setRagAnswer] = useState<string>('');
@@ -57,15 +57,25 @@ export function SubtitlesAiSheet() {
   useEffect(() => {
     const unsubCue = vibeAiAdapter.onSubtitleCue((ev) => {
       if (!currentBook || ev.bookId !== currentBook.bookId || ev.chapterIndex !== currentChapterIndex) return;
-      liveCuesRef.current = [
-        ...liveCuesRef.current,
-        { index: ev.index, startMs: ev.startMs, endMs: ev.endMs, text: ev.text, lang: aiModel === 'indic-conformer-hi' ? 'hi' : 'auto' }
-      ];
+      const incoming: SubtitleCue = {
+        index: ev.index,
+        startMs: ev.startMs,
+        endMs: ev.endMs,
+        text: ev.text,
+        lang: aiModel === 'indic-conformer-hi' ? 'hi' : aiModel === 'whisper-hinglish-int8' ? 'hinglish' : 'auto'
+      };
+      // Merge & dedupe within 1200ms so earlier cues are never overwritten
+      const prev = liveCuesRef.current;
+      const exists = prev.some((c) => Math.abs(c.startMs - incoming.startMs) < 1200);
+      const merged = (exists ? prev.map((c) => (Math.abs(c.startMs - incoming.startMs) < 1200 ? incoming : c)) : [...prev, incoming])
+        .sort((a, b) => a.startMs - b.startMs)
+        .map((c, idx) => ({ ...c, index: idx + 1 }));
+      liveCuesRef.current = merged;
       importSrtText(
         currentBook.bookId,
         currentChapterIndex,
-        formatSrt(liveCuesRef.current),
-        aiModel === 'indic-conformer-hi' ? 'hi' : 'auto',
+        formatSrt(merged),
+        incoming.lang,
         true
       ).catch(() => {});
     });
@@ -112,7 +122,7 @@ export function SubtitlesAiSheet() {
       showToast('Download this chapter offline or open a local book first');
       return;
     }
-    liveCuesRef.current = [];
+    liveCuesRef.current = [...cues];
     setAiRunning(true);
     setAiStatus('Starting on-device sherpa-onnx...');
     const res = await vibeAiAdapter.startLookaheadSubtitles({
@@ -245,12 +255,13 @@ export function SubtitlesAiSheet() {
           {/* Phase 2 Live On-Device ASR Controls */}
           <div className="paper-card flex flex-col gap-2 rounded-[18px] p-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex gap-1">
+              <div className="flex flex-wrap gap-1">
                 {(
                   [
                     { id: 'whisper-base-en-hi', label: 'EN+HI' },
                     { id: 'indic-conformer-hi', label: 'हिंदी' },
-                    { id: 'whisper-small-en-hi', label: 'Small' }
+                    { id: 'whisper-small-en-hi', label: 'Small' },
+                    { id: 'whisper-hinglish-int8', label: 'Hinglish' }
                   ] as const
                 ).map((m) => (
                   <button

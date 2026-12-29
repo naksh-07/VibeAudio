@@ -142,10 +142,10 @@ export function NowPlayingView() {
           setPlayerOpen(false);
         }
       }}
-      className="no-scrollbar fixed inset-0 z-50 flex flex-col justify-between gap-2 overflow-y-auto bg-[var(--canvas)] px-5"
+      className="fixed inset-0 z-50 flex flex-col bg-[var(--canvas)] px-5"
       style={{
         paddingTop: 'calc(10px + var(--safe-top))',
-        paddingBottom: 'calc(18px + var(--safe-bottom))'
+        paddingBottom: 'calc(14px + var(--safe-bottom))'
       }}
     >
       <AuroraBackdrop
@@ -156,7 +156,7 @@ export function NowPlayingView() {
       />
 
       {/* Minimal Top Bar */}
-      <div className="relative z-10 mx-auto w-full max-w-[440px]">
+      <div className="relative z-10 mx-auto w-full max-w-[440px] shrink-0">
         <div className="mx-auto mb-2.5 h-[4px] w-10 rounded-full bg-[var(--ink-tertiary)]/35" />
         <header className="flex items-center justify-between gap-2">
           <button
@@ -203,12 +203,12 @@ export function NowPlayingView() {
       </div>
 
       {/* Hero Stage: 3D Hardcover + Optional Live .srt Glass Band */}
-      <div className="relative z-10 mx-auto my-1 flex w-full max-w-[440px] flex-col items-center">
-        <div className="relative">
+      <div className="no-scrollbar relative z-10 mx-auto my-1 flex min-h-0 w-full max-w-[440px] flex-1 flex-col items-center justify-center overflow-y-auto py-1">
+        <div className="relative shrink-0">
           <motion.div
-            animate={{ scale: isPlaying ? (subtitleOverlayOpen ? 0.84 : 1) : (subtitleOverlayOpen ? 0.8 : 0.94) }}
+            animate={{ scale: isPlaying ? (subtitleOverlayOpen ? 0.78 : 1) : (subtitleOverlayOpen ? 0.75 : 0.94) }}
             transition={{ type: 'spring', stiffness: 260, damping: 24 }}
-            className={subtitleOverlayOpen ? '-my-4' : ''}
+            className={subtitleOverlayOpen ? '-my-6' : ''}
           >
             <HardcoverJacket
               layoutId="va-player-cover"
@@ -299,7 +299,7 @@ export function NowPlayingView() {
       </div>
 
       {/* Scrubber, Transport & Calm 5-Pill Strip */}
-      <div className="relative z-10 mx-auto flex w-full max-w-[440px] flex-col gap-2.5">
+      <div className="relative z-10 mx-auto flex w-full max-w-[440px] shrink-0 flex-col gap-2">
         <RulerScrubber
           positionMs={positionMs}
           durationMs={durationMs}

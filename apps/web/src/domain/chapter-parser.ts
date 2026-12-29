@@ -1,8 +1,15 @@
 import * as musicMetadata from 'music-metadata';
 import MP4Box from 'mp4box';
-import { naturalCompare, type AudiobookItem, type ChapterItem } from '@vibeaudio/core';
+import {
+  naturalCompare,
+  parseCueSheet,
+  parseLibbyChapters,
+  parseOverDriveMarkers,
+  type AudiobookItem,
+  type ChapterItem
+} from '@vibeaudio/core';
 
-const AUDIO_EXT_RE = /\.(m4b|m4a|mp3|ogg|oga|opus|flac|wav|mka|aac|wma)$/i;
+const AUDIO_EXT_RE = /\.(m4b|m4a|mp3|ogg|oga|opus|flac|wav|mka|aac|wma|3gp|amr|awb|aiff|mp2|m4v|mkv|webm)$/i;
 
 export function isAudioFilename(name: string): boolean {
   return AUDIO_EXT_RE.test(name);
@@ -117,6 +124,39 @@ export async function parseLocalFilesToBook(
     if (meta.format.duration) {
       durationMs = Math.round(meta.format.duration * 1000);
     }
+    // Check OverDrive ID3 TXXX MediaMarkers if embedded
+    const rawNative = meta.native || {};
+    for (const tags of Object.values(rawNative)) {
+      const hit = tags.find((t) => /overdrive/i.test(t.id) && typeof t.value === 'string');
+      if (hit && typeof hit.value === 'string') {
+        const od = parseOverDriveMarkers(hit.value);
+        if (od.length > 1) {
+          const objectUrl = URL.createObjectURL(first);
+          return {
+            bookId: `local_${title.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 48)}_${first.size}`,
+            title,
+            author,
+            cover,
+            genre: 'Local',
+            moods: ['On Device'],
+            sourceKind: 'local',
+            totalChapters: od.length,
+            chapters: od.map((c, idx) => ({
+              index: idx,
+              name: c.title,
+              url: objectUrl,
+              startMs: c.startMs,
+              durationMs: c.durationMs,
+              sourceUri: first.name,
+              sourceBadge: c.sourceBadge,
+              mimeType: first.type || 'audio/mpeg',
+              sizeBytes: first.size
+            })),
+            addedAt: new Date().toISOString()
+          };
+        }
+      }
+    }
     const pic = meta.common.picture?.[0];
     if (pic) {
       const copy = new Uint8Array(pic.data.byteLength);
@@ -139,7 +179,38 @@ export async function parseLocalFilesToBook(
   const stableId = `local_${title.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 48)}_${first.size}`;
   const chapters: ChapterItem[] = [];
 
-  if (audioFiles.length === 1 && /\.(m4b|m4a|mp4)$/i.test(first.name)) {
+  if (audioFiles.length === 1) {
+    // Prefer companion `.cue` or Libby `openbook.json` chapter markers when supplied alongside audio
+    const cueFile = files.find((f) => /\.cue$/i.test(f.name));
+    const libbyFile = files.find((f) => /^openbook\.json$/i.test(f.name));
+    if (cueFile || libbyFile) {
+      try {
+        const markers = cueFile
+          ? parseCueSheet(await cueFile.text())
+          : parseLibbyChapters(await libbyFile!.text());
+        if (markers.length > 1) {
+          const objectUrl = URL.createObjectURL(first);
+          markers.forEach((c, idx) => {
+            chapters.push({
+              index: idx,
+              name: c.title,
+              url: objectUrl,
+              startMs: c.startMs,
+              durationMs: c.durationMs,
+              sourceUri: first.name,
+              sourceBadge: c.sourceBadge,
+              mimeType: first.type || 'audio/mpeg',
+              sizeBytes: first.size
+            });
+          });
+        }
+      } catch {
+        // Fall through cleanly to embedded M4B / single-track logic
+      }
+    }
+  }
+
+  if (chapters.length === 0 && audioFiles.length === 1 && /\.(m4b|m4a|mp4)$/i.test(first.name)) {
     const objectUrl = URL.createObjectURL(first);
     const embedded = await extractM4bChapters(first);
     if (embedded.length > 1) {
@@ -166,7 +237,7 @@ export async function parseLocalFilesToBook(
         sizeBytes: first.size
       });
     }
-  } else {
+  } else if (chapters.length === 0) {
     audioFiles.forEach((file, idx) => {
       chapters.push({
         index: idx,

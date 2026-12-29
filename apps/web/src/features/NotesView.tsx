@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { formatTimecode } from '@vibeaudio/core';
-import { BookOpen, Bookmark, Clock, Plus, Quote, Sparkles, Users } from 'lucide-react';
+import { BookOpen, Bookmark, Clock, Plus, Quote, Search, Sparkles, Users, X } from 'lucide-react';
 import { useVibeStore } from '../stores/useVibeStore.ts';
 
 export function NotesView() {
@@ -19,16 +19,20 @@ export function NotesView() {
 
   const [showAllBookmarks, setShowAllBookmarks] = useState(false);
   const [showAllCharacters, setShowAllCharacters] = useState(false);
+  const [noteQuery, setNoteQuery] = useState('');
 
   const allBooks = [...localBooks, ...catalog];
   const bookById = (id: string) => allBooks.find((b) => b.bookId === id);
+  const nq = noteQuery.trim().toLowerCase();
 
   const allBookmarks = Object.values(bookmarksMap)
     .flat()
+    .filter((bm) => !nq || bm.label.toLowerCase().includes(nq) || (bm.note || '').toLowerCase().includes(nq) || (bm.quoteText || '').toLowerCase().includes(nq) || (bookById(bm.bookId)?.title || '').toLowerCase().includes(nq))
     .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
 
   const allCharacters = Object.values(charactersMap)
     .flat()
+    .filter((ch) => !nq || ch.name.toLowerCase().includes(nq) || (ch.roleNote || '').toLowerCase().includes(nq) || (bookById(ch.bookId)?.title || '').toLowerCase().includes(nq))
     .sort((a, b) => a.name.localeCompare(b.name));
 
   const visibleBookmarks = showAllBookmarks ? allBookmarks : allBookmarks.slice(0, 20);
@@ -54,6 +58,27 @@ export function NotesView() {
         <h1 className="font-display mt-0.5 text-[32px] leading-none font-semibold text-[var(--ink-primary)]">
           Notes<span className="text-[var(--accent)]">.</span>
         </h1>
+        <div className="va-search-pill mt-3 flex h-10 items-center gap-2 rounded-full bg-[var(--surface-sunken)] pl-3.5 pr-1">
+          <Search className="h-4 w-4 shrink-0 text-[var(--ink-tertiary)]" />
+          <input
+            type="search"
+            aria-label="Search bookmarks and characters"
+            value={noteQuery}
+            onChange={(e) => setNoteQuery(e.target.value)}
+            placeholder="Search bookmarks, quotes, characters..."
+            className="min-w-0 flex-1 bg-transparent text-[13px] text-[var(--ink-primary)] placeholder:text-[var(--ink-tertiary)] focus:outline-none"
+          />
+          {noteQuery && (
+            <button
+              type="button"
+              onClick={() => setNoteQuery('')}
+              aria-label="Clear note search"
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[var(--ink-tertiary)]"
+            >
+              <X className="h-4 w-4 shrink-0" />
+            </button>
+          )}
+        </div>
       </header>
 
       {/* Quick Utility Actions */}

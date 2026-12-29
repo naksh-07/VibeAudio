@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import type { BackupPayload, HeadsetAction, RemoteServerConfig, ServerKind } from '@vibeaudio/core';
+import type { AudiobookItem, BackupPayload, HeadsetAction, RemoteServerConfig, ServerKind } from '@vibeaudio/core';
 import {
   Cast,
   Copy,
@@ -17,9 +17,16 @@ import {
 import { isAndroidNative, SafLibrary, vibeToolsAdapter } from '../../adapters/capacitor-native-adapter.ts';
 import type { OpusProgressEvent, UsbBackupProgressEvent } from '../../adapters/contracts.ts';
 import { db, getSetting, setSetting } from '../../adapters/local-db.ts';
-import { absListLibraries } from '../../adapters/servers/abs-client.ts';
-import { fetchOpdsFeed } from '../../adapters/servers/opds-client.ts';
-import { webDavList } from '../../adapters/servers/webdav-client.ts';
+import {
+  absFetchItemTracks,
+  absListItems,
+  absListLibraries,
+  absPushProgress,
+  type AbsBookSummary,
+  type AbsLibrary
+} from '../../adapters/servers/abs-client.ts';
+import { fetchOpdsFeed, type OpdsEntry } from '../../adapters/servers/opds-client.ts';
+import { webDavList, webDavPutText, type WebDavEntry } from '../../adapters/servers/webdav-client.ts';
 import { buildPortableBackup, isValidServerUrl, restorePortableBackup } from '../../adapters/sync-client.ts';
 import { VibeToggle } from '../../components/StudioControls.tsx';
 import { VibeSelect } from '../../components/VibeSelect.tsx';
@@ -64,9 +71,13 @@ export function PowerToolsSheet({ mode }: { mode: 'opus' | 'integrations' | 'bac
     effects,
     currentBook,
     currentChapterIndex,
+    positionMs,
+    durationMs,
     offlineMap,
     safFolders,
     setEffects,
+    openBook,
+    closeSheet,
     exportSabpXmlForBook,
     importSabpXmlForBook,
     reloadFromDb,
@@ -101,6 +112,11 @@ export function PowerToolsSheet({ mode }: { mode: 'opus' | 'integrations' | 'bac
   const [srvSecret, setSrvSecret] = useState('');
   const [srvAllowLan, setSrvAllowLan] = useState(false);
   const [testingId, setTestingId] = useState<string | null>(null);
+  const [browsingId, setBrowsingId] = useState<string | null>(null);
+  const [absLibraries, setAbsLibraries] = useState<AbsLibrary[]>([]);
+  const [absItems, setAbsItems] = useState<AbsBookSummary[]>([]);
+  const [opdsEntries, setOpdsEntries] = useState<OpdsEntry[]>([]);
+  const [davEntries, setDavEntries] = useState<WebDavEntry[]>([]);
   const [castUrl, setCastUrl] = useState<string | null>(null);
 
   useEffect(() => {
@@ -309,25 +325,152 @@ export function PowerToolsSheet({ mode }: { mode: 'opus' | 'integrations' | 'bac
       showToast(`Saved ${record.label}`);
     };
 
-    const testServer = async (srv: RemoteServerConfig) => {
+    const browseServer = async (srv: RemoteServerConfig) => {
       setTestingId(srv.id);
+      setBrowsingId(srv.id);
+      setAbsLibraries([]);
+      setAbsItems([]);
+      setOpdsEntries([]);
+      setDavEntries([]);
       try {
         const tokens = await getSetting<Record<string, string>>('serverTokens', {});
         const secret = tokens[srv.id] || '';
         if (srv.kind === 'audiobookshelf') {
           const libs = await absListLibraries(srv, secret);
+          setAbsLibraries(libs);
+          if (libs[0]) {
+            const items = await absListItems(srv, secret, libs[0].id, 30);
+            setAbsItems(items);
+          }
           showToast(`ABS connected · ${libs.length} librar${libs.length === 1 ? 'y' : 'ies'}`);
         } else if (srv.kind === 'opds') {
           const items = await fetchOpdsFeed(srv, srv.username ? `${srv.username}:${secret}` : secret);
-          showToast(`OPDS connected · ${items.length} entries`);
+          setOpdsEntries(items);
+          showToast(`OPDS loaded · ${items.length} entries`);
         } else {
           const rows = await webDavList(srv, secret);
-          showToast(`WebDAV connected · ${rows.length} entries`);
+          setDavEntries(rows);
+          showToast(`WebDAV loaded · ${rows.length} entries`);
         }
-        await db.servers.update(srv.id, { lastSyncedAt: new Date().toISOString() });
-        setServers((prev) => prev.map((s) => (s.id === srv.id ? { ...s, lastSyncedAt: new Date().toISOString() } : s)));
+        const nowIso = new Date().toISOString();
+        await db.servers.update(srv.id, { lastSyncedAt: nowIso });
+        setServers((prev) => prev.map((s) => (s.id === srv.id ? { ...s, lastSyncedAt: nowIso } : s)));
       } catch (e) {
         showToast(e instanceof Error ? e.message : 'Connection failed');
+      } finally {
+        setTestingId(null);
+      }
+    };
+
+    const loadAbsLibraryItems = async (srv: RemoteServerConfig, libId: string) => {
+      setTestingId(srv.id);
+      try {
+        const tokens = await getSetting<Record<string, string>>('serverTokens', {});
+        const items = await absListItems(srv, tokens[srv.id] || '', libId, 30);
+        setAbsItems(items);
+      } catch (e) {
+        showToast(e instanceof Error ? e.message : 'Could not load ABS items');
+      } finally {
+        setTestingId(null);
+      }
+    };
+
+    const playAbsItem = async (srv: RemoteServerConfig, item: AbsBookSummary) => {
+      setTestingId(srv.id);
+      try {
+        const tokens = await getSetting<Record<string, string>>('serverTokens', {});
+        const tracks = await absFetchItemTracks(srv, tokens[srv.id] || '', item.id);
+        if (!tracks.length) {
+          showToast('No playable audio tracks in this ABS item');
+          return;
+        }
+        const book: AudiobookItem = {
+          bookId: `abs_${srv.id}_${item.id}`,
+          title: item.title,
+          author: item.author,
+          narrator: item.narrator,
+          cover: item.coverUrl || '',
+          genre: 'Self-Hosted',
+          moods: ['ABS'],
+          sourceKind: 'cloud',
+          totalChapters: tracks.length,
+          chapters: tracks.map((t) => ({
+            index: t.index,
+            name: t.title,
+            url: t.contentUrl,
+            durationMs: t.durationMs
+          }))
+        };
+        await openBook(book, 0, true);
+        closeSheet();
+      } catch (e) {
+        showToast(e instanceof Error ? e.message : 'Could not play ABS item');
+      } finally {
+        setTestingId(null);
+      }
+    };
+
+    const pushAbsActiveProgress = async (srv: RemoteServerConfig) => {
+      const prefix = `abs_${srv.id}_`;
+      if (!currentBook || !currentBook.bookId.startsWith(prefix)) {
+        showToast('Open an audiobook from this ABS server first');
+        return;
+      }
+      const itemId = currentBook.bookId.slice(prefix.length);
+      const tokens = await getSetting<Record<string, string>>('serverTokens', {});
+      const durSec = Math.max(1, (durationMs || 1) / 1000);
+      const curSec = Math.max(0, positionMs / 1000);
+      const ok = await absPushProgress(srv, tokens[srv.id] || '', itemId, {
+        duration: durSec,
+        currentTime: curSec,
+        progress: Math.min(1, curSec / durSec),
+        isFinished: curSec >= durSec * 0.96
+      });
+      showToast(ok ? 'Progress pushed to Audiobookshelf' : 'ABS progress push failed');
+    };
+
+    const playOpdsItem = async (entry: OpdsEntry) => {
+      if (!entry.downloadUrl) {
+        showToast('This OPDS entry has no direct audio link');
+        return;
+      }
+      const book: AudiobookItem = {
+        bookId: `opds_${entry.id.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 48)}`,
+        title: entry.title,
+        author: entry.author,
+        description: entry.summary,
+        cover: entry.coverUrl || '',
+        genre: 'OPDS',
+        moods: ['Feed'],
+        sourceKind: 'cloud',
+        totalChapters: 1,
+        chapters: [{ index: 0, name: entry.title, url: entry.downloadUrl, mimeType: entry.mimeType }]
+      };
+      await openBook(book, 0, true);
+      closeSheet();
+    };
+
+    const pushWebDavBackup = async (srv: RemoteServerConfig) => {
+      setTestingId(srv.id);
+      try {
+        const tokens = await getSetting<Record<string, string>>('serverTokens', {});
+        const secret = tokens[srv.id] || '';
+        const payload = await buildPortableBackup();
+        const okJson = await webDavPutText(
+          srv,
+          'vibeaudio-backup.json',
+          JSON.stringify(payload, null, 2),
+          'application/json',
+          secret
+        );
+        let okXml = true;
+        if (currentBook) {
+          const xml = await exportSabpXmlForBook(currentBook.bookId, 'bookmarks');
+          okXml = await webDavPutText(srv, 'bookmarks.sabp.xml', xml, 'application/xml', secret);
+        }
+        showToast(okJson && okXml ? 'Backup pushed to WebDAV' : 'WebDAV upload returned error');
+      } catch (e) {
+        showToast(e instanceof Error ? e.message : 'WebDAV upload failed');
       } finally {
         setTestingId(null);
       }
@@ -435,32 +578,122 @@ export function PowerToolsSheet({ mode }: { mode: 'opus' | 'integrations' | 'bac
 
           {servers.length > 0 && (
             <div className="flex flex-col gap-2">
-              {servers.map((srv) => (
-                <div key={srv.id} className="flex items-center justify-between gap-2 rounded-[14px] bg-[var(--surface-sunken)] p-2.5 pl-3.5">
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-[13px] font-semibold text-[var(--ink-primary)]">{srv.label}</p>
-                    <p className="truncate text-[11px] text-[var(--ink-tertiary)]">
-                      {srv.kind.toUpperCase()} · {srv.baseUrl}
-                    </p>
+              {servers.map((srv) => {
+                const isOpen = browsingId === srv.id;
+                return (
+                  <div key={srv.id} className="flex flex-col gap-2 rounded-[14px] bg-[var(--surface-sunken)] p-2.5 pl-3.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-[13px] font-semibold text-[var(--ink-primary)]">{srv.label}</p>
+                        <p className="truncate text-[11px] text-[var(--ink-tertiary)]">
+                          {srv.kind.toUpperCase()} · {srv.baseUrl}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={testingId === srv.id}
+                        onClick={() => browseServer(srv)}
+                        className="min-h-[34px] shrink-0 rounded-full bg-[var(--surface-elevated)] px-3 text-[11px] font-semibold text-[var(--ink-primary)]"
+                      >
+                        {testingId === srv.id ? '…' : 'Browse'}
+                      </button>
+                      <button
+                        type="button"
+                        aria-label={`Remove ${srv.label}`}
+                        onClick={() => deleteServer(srv.id)}
+                        className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[var(--danger-soft)] text-[var(--danger)]"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+
+                    {isOpen && srv.kind === 'audiobookshelf' && (
+                      <div className="flex flex-col gap-2 border-t border-[var(--hairline)] pt-2">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {absLibraries.map((lib) => (
+                            <button
+                              key={lib.id}
+                              type="button"
+                              onClick={() => loadAbsLibraryItems(srv, lib.id)}
+                              className="min-h-[30px] rounded-full bg-[var(--surface-elevated)] px-2.5 text-[11px] font-semibold text-[var(--ink-primary)]"
+                            >
+                              {lib.name}
+                            </button>
+                          ))}
+                          <button
+                            type="button"
+                            onClick={() => pushAbsActiveProgress(srv)}
+                            className="min-h-[30px] rounded-full bg-[var(--accent-soft)] px-2.5 text-[11px] font-semibold text-[var(--accent)]"
+                          >
+                            Push Progress
+                          </button>
+                        </div>
+                        <div className="flex max-h-48 flex-col gap-1.5 overflow-y-auto pr-1">
+                          {absItems.map((it) => (
+                            <button
+                              key={it.id}
+                              type="button"
+                              onClick={() => playAbsItem(srv, it)}
+                              className="flex items-center justify-between gap-2 rounded-[10px] bg-[var(--surface-elevated)] px-3 py-2 text-left"
+                            >
+                              <div className="min-w-0 flex-1">
+                                <p className="truncate text-[12px] font-semibold text-[var(--ink-primary)]">{it.title}</p>
+                                <p className="truncate text-[10.5px] text-[var(--ink-tertiary)]">{it.author}</p>
+                              </div>
+                              <span className="shrink-0 text-[10.5px] font-bold text-[var(--accent)]">Play</span>
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {isOpen && srv.kind === 'opds' && (
+                      <div className="flex max-h-48 flex-col gap-1.5 overflow-y-auto border-t border-[var(--hairline)] pt-2 pr-1">
+                        {opdsEntries.map((en) => (
+                          <button
+                            key={en.id}
+                            type="button"
+                            disabled={!en.downloadUrl}
+                            onClick={() => playOpdsItem(en)}
+                            className="flex items-center justify-between gap-2 rounded-[10px] bg-[var(--surface-elevated)] px-3 py-2 text-left disabled:opacity-50"
+                          >
+                            <div className="min-w-0 flex-1">
+                              <p className="truncate text-[12px] font-semibold text-[var(--ink-primary)]">{en.title}</p>
+                              <p className="truncate text-[10.5px] text-[var(--ink-tertiary)]">{en.author}</p>
+                            </div>
+                            <span className="shrink-0 text-[10.5px] font-bold text-[var(--accent)]">
+                              {en.downloadUrl ? 'Stream' : 'Info'}
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+
+                    {isOpen && srv.kind === 'webdav' && (
+                      <div className="flex flex-col gap-2 border-t border-[var(--hairline)] pt-2">
+                        <button
+                          type="button"
+                          disabled={testingId === srv.id}
+                          onClick={() => pushWebDavBackup(srv)}
+                          className="h-9 rounded-full bg-[var(--accent)] text-[11.5px] font-semibold text-[var(--accent-ink)] disabled:opacity-40"
+                        >
+                          Push Backup &amp; Bookmarks XML
+                        </button>
+                        <div className="flex max-h-40 flex-col gap-1 overflow-y-auto pr-1">
+                          {davEntries.map((d) => (
+                            <div key={d.href} className="flex items-center justify-between rounded-[8px] bg-[var(--surface-elevated)] px-2.5 py-1.5 text-[11px]">
+                              <span className="truncate text-[var(--ink-primary)]">{d.isDirectory ? '📁 ' : ''}{d.name}</span>
+                              {!d.isDirectory && d.contentLength > 0 && (
+                                <span className="font-mono-num shrink-0 text-[10px] text-[var(--ink-tertiary)]">{fmtMb(d.contentLength)}</span>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
                   </div>
-                  <button
-                    type="button"
-                    disabled={testingId === srv.id}
-                    onClick={() => testServer(srv)}
-                    className="min-h-[34px] shrink-0 rounded-full bg-[var(--surface-elevated)] px-3 text-[11px] font-semibold text-[var(--ink-primary)]"
-                  >
-                    {testingId === srv.id ? '…' : 'Test'}
-                  </button>
-                  <button
-                    type="button"
-                    aria-label={`Remove ${srv.label}`}
-                    onClick={() => deleteServer(srv.id)}
-                    className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[var(--danger-soft)] text-[var(--danger)]"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </button>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </div>
@@ -469,7 +702,7 @@ export function PowerToolsSheet({ mode }: { mode: 'opus' | 'integrations' | 'bac
         <div className="paper-card flex flex-col gap-2.5 rounded-[20px] p-4">
           <div className="flex items-center justify-between">
             <span className="inline-flex items-center gap-1.5 text-[13.5px] font-semibold text-[var(--ink-primary)]">
-              <Cast className="h-4 w-4 text-[var(--accent)]" /> LAN / Cast Stream Server
+              <Cast className="h-4 w-4 text-[var(--accent)]" /> LAN / VLC Stream Server
             </span>
             {castUrl && (
               <span className="inline-flex items-center gap-1 rounded-full bg-[var(--success-soft)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--success)]">
@@ -478,7 +711,7 @@ export function PowerToolsSheet({ mode }: { mode: 'opus' | 'integrations' | 'bac
             )}
           </div>
           <p className="text-[11.5px] text-[var(--ink-secondary)]">
-            Serves current local/offline chapter via tokenized HTTP 206 Range stream for VLC, TVs &amp; smart speakers.
+            Serves current local/offline chapter via tokenized HTTP 206 Range stream for VLC, TVs &amp; browsers (auto-stops after 30m idle; no Cast SDK required).
           </p>
           {castUrl ? (
             <div className="flex flex-col gap-2">

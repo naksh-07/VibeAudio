@@ -21,7 +21,7 @@ import {
   Upload
 } from 'lucide-react';
 import { isAndroidNative, SafLibrary } from '../adapters/capacitor-native-adapter.ts';
-import { importEbookFile, importSyncMapFile } from '../adapters/ebook-loader.ts';
+import { importEbookBundle, importSyncMapFile } from '../adapters/ebook-loader.ts';
 import { db } from '../adapters/local-db.ts';
 import { useVibeStore } from '../stores/useVibeStore.ts';
 
@@ -185,12 +185,18 @@ export default function ImmersionReaderView() {
     if (!currentBook) return;
     setImporting(true);
     try {
-      const doc = await importEbookFile(file, currentBook.bookId, currentBook.title, currentBook.author);
+      const { doc, syncMap } = await importEbookBundle(file, currentBook.bookId, currentBook.title, currentBook.author);
       await db.ebooks.put(doc);
       setDocs((prev) => ({ ...prev, [doc.lang]: doc }));
+      if (syncMap) {
+        await db.ebookSyncMaps.put(syncMap);
+        setSyncMaps((prev) => ({ ...prev, [doc.lang]: syncMap }));
+      }
       setLang(doc.lang);
       showToast(
-        `Loaded ${doc.chapters.length} ${doc.lang === 'hi' ? 'Hindi' : 'English'} chapters`
+        syncMap
+          ? `Loaded ${doc.chapters.length} chapters with exact EPUB3 SMIL sync`
+          : `Loaded ${doc.chapters.length} ${doc.lang === 'hi' ? 'Hindi' : 'English'} chapters`
       );
     } catch (e) {
       showToast(e instanceof Error ? e.message : 'Unable to load ebook');

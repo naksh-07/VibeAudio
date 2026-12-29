@@ -132,6 +132,7 @@ interface DownloadPluginInterface {
   deleteBookFiles(opts: { bookId: string }): Promise<{ deletedCount: number }>;
   deleteChapterFile(opts: { bookId: string; chapterIndex: number }): Promise<{ deleted: boolean }>;
   getStorageStats(): Promise<{ usedBytes: number; fileCount: number }>;
+  enforceCacheCap(opts: { maxBytes: number; protectBookId?: string; protectChapterIndex?: number }): Promise<{ evictedCount: number; freedBytes: number; usedBytes: number }>;
   addListener(
     eventName: 'downloadProgress',
     cb: (data: DownloadProgressEvent) => void

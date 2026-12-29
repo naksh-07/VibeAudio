@@ -15,11 +15,11 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 
 /**
- * Native Capacitor bridge for VibeAudio Phase 2 AI stack:
- * - On-demand resumable HuggingFace / k2-fsa model packs (zero base APK weight bloat)
- * - Lookahead `sherpa-onnx` v2.0.4 ASR (EN+HI Whisper, IndicConformer Hindi) + Silero VAD + `.srt` cache
- * - GTCRN neural speech denoising engine
- * - 100% offline SQLite FTS5 Spoiler-Free RAG ("Ask Book")
+ * Native Capacitor bridge for VibeAudio AI stack:
+ * - On-demand resumable HuggingFace / k2-fsa model packs w/ SHA-256 verification
+ * - Lookahead `sherpa-onnx` v2.0.4 ASR (Whisper Base/Small, IndicConformer, Hinglish) + Silero VAD + `.srt` merge cache
+ * - Dual neural speech enhancement (GTCRN Light 0.5 MB + DPDFNet Studio 8.4 MB)
+ * - 100% offline local SQLite Spoiler-Free RAG ("Ask Book")
  */
 @CapacitorPlugin(name = "VibeAi")
 class VibeAiPlugin : Plugin() {
@@ -113,7 +113,8 @@ class VibeAiPlugin : Plugin() {
     @PluginMethod
     fun deleteModelPack(call: PluginCall) {
         val id = call.getString("id") ?: return call.resolve(JSObject().put("ok", false))
-        if (id == "gtcrn-denoise") denoiser.setMode("off")
+        if (id == "gtcrn-denoise" && denoiser.getMode() == "light") denoiser.setMode("off")
+        if (id == "dpdfnet-denoise" && denoiser.getMode() == "studio") denoiser.setMode("off")
         val deleted = downloader.deletePack(id)
         call.resolve(JSObject().put("ok", deleted))
     }
@@ -121,12 +122,20 @@ class VibeAiPlugin : Plugin() {
     @PluginMethod
     fun setDenoiseMode(call: PluginCall) {
         val mode = call.getString("mode") ?: "off"
-        if (mode != "off" && !denoiser.isReady()) {
+        if (mode == "light" && !denoiser.isReady("light")) {
             return call.resolve(
                 JSObject()
                     .put("ok", false)
                     .put("mode", "off")
                     .put("reason", "Download the GTCRN Speech Denoiser pack (0.5 MB) first.")
+            )
+        }
+        if (mode == "studio" && !denoiser.isReady("studio")) {
+            return call.resolve(
+                JSObject()
+                    .put("ok", false)
+                    .put("mode", "off")
+                    .put("reason", "Download the DPDFNet Studio Enhancer pack (8.4 MB) first.")
             )
         }
         val ok = denoiser.setMode(mode)

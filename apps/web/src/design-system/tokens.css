@@ -351,8 +351,22 @@ input[type='search']::-webkit-search-results-decoration {
 .aurora-paused .aurora-blob-3,
 [data-theme='amoled'] .aurora-blob-1,
 [data-theme='amoled'] .aurora-blob-2,
-[data-theme='amoled'] .aurora-blob-3 {
+[data-theme='amoled'] .aurora-blob-3,
+[data-blur='off'] .aurora-blob-1,
+[data-blur='off'] .aurora-blob-2,
+[data-blur='off'] .aurora-blob-3 {
   animation-play-state: paused;
+}
+[data-blur='off'] .aurora-blob-1,
+[data-blur='off'] .aurora-blob-2,
+[data-blur='off'] .aurora-blob-3 {
+  opacity: 0;
+  transition: opacity 200ms ease;
+}
+[data-blur='off'] .liquid-glass,
+[data-blur='off'] .liquid-glass-sheet,
+[data-blur='off'] .paper-card {
+  box-shadow: none;
 }
 .play-halo-active { animation: va-play-halo 2.8s ease-in-out infinite; }
 

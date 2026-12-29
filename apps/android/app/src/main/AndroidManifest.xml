@@ -51,6 +51,20 @@
                 <action android:name="androidx.media3.session.MediaSessionService" />
                 <action android:name="android.media.browse.MediaBrowserService" />
                 <action android:name="android.intent.action.MEDIA_BUTTON" />
+                <action android:name="com.vibeaudio.app.ACTION_PLAY_PAUSE" />
+                <action android:name="com.vibeaudio.app.ACTION_PLAY" />
+                <action android:name="com.vibeaudio.app.ACTION_PAUSE" />
+                <action android:name="com.vibeaudio.app.ACTION_REW_SMALL" />
+                <action android:name="com.vibeaudio.app.ACTION_REW_BIG" />
+                <action android:name="com.vibeaudio.app.ACTION_FWD_SMALL" />
+                <action android:name="com.vibeaudio.app.ACTION_FWD_BIG" />
+                <action android:name="com.vibeaudio.app.ACTION_PREV_CHAPTER" />
+                <action android:name="com.vibeaudio.app.ACTION_NEXT_CHAPTER" />
+                <action android:name="com.vibeaudio.app.ACTION_ADD_BOOKMARK" />
+                <action android:name="com.vibeaudio.app.ACTION_SLEEP_ON" />
+                <action android:name="com.vibeaudio.app.ACTION_SLEEP_OFF" />
+                <action android:name="com.vibeaudio.app.ACTION_TOGGLE_SPEED" />
+                <action android:name="com.vibeaudio.app.ACTION_EXIT" />
             </intent-filter>
         </service>
 

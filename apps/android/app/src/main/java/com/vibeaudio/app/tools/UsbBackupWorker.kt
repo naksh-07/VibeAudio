@@ -37,6 +37,10 @@ class UsbBackupWorker(private val context: Context) {
             ?: return@withContext UsbBackupResult(0, 0, 0, 0L, "Invalid source folder")
         val dstRoot = DocumentFile.fromTreeUri(context, Uri.parse(targetUriStr))
             ?: return@withContext UsbBackupResult(0, 0, 0, 0L, "Invalid USB/backup destination")
+        // Root-collision safety guard: refuse mirroring a folder onto itself or inside its own subtree
+        if (srcRoot.uri == dstRoot.uri || dstRoot.uri.toString().startsWith(srcRoot.uri.toString() + "%2F")) {
+            return@withContext UsbBackupResult(0, 0, 0, 0L, "Destination cannot be inside source folder")
+        }
 
         val mirrorRoot = dstRoot.findFile("VibeAudioBackup") ?: dstRoot.createDirectory("VibeAudioBackup")
             ?: return@withContext UsbBackupResult(0, 0, 0, 0L, "Cannot create VibeAudioBackup folder")
@@ -50,6 +54,7 @@ class UsbBackupWorker(private val context: Context) {
             for (child in src.listFiles()) {
                 if (cancelled.get()) return
                 val name = child.name ?: continue
+                if (name == "VibeAudioBackup") continue
                 if (child.isDirectory) {
                     val sub = dst.findFile(name) ?: dst.createDirectory(name)
                     if (sub == null) {
@@ -59,7 +64,9 @@ class UsbBackupWorker(private val context: Context) {
                     mirrorDir(child, sub)
                 } else if (child.isFile) {
                     val existing = dst.findFile(name)
-                    if (existing != null && existing.isFile && existing.length() == child.length()) {
+                    val sameSize = existing != null && existing.isFile && existing.length() == child.length()
+                    val upToDate = sameSize && (existing!!.lastModified() <= 0L || child.lastModified() <= 0L || existing.lastModified() >= child.lastModified())
+                    if (upToDate) {
                         skipped += 1
                         onProgress(copied, skipped, name, copiedBytes)
                         continue

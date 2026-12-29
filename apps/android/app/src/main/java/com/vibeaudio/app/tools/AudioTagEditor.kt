@@ -9,7 +9,7 @@ import org.jaudiotagger.tag.FieldKey
 import java.io.File
 
 /**
- * In-app audio metadata writer powered by `jaudiotagger-android:2.3.15` (MP3, M4B/M4A, FLAC, OGG/Opus).
+ * In-app audio metadata writer powered by `jaudiotagger-android:2.3.14` (MP3, M4B/M4A, FLAC, OGG/Opus).
  * Copies SAF stream -> temp file -> commits tags -> writes back safely to SAF URI.
  */
 class AudioTagEditor(private val context: Context) {

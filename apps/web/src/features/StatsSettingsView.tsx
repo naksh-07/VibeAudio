@@ -34,11 +34,13 @@ export function StatsSettingsView() {
   const localBooks = useVibeStore((s) => s.localBooks);
   const themePreference = useVibeStore((s) => s.themePreference);
   const lockPortrait = useVibeStore((s) => s.lockPortrait);
+  const blurEnabled = useVibeStore((s) => s.blurEnabled);
   const autoDeleteFinished = useVibeStore((s) => s.autoDeleteFinished);
   const cacheCapGb = useVibeStore((s) => s.cacheCapGb);
   const syncStatus = useVibeStore((s) => s.syncStatus);
   const setTheme = useVibeStore((s) => s.setTheme);
   const setLockPortrait = useVibeStore((s) => s.setLockPortrait);
+  const setBlurEnabled = useVibeStore((s) => s.setBlurEnabled);
   const setStoragePrefs = useVibeStore((s) => s.setStoragePrefs);
   const reloadFromDb = useVibeStore((s) => s.reloadFromDb);
   const pickAndScanSafFolder = useVibeStore((s) => s.pickAndScanSafFolder);
@@ -270,6 +272,13 @@ export function StatsSettingsView() {
             <p className="text-[11.5px] text-[var(--ink-secondary)]">Prevent accidental rotation in bed</p>
           </div>
           <VibeToggle checked={lockPortrait} onChange={setLockPortrait} label="Lock portrait orientation" />
+        </div>
+        <div className="flex items-center justify-between border-t border-[var(--hairline)] pt-3">
+          <div>
+            <p className="text-[13px] font-semibold text-[var(--ink-primary)]">Ambient Glow &amp; Blur</p>
+            <p className="text-[11.5px] text-[var(--ink-secondary)]">Turn off for crisp low-power AMOLED</p>
+          </div>
+          <VibeToggle checked={blurEnabled} onChange={setBlurEnabled} label="Toggle ambient glow and blur" />
         </div>
       </section>
 

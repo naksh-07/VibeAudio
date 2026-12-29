@@ -27,6 +27,7 @@ export function ChaptersDocsSheet() {
     durationMs,
     offlineMap,
     bookmarksMap,
+    bookRulesMap,
     openBook,
     seekTo,
     downloadChapter,
@@ -49,6 +50,8 @@ export function ChaptersDocsSheet() {
     return <p className="py-10 text-center text-[13px] text-[var(--ink-secondary)]">Select a book first.</p>;
   }
 
+  const rules = bookRulesMap[currentBook.bookId];
+  const showRawFilenames = rules ? !rules.showId3Titles : false;
   const totalBookDurationMs =
     currentBook.chapters.reduce((sum, c) => sum + (c.durationMs ?? 0), 0) ||
     Math.max(durationMs * currentBook.chapters.length, 3_600_000);
@@ -145,7 +148,7 @@ export function ChaptersDocsSheet() {
                       </span>
                       <div className="min-w-0 flex-1">
                         <p className={`truncate text-[14px] ${active ? 'font-semibold text-[var(--accent)]' : 'font-medium text-[var(--ink-primary)]'}`}>
-                          {c.name}
+                          {showRawFilenames ? cleanDisplayFileName(c.sourceUri, c.name) : c.name}
                         </p>
                         {c.sourceBadge && (
                           <span className="text-[9.5px] font-bold tracking-wider text-[var(--ink-tertiary)] uppercase">

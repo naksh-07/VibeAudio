@@ -61,7 +61,8 @@ class OpusBatchWorker(private val context: Context) {
         }
     }
 
-    private fun collectMp3Files(dir: DocumentFile, out: MutableList<Pair<DocumentFile, DocumentFile>>) {
+    private fun collectMp3Files(dir: DocumentFile, out: MutableList<Pair<DocumentFile, DocumentFile>>): Int {
+        var skippedCount = 0
         val children = dir.listFiles()
         val existingOpus = children
             .filter { it.isFile && (it.name?.endsWith(".opus", ignoreCase = true) == true) }
@@ -70,15 +71,19 @@ class OpusBatchWorker(private val context: Context) {
 
         for (child in children) {
             if (child.isDirectory) {
-                collectMp3Files(child, out)
+                skippedCount += collectMp3Files(child, out)
             } else if (child.isFile) {
                 val name = child.name ?: continue
                 if (!name.endsWith(".mp3", ignoreCase = true)) continue
                 val base = name.substringBeforeLast('.').lowercase()
-                if (base in existingOpus) continue
+                if (base in existingOpus) {
+                    skippedCount += 1
+                    continue
+                }
                 out.add(dir to child)
             }
         }
+        return skippedCount
     }
 
     suspend fun run(
@@ -94,15 +99,14 @@ class OpusBatchWorker(private val context: Context) {
             ?: return@withContext OpusBatchResult(0, 0, 0, 0L, "Invalid folder URI")
 
         val targets = mutableListOf<Pair<DocumentFile, DocumentFile>>()
-        collectMp3Files(root, targets)
+        val skipped = collectMp3Files(root, targets)
         if (targets.isEmpty()) {
-            return@withContext OpusBatchResult(0, 0, 0, 0L, "No unconverted MP3 files found")
+            return@withContext OpusBatchResult(0, skipped, 0, 0L, if (skipped > 0) "All $skipped MP3 files already converted" else "No unconverted MP3 files found")
         }
 
         val workDir = File(context.cacheDir, "opus_work").apply { mkdirs() }
         val safeBitrate = bitrateKbps.coerceIn(16, 96)
         var converted = 0
-        var skipped = 0
         var failed = 0
         var savedBytes = 0L
 

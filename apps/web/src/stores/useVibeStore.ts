@@ -224,6 +224,9 @@ let lastTickMs = Date.now();
 let lastSavedProgressMs = 0;
 let toastTimer: number | null = null;
 let autoRewindClearTimer: number | null = null;
+let bookRepeatDone = 0;
+let lastRepeatBookId = '';
+let loadedTrackKey = '';
 
 function resolveSystemTheme(pref: ThemePreference): 'light' | 'dark' | 'amoled' {
   if (pref === 'light' || pref === 'dark' || pref === 'amoled') return pref;
@@ -603,7 +606,24 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
       if (state.currentChapterIndex + 1 < state.currentBook.chapters.length) {
         state.changeChapter(state.currentChapterIndex + 1, true).catch(() => {});
       } else if (rules?.repeatMode === 'book') {
-        state.openBook(state.currentBook, 0, true).catch(() => {});
+        const limit = rules.repeatCount ?? 0;
+        if (lastRepeatBookId !== state.currentBook.bookId) {
+          lastRepeatBookId = state.currentBook.bookId;
+          bookRepeatDone = 0;
+        }
+        bookRepeatDone += 1;
+        if (limit === 0 || bookRepeatDone <= limit) {
+          state.openBook(state.currentBook, 0, true).catch(() => {});
+          state.showToast(
+            limit > 0
+              ? `Repeating book (${bookRepeatDone}/${limit})`
+              : 'Repeating book'
+          );
+        } else {
+          bookRepeatDone = 0;
+          engine.pause().catch(() => {});
+          state.showToast(`Completed ${limit} book repeat${limit === 1 ? '' : 's'}`);
+        }
       } else if (state.queueBookIds.length > 0 && rules?.endOfBookAction !== 'library') {
         const nextId = state.queueBookIds[0];
         const nextBook = [...state.localBooks, ...state.catalog].find((b) => b.bookId === nextId);
@@ -725,7 +745,24 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
         set((s) => ({
           offlineMap: { ...s.offlineMap, [`${ev.bookId}:${ev.chapterIndex}`]: next }
         }));
+        if (ev.status === 'downloaded') {
+          const st = get();
+          if (st.cacheCapGb > 0) {
+            VibeDownloader.enforceCacheCap({
+              maxBytes: Math.round(st.cacheCapGb * 1024 * 1024 * 1024),
+              protectBookId: st.currentBook?.bookId,
+              protectChapterIndex: st.currentChapterIndex
+            }).catch(() => {});
+          }
+        }
       }).catch(() => {});
+      if (capGb > 0) {
+        VibeDownloader.enforceCacheCap({
+          maxBytes: Math.round(capGb * 1024 * 1024 * 1024),
+          protectBookId: lastBook?.bookId,
+          protectChapterIndex: lastBook ? (progressMap[lastBook.bookId]?.chapterIndex ?? 0) : 0
+        }).catch(() => {});
+      }
     }
 
     get().refreshCatalog(false).catch(() => {});
@@ -872,8 +909,27 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
           return true;
         });
       const nowIso = new Date().toISOString();
-      await db.catalog.bulkPut(normalized.map((b) => ({ ...b, cachedAt: nowIso })));
-      set({ catalog: normalized, catalogLoading: false, catalogError: null });
+      const existingById = new Map(get().catalog.map((b) => [b.bookId, b]));
+      const mergedCatalog = normalized.map((item) => {
+        const prev = existingById.get(item.bookId);
+        if (!prev) return item;
+        const hasPrevChapters =
+          (prev.chapters?.length ?? 0) > 0 || (prev.chaptersEn?.length ?? 0) > 0 || (prev.chaptersHi?.length ?? 0) > 0;
+        if (!hasPrevChapters && !prev.cover) return item;
+        return {
+          ...item,
+          cover: prev.cover || item.cover,
+          description: prev.description ?? item.description,
+          narrator: prev.narrator ?? item.narrator,
+          series: prev.series ?? item.series,
+          chapters: prev.chapters?.length ? prev.chapters : item.chapters,
+          chaptersEn: prev.chaptersEn?.length ? prev.chaptersEn : item.chaptersEn,
+          chaptersHi: prev.chaptersHi?.length ? prev.chaptersHi : item.chaptersHi,
+          totalChapters: prev.chapters?.length || prev.totalChapters || item.totalChapters
+        };
+      });
+      await db.catalog.bulkPut(mergedCatalog.map((b) => ({ ...b, cachedAt: nowIso })));
+      set({ catalog: mergedCatalog, catalogLoading: false, catalogError: null });
       pushAutoLibrarySnapshot(get());
     } catch (err) {
       set({
@@ -954,6 +1010,11 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
     const playUrl = off?.status === 'downloaded' && off.localUri ? off.localUri : ch.url;
     const ambient = await extractCoverAmbient(resolvedBook.cover);
 
+    if (lastRepeatBookId !== resolvedBook.bookId) {
+      lastRepeatBookId = resolvedBook.bookId;
+      bookRepeatDone = 0;
+    }
+
     set({
       currentBook: resolvedBook,
       currentChapterIndex: targetIdx,
@@ -986,6 +1047,7 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
       startMs,
       autoPlay
     );
+    loadedTrackKey = `${resolvedBook.bookId}:${targetIdx}`;
   },
 
   async switchAudioLanguage(lang) {
@@ -1023,6 +1085,11 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
       set({ lastPausedAtMs: Date.now() });
       await engine.pause();
     } else {
+      const expectedKey = `${s.currentBook.bookId}:${s.currentChapterIndex}`;
+      if (isAndroidNative() && (loadedTrackKey !== expectedKey || !s.currentBook.chapters.length)) {
+        await s.openBook(s.currentBook, undefined, true);
+        return;
+      }
       if (!isAndroidNative()) {
         const gap = s.lastPausedAtMs ? Date.now() - s.lastPausedAtMs : 0;
         const rewindMs = computeAutoRewindMs(gap, s.effects.autoRewindEnabled, s.effects.autoRewindMaxSec);
@@ -1053,8 +1120,9 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
 
   async seekTo(ms, recordJump = true) {
     const s = get();
+    const clampedMs = Math.max(0, s.durationMs ? Math.min(s.durationMs, Math.round(ms)) : Math.round(ms));
     // On Android native, Media3AudioService logs seek/pause/play history events centrally (prevents duplicates!)
-    if (!isAndroidNative() && recordJump && s.currentBook && Math.abs(ms - s.positionMs) > 5000) {
+    if (!isAndroidNative() && recordJump && s.currentBook && Math.abs(clampedMs - s.positionMs) > 5000) {
       const nextStack = pushHistoryJump(s.historyStack, {
         bookId: s.currentBook.bookId,
         chapterIndex: s.currentChapterIndex,
@@ -1064,7 +1132,49 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
       set({ historyStack: nextStack, lastUndoAvailable: nextStack[0] || null });
       db.history.put(nextStack[0]).catch(() => {});
     }
-    await engine.seekTo(ms);
+    if (s.currentBook) {
+      const prev = s.progressMap[s.currentBook.bookId];
+      const nextProg: BookProgress | undefined = prev
+        ? { ...prev, positionMs: clampedMs, updatedAt: new Date().toISOString() }
+        : undefined;
+      if (nextProg) db.progress.put(nextProg).catch(() => {});
+      set((st) => ({
+        positionMs: clampedMs,
+        progressMap: nextProg ? { ...st.progressMap, [nextProg.bookId]: nextProg } : st.progressMap
+      }));
+      // Cold-launched paused state: prepare track paused at target timestamp instead of dropping seekTo
+      const expectedKey = `${s.currentBook.bookId}:${s.currentChapterIndex}`;
+      if (isAndroidNative() && (loadedTrackKey !== expectedKey || !s.currentBook.chapters.length)) {
+        if (!s.currentBook.chapters.length && s.currentBook.sourceKind === 'cloud' && s.currentBook.dataPath) {
+          await s.openBook(s.currentBook, undefined, false);
+          return;
+        }
+        const ch = s.currentBook.chapters[s.currentChapterIndex];
+        const off = s.offlineMap[expectedKey];
+        if (ch) {
+          await engine.loadAndPlay(
+            {
+              bookId: s.currentBook.bookId,
+              title: s.currentBook.title,
+              author: s.currentBook.author,
+              chapterName: ch.name,
+              chapterIndex: s.currentChapterIndex,
+              totalChapters: s.currentBook.chapters.length,
+              coverUrl: s.currentBook.cover,
+              url: off?.status === 'downloaded' && off.localUri ? off.localUri : ch.url,
+              startOffsetMs: ch.startMs,
+              durationMs: ch.durationMs,
+              isLocal: s.currentBook.sourceKind === 'local' || off?.status === 'downloaded'
+            },
+            clampedMs,
+            false
+          );
+          loadedTrackKey = expectedKey;
+          return;
+        }
+      }
+    }
+    await engine.seekTo(clampedMs);
   },
 
   async previewSeek(deltaMs) {
@@ -1092,6 +1202,10 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
   async changeChapter(nextIndex, autoPlay = true) {
     const s = get();
     if (!s.currentBook) return;
+    if (!s.currentBook.chapters.length && s.currentBook.sourceKind === 'cloud' && s.currentBook.dataPath) {
+      await s.openBook(s.currentBook, Math.max(0, nextIndex), autoPlay);
+      return;
+    }
     if (nextIndex < 0 || nextIndex >= s.currentBook.chapters.length) return;
     const nextStack = pushHistoryJump(s.historyStack, {
       bookId: s.currentBook.bookId,
@@ -1613,11 +1727,30 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
       const folder = await localLib.pickFolder();
       if (!folder) return;
       const books = await localLib.scanFolder(folder.uri);
+      // Rename-proof SHA-256 fingerprint reconciliation: carry progress/bookmarks/characters across folder renames!
+      const prevProg = get().progressMap;
+      const byFp = new Map<string, BookProgress>();
+      for (const p of Object.values(prevProg)) {
+        if (p.fileFingerprint) byFp.set(p.fileFingerprint, p);
+      }
+      let migratedCount = 0;
+      const nextProgMap = { ...prevProg };
+      for (const nb of books) {
+        if (!nb.fileFingerprint || nextProgMap[nb.bookId]) continue;
+        const match = byFp.get(nb.fileFingerprint);
+        if (match && match.bookId !== nb.bookId) {
+          const carried: BookProgress = { ...match, bookId: nb.bookId, sourceKind: 'local', updatedAt: new Date().toISOString() };
+          await db.progress.put(carried);
+          nextProgMap[nb.bookId] = carried;
+          migratedCount += 1;
+        }
+      }
       const record: SafFolderRecord = { ...folder, bookCount: books.length };
       await db.safFolders.put(record);
       const nowIso = new Date().toISOString();
       await db.localBooks.bulkPut(books.map((b) => ({ ...b, cachedAt: nowIso })));
       set((s) => ({
+        progressMap: nextProgMap,
         safFolders: [record, ...s.safFolders.filter((f) => f.uri !== record.uri)],
         localBooks: [
           ...books,
@@ -1625,7 +1758,11 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
         ]
       }));
       pushAutoLibrarySnapshot(get());
-      get().showToast(`Added ${books.length} books from ${record.label}`);
+      get().showToast(
+        migratedCount > 0
+          ? `Added ${books.length} books (${migratedCount} progress restored by fingerprint)`
+          : `Added ${books.length} books from ${record.label}`
+      );
     } catch (err) {
       get().showToast(err instanceof Error ? err.message : 'Folder scan failed');
     }
@@ -1636,11 +1773,27 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
     const folders = get().safFolders;
     const existing = get().localBooks;
     const updatedMap = new Map<string, AudiobookItem>(existing.map((b) => [b.bookId, b]));
+    const nextProgMap = { ...get().progressMap };
+    const byFp = new Map<string, BookProgress>();
+    for (const p of Object.values(nextProgMap)) {
+      if (p.fileFingerprint) byFp.set(p.fileFingerprint, p);
+    }
     let scannedCount = 0;
+    let migrated = 0;
     for (const f of folders) {
       try {
         const scanned = await localLib.scanFolder(f.uri);
         scannedCount += scanned.length;
+        for (const nb of scanned) {
+          if (!nb.fileFingerprint || nextProgMap[nb.bookId]) continue;
+          const match = byFp.get(nb.fileFingerprint);
+          if (match && match.bookId !== nb.bookId) {
+            const carried: BookProgress = { ...match, bookId: nb.bookId, sourceKind: 'local', updatedAt: new Date().toISOString() };
+            await db.progress.put(carried);
+            nextProgMap[nb.bookId] = carried;
+            migrated += 1;
+          }
+        }
         // Preserve books from temporarily unmounted folders; refresh only mounted roots
         for (const [id, b] of Array.from(updatedMap.entries())) {
           if (b.localFolderUri?.startsWith(f.uri)) updatedMap.delete(id);
@@ -1655,9 +1808,9 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
       const merged = Array.from(updatedMap.values());
       const nowIso = new Date().toISOString();
       await db.localBooks.bulkPut(merged.map((b) => ({ ...b, cachedAt: nowIso })));
-      set({ localBooks: merged });
+      set({ localBooks: merged, progressMap: nextProgMap });
       pushAutoLibrarySnapshot(get());
-      get().showToast(`Rescanned ${scannedCount} local books`);
+      get().showToast(migrated > 0 ? `Rescanned ${scannedCount} books (${migrated} matched by fingerprint)` : `Rescanned ${scannedCount} local books`);
     }
   },
 
@@ -1719,6 +1872,17 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
     if (typeof partial.cacheCapGb === 'number') {
       await setSetting('cacheCapGb', partial.cacheCapGb);
       set({ cacheCapGb: partial.cacheCapGb });
+      if (isAndroidNative()) {
+        const s = get();
+        const res = await VibeDownloader.enforceCacheCap({
+          maxBytes: Math.round(partial.cacheCapGb * 1024 * 1024 * 1024),
+          protectBookId: s.currentBook?.bookId,
+          protectChapterIndex: s.currentChapterIndex
+        }).catch(() => null);
+        if (res && res.evictedCount > 0) {
+          get().showToast(`Freed ${Math.round(res.freedBytes / (1024 * 1024))} MB to match ${partial.cacheCapGb}G cap`);
+        }
+      }
     }
   },
 

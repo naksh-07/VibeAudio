@@ -12,14 +12,31 @@ import java.security.SecureRandom
 
 /**
  * Lightweight tokenized LAN HTTP 206 Range streaming server (`org.nanohttpd:nanohttpd:2.3.1`).
- * Allows casting or streaming local audiobooks to Chromecast / smart TV / VLC on home Wi-Fi
- * with per-session 128-bit token protection (unauthenticated requests return 403).
+ * Streams local audiobooks to VLC / smart TV / browsers on home Wi-Fi with per-session
+ * 128-bit token protection (403 on unauthorized) and 30-min idle auto-shutdown.
  */
 class LocalCastHttpServer(
     private val context: Context,
     private val sourceUriStr: String,
     private val mimeType: String
 ) : NanoHTTPD(0) {
+    @Volatile var lastRequestAtMs: Long = System.currentTimeMillis()
+        private set
+    private val idleScheduler = java.util.concurrent.Executors.newSingleThreadScheduledExecutor()
+
+    override fun start() {
+        super.start()
+        idleScheduler.scheduleAtFixedRate({
+            if (System.currentTimeMillis() - lastRequestAtMs > 30L * 60_000L) {
+                try { stop() } catch (_: Throwable) {}
+            }
+        }, 5, 5, java.util.concurrent.TimeUnit.MINUTES)
+    }
+
+    override fun stop() {
+        try { idleScheduler.shutdownNow() } catch (_: Throwable) {}
+        super.stop()
+    }
     val sessionToken: String = ByteArray(16).let { bytes ->
         SecureRandom().nextBytes(bytes)
         bytes.joinToString("") { "%02x".format(it) }
@@ -71,6 +88,7 @@ class LocalCastHttpServer(
 
         val (stream, totalLen) = openSourceStream()
             ?: return newFixedLengthResponse(Response.Status.NOT_FOUND, "text/plain", "Source unavailable")
+        lastRequestAtMs = System.currentTimeMillis()
 
         val rangeHeader = session.headers["range"]
         if (rangeHeader != null && rangeHeader.startsWith("bytes=") && totalLen > 0L) {

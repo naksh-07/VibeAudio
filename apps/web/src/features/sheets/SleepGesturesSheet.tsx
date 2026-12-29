@@ -20,18 +20,46 @@ export function SleepGesturesSheet() {
       />
 
       <div className="paper-card flex flex-col divide-y divide-[var(--hairline)] rounded-[20px] px-4">
-        <div className="flex items-center justify-between gap-2 py-2.5">
-          <div>
-            <p className="text-[13.5px] font-semibold text-[var(--ink-primary)]">Sleep Schedule</p>
-            <p className="font-mono-num text-[11px] text-[var(--ink-tertiary)]">
-              {effects.sleepSchedule.startHHMM} – {effects.sleepSchedule.endHHMM}
-            </p>
+        <div className="flex flex-col gap-2 py-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <p className="text-[13.5px] font-semibold text-[var(--ink-primary)]">Bedtime Sleep Schedule</p>
+              <p className="text-[11px] text-[var(--ink-tertiary)]">
+                Auto-arms 30m timer when resuming in window
+              </p>
+            </div>
+            <VibeToggle
+              checked={effects.sleepSchedule.enabled}
+              onChange={(v) => setEffects({ sleepSchedule: { ...effects.sleepSchedule, enabled: v } })}
+              label="Toggle sleep schedule"
+            />
           </div>
-          <VibeToggle
-            checked={effects.sleepSchedule.enabled}
-            onChange={(v) => setEffects({ sleepSchedule: { ...effects.sleepSchedule, enabled: v } })}
-            label="Toggle sleep schedule"
-          />
+          {effects.sleepSchedule.enabled && (
+            <div className="grid grid-cols-2 gap-2 pt-1">
+              <label className="flex flex-col gap-1 text-[10.5px] font-semibold text-[var(--ink-secondary)]">
+                Start
+                <input
+                  type="time"
+                  value={effects.sleepSchedule.startHHMM}
+                  onChange={(e) =>
+                    setEffects({ sleepSchedule: { ...effects.sleepSchedule, startHHMM: e.target.value || '22:30' } })
+                  }
+                  className="font-mono-num h-9 rounded-full bg-[var(--surface-sunken)] px-3 text-[12.5px] text-[var(--ink-primary)]"
+                />
+              </label>
+              <label className="flex flex-col gap-1 text-[10.5px] font-semibold text-[var(--ink-secondary)]">
+                End
+                <input
+                  type="time"
+                  value={effects.sleepSchedule.endHHMM}
+                  onChange={(e) =>
+                    setEffects({ sleepSchedule: { ...effects.sleepSchedule, endHHMM: e.target.value || '06:30' } })
+                  }
+                  className="font-mono-num h-9 rounded-full bg-[var(--surface-sunken)] px-3 text-[12.5px] text-[var(--ink-primary)]"
+                />
+              </label>
+            </div>
+          )}
         </div>
 
         <div className="flex items-center justify-between gap-2 py-2.5">

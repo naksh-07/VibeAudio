@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { Download, FileDown, Play, Trash2, Upload, Wand2 } from 'lucide-react';
-import { isAndroidNative, vibeToolsAdapter } from '../../adapters/capacitor-native-adapter.ts';
+import { Download, FileDown, Image as ImageIcon, Play, Trash2, Upload, Wand2 } from 'lucide-react';
+import { isAndroidNative, SafLibrary, vibeToolsAdapter } from '../../adapters/capacitor-native-adapter.ts';
 import { lookupOpenLibraryMetadata, type EnrichedBookPreview } from '../../adapters/metadata-enrichment.ts';
 import { HardcoverJacket } from '../../components/HardcoverJacket.tsx';
 import { useVibeStore } from '../../stores/useVibeStore.ts';
@@ -33,7 +33,10 @@ export function BookDetailsSheet() {
   const [author, setAuthor] = useState(book?.author ?? '');
   const [narrator, setNarrator] = useState(book?.narrator ?? '');
   const [series, setSeries] = useState(book?.series ?? '');
+  const [description, setDescription] = useState(book?.description ?? '');
   const [loadingMeta, setLoadingMeta] = useState(false);
+  const [loadingCovers, setLoadingCovers] = useState(false);
+  const [coverChoices, setCoverChoices] = useState<string[]>([]);
   const [writingTags, setWritingTags] = useState(false);
   const [preview, setPreview] = useState<EnrichedBookPreview | null>(null);
   const xmlRef = useRef<HTMLInputElement>(null);
@@ -41,11 +44,13 @@ export function BookDetailsSheet() {
   useEffect(() => {
     setEditing(false);
     setPreview(null);
+    setCoverChoices([]);
     setTitle(book?.title ?? '');
     setAuthor(book?.author ?? '');
     setNarrator(book?.narrator ?? '');
     setSeries(book?.series ?? '');
-  }, [book?.bookId, book?.title, book?.author, book?.narrator, book?.series]);
+    setDescription(book?.description ?? '');
+  }, [book?.bookId, book?.title, book?.author, book?.narrator, book?.series, book?.description]);
 
   if (!book) {
     return <p className="py-10 text-center text-[13px] text-[var(--ink-secondary)]">No book selected.</p>;
@@ -67,6 +72,31 @@ export function BookDetailsSheet() {
       showToast('OpenLibrary lookup failed (offline?)');
     } finally {
       setLoadingMeta(false);
+    }
+  };
+
+  const handleFindCovers = async () => {
+    setLoadingCovers(true);
+    try {
+      const q = encodeURIComponent(`${book.title} ${book.author}`.trim());
+      const res = await fetch(`https://itunes.apple.com/search?media=audiobook&limit=6&term=${q}`, {
+        signal: AbortSignal.timeout(8000)
+      });
+      if (!res.ok) throw new Error('Cover search failed');
+      const data = (await res.json()) as { results?: Array<{ artworkUrl100?: string }> };
+      const urls = Array.from(
+        new Set(
+          (data.results || [])
+            .map((r) => r.artworkUrl100?.replace('100x100bb', '600x600bb'))
+            .filter((u): u is string => Boolean(u && u.startsWith('https://')))
+        )
+      );
+      if (!urls.length) showToast('No covers found — try editing title first');
+      setCoverChoices(urls);
+    } catch {
+      showToast('Cover search unavailable (offline?)');
+    } finally {
+      setLoadingCovers(false);
     }
   };
 
@@ -176,24 +206,59 @@ export function BookDetailsSheet() {
         </button>
       </div>
 
-      {/* Live OpenLibrary Metadata Enrichment */}
-      <div className="flex gap-2">
+      {/* Live OpenLibrary Metadata & Cover Art Enrichment */}
+      <div className="flex flex-wrap gap-2">
         <button
           type="button"
           disabled={loadingMeta}
           onClick={handleEnrich}
-          className="inline-flex h-11 flex-1 items-center justify-center gap-1.5 rounded-full bg-[var(--surface-sunken)] text-[12.5px] font-semibold text-[var(--ink-primary)] disabled:opacity-50"
+          className="inline-flex h-11 flex-1 items-center justify-center gap-1.5 rounded-full bg-[var(--surface-sunken)] px-3 text-[12px] font-semibold text-[var(--ink-primary)] disabled:opacity-50"
         >
-          <Wand2 className="h-4 w-4 shrink-0 text-[var(--accent)]" /> {loadingMeta ? 'Fetching...' : 'Lookup Metadata'}
+          <Wand2 className="h-4 w-4 shrink-0 text-[var(--accent)]" /> {loadingMeta ? 'Fetching...' : 'Metadata'}
+        </button>
+        <button
+          type="button"
+          disabled={loadingCovers}
+          onClick={handleFindCovers}
+          className="inline-flex h-11 flex-1 items-center justify-center gap-1.5 rounded-full bg-[var(--surface-sunken)] px-3 text-[12px] font-semibold text-[var(--ink-primary)] disabled:opacity-50"
+        >
+          <ImageIcon className="h-4 w-4 shrink-0 text-[var(--accent)]" /> {loadingCovers ? 'Searching...' : 'Find Cover'}
         </button>
         <button
           type="button"
           onClick={() => setEditing(!editing)}
-          className="h-11 rounded-full bg-[var(--surface-sunken)] px-4 text-[12.5px] font-semibold text-[var(--ink-primary)]"
+          className="h-11 rounded-full bg-[var(--surface-sunken)] px-4 text-[12px] font-semibold text-[var(--ink-primary)]"
         >
           {editing ? 'Cancel' : 'Edit Tags'}
         </button>
       </div>
+
+      {coverChoices.length > 0 && (
+        <div className="paper-card flex flex-col gap-2 rounded-[20px] p-3.5">
+          <div className="flex items-center justify-between">
+            <p className="text-[11px] font-bold tracking-wider text-[var(--accent)] uppercase">Tap to Apply Cover</p>
+            <button type="button" onClick={() => setCoverChoices([])} className="text-[11px] font-semibold text-[var(--ink-tertiary)]">
+              Close
+            </button>
+          </div>
+          <div className="grid grid-cols-3 gap-2">
+            {coverChoices.map((u) => (
+              <button
+                key={u}
+                type="button"
+                onClick={async () => {
+                  await updateBookMetadata(book.bookId, { cover: u });
+                  setCoverChoices([]);
+                  showToast('Cover art updated');
+                }}
+                className="overflow-hidden rounded-[10px] border border-[var(--hairline)] transition active:scale-95"
+              >
+                <img src={u} alt="Cover choice" className="aspect-square w-full object-cover" />
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
 
       {preview && (
         <div className="paper-card flex flex-col gap-2.5 rounded-[20px] border border-[var(--accent)]/35 p-3.5">
@@ -251,24 +316,36 @@ export function BookDetailsSheet() {
           <input aria-label="Author" value={author} onChange={(e) => setAuthor(e.target.value)} placeholder="Author" className="h-10 rounded-full bg-[var(--surface-sunken)] px-3.5 text-[13px] text-[var(--ink-primary)]" />
           <input aria-label="Narrator" value={narrator} onChange={(e) => setNarrator(e.target.value)} placeholder="Narrator" className="h-10 rounded-full bg-[var(--surface-sunken)] px-3.5 text-[13px] text-[var(--ink-primary)]" />
           <input aria-label="Series name" value={series} onChange={(e) => setSeries(e.target.value)} placeholder="Series name" className="h-10 rounded-full bg-[var(--surface-sunken)] px-3.5 text-[13px] text-[var(--ink-primary)]" />
+          <textarea aria-label="Synopsis / info.txt" value={description} onChange={(e) => setDescription(e.target.value)} rows={3} placeholder="Book description (synced to info.txt on local folders)" className="rounded-[16px] bg-[var(--surface-sunken)] p-3 text-[12.5px] text-[var(--ink-primary)]" />
           <div className="flex gap-2">
             <button
               type="button"
               onClick={async () => {
-                await updateBookMetadata(book.bookId, { title, author, narrator, series });
+                await updateBookMetadata(book.bookId, { title, author, narrator, series, description });
+                if (isAndroidNative() && book.localFolderUri && description.trim()) {
+                  await SafLibrary.writeTextSidecar({
+                    folderUri: book.localFolderUri,
+                    filename: 'info.txt',
+                    content: description.trim()
+                  }).catch(() => {});
+                }
                 setEditing(false);
               }}
               className="h-11 flex-1 rounded-full bg-[var(--accent)] text-[13px] font-semibold text-[var(--accent-ink)]"
             >
               Save Metadata
             </button>
-            {isAndroidNative() && book.sourceKind === 'local' && book.chapters[0]?.sourceUri && (
+            {isAndroidNative() && book.sourceKind === 'local' && book.chapters[0]?.url && (
               <button
                 type="button"
                 disabled={writingTags}
                 onClick={async () => {
-                  const targetUri = book.chapters[0].sourceUri || book.chapters[0].url;
-                  if (!targetUri) return;
+                  // CRITICAL FIX: use actual content:// / file:// URI (`chapters[0].url`), NOT bare filename `sourceUri`!
+                  const targetUri = book.chapters[0].url;
+                  if (!targetUri || (!targetUri.startsWith('content://') && !targetUri.startsWith('file://'))) {
+                    showToast('Local SAF file URI unavailable');
+                    return;
+                  }
                   setWritingTags(true);
                   try {
                     const res = await vibeToolsAdapter.editAudioTags({
@@ -276,10 +353,11 @@ export function BookDetailsSheet() {
                       title,
                       author,
                       narrator,
-                      series
+                      series,
+                      comment: description
                     });
                     if (res.ok) {
-                      await updateBookMetadata(book.bookId, { title, author, narrator, series });
+                      await updateBookMetadata(book.bookId, { title, author, narrator, series, description });
                       showToast('Tags written to audio file');
                       setEditing(false);
                     } else {

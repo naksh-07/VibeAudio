@@ -10,7 +10,7 @@ import type { AudiobookItem } from '@vibeaudio/core';
 type SourceTab = 'local' | 'cloud' | 'all';
 type StatusFilter = 'all' | 'new' | 'started' | 'finished';
 type LayoutMode = 'grid' | 'list' | 'folder';
-type SortMode = 'recent' | 'title' | 'author' | 'chapters';
+type SortMode = 'recent' | 'added' | 'title' | 'author' | 'chapters';
 
 const STATUS_TABS: Array<{ id: StatusFilter; label: string }> = [
   { id: 'all', label: 'All' },
@@ -85,22 +85,28 @@ export function LibraryView() {
       if (sortBy === 'title') return a.title.localeCompare(b.title);
       if (sortBy === 'author') return a.author.localeCompare(b.author);
       if (sortBy === 'chapters') return (b.totalChapters || b.chapters.length) - (a.totalChapters || a.chapters.length);
+      if (sortBy === 'added') return (Date.parse(b.addedAt || '') || 0) - (Date.parse(a.addedAt || '') || 0);
       const ta = Date.parse(progressMap[a.bookId]?.updatedAt || a.addedAt || '') || 0;
       const tb = Date.parse(progressMap[b.bookId]?.updatedAt || b.addedAt || '') || 0;
       return tb - ta;
     });
   }, [books, query, statusFilter, sortBy, progressMap]);
 
+  const safFolders = useVibeStore((s) => s.safFolders);
   const groupedFolders = useMemo(() => {
     const map = new Map<string, AudiobookItem[]>();
     for (const b of filtered) {
-      const key = b.series?.trim() || b.genre?.trim() || (b.sourceKind === 'local' ? 'Local Folders' : 'Cloud');
+      let key = b.series?.trim() || b.genre?.trim() || 'Cloud';
+      if (b.sourceKind === 'local') {
+        const mounted = safFolders.find((f) => b.localFolderUri?.startsWith(f.uri));
+        key = mounted?.label || b.series?.trim() || 'Local Folders';
+      }
       const cur = map.get(key) || [];
       cur.push(b);
       map.set(key, cur);
     }
     return Array.from(map.entries()).sort((a, b) => a[0].localeCompare(b[0]));
-  }, [filtered]);
+  }, [filtered, safFolders]);
 
   return (
     <div
@@ -117,6 +123,7 @@ export function LibraryView() {
               onChange={(e) => setSortBy(e.target.value as SortMode)}
             >
               <option value="recent">Recent</option>
+              <option value="added">Date Added</option>
               <option value="title">Title</option>
               <option value="author">Author</option>
               <option value="chapters">Length</option>

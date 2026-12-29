@@ -122,3 +122,50 @@ export async function absPushProgress(
   });
   return res.ok;
 }
+
+export interface AbsAudioTrack {
+  index: number;
+  title: string;
+  contentUrl: string;
+  durationMs: number;
+}
+
+/**
+ * Starts an Audiobookshelf playback session and returns playable track URLs.
+ * Note: Token query parameter stays ephemeral in memory (never written to portable backups).
+ */
+export async function absFetchItemTracks(
+  cfg: RemoteServerConfig,
+  token: string,
+  itemId: string
+): Promise<AbsAudioTrack[]> {
+  const base = cleanBase(cfg);
+  const res = await fetch(`${base}/api/items/${encodeURIComponent(itemId)}?expanded=1`, {
+    headers: authHeaders(token),
+    signal: AbortSignal.timeout(10000)
+  });
+  if (!res.ok) throw new Error(`ABS item failed (HTTP ${res.status})`);
+  const data = (await res.json()) as {
+    media?: {
+      audioFiles?: Array<{
+        index?: number;
+        ino?: string;
+        duration?: number;
+        metadata?: { filename?: string };
+        contentUrl?: string;
+      }>;
+    };
+  };
+  const files = data.media?.audioFiles || [];
+  const encodedTok = encodeURIComponent(token.trim());
+  return files.map((f, idx) => {
+    const rel = f.contentUrl || (f.ino ? `/api/items/${encodeURIComponent(itemId)}/file/${encodeURIComponent(f.ino)}` : '');
+    const sep = rel.includes('?') ? '&' : '?';
+    return {
+      index: idx,
+      title: f.metadata?.filename?.replace(/\.[^.]+$/, '') || `Track ${idx + 1}`,
+      contentUrl: rel ? `${base}${rel.startsWith('/') ? '' : '/'}${rel}${sep}token=${encodedTok}` : '',
+      durationMs: Math.round(Math.max(0, Number(f.duration || 0)) * 1000)
+    };
+  }).filter((t) => Boolean(t.contentUrl));
+}
