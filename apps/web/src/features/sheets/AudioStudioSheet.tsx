@@ -199,7 +199,7 @@ export function AudioStudioSheet() {
               <div className="flex items-center justify-between">
                 <span className="text-[13px] font-semibold text-[var(--ink-primary)]">Neural Noise Reduction</span>
                 <span className="rounded-full bg-[var(--surface-sunken)] px-2 py-0.5 text-[10px] font-semibold text-[var(--ink-tertiary)]">
-                  Phase 2 ONNX
+                  Coming Soon
                 </span>
               </div>
               <div className="flex rounded-full bg-[var(--surface-sunken)] p-1">

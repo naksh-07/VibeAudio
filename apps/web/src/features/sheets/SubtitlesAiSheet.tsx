@@ -155,7 +155,7 @@ export function SubtitlesAiSheet() {
               </p>
               <p className="text-[12.5px] text-[var(--ink-secondary)]">
                 Import any English, Hindi (Devanagari), or Hinglish .srt / .vtt file now. Live on-device
-                lookahead generation (sherpa-onnx on Poco F5) lands in Phase 2.
+                AI transcription arrives in a future update.
               </p>
               <button
                 type="button"

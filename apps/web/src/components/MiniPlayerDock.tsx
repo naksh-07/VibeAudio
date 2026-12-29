@@ -22,15 +22,21 @@ export function MiniPlayerDock() {
   if (!currentBook) return null;
 
   const ch = currentBook.chapters[currentChapterIndex];
+  const totalCh = Math.max(currentBook.chapters.length, currentBook.totalChapters || 1);
   const progressPct = durationMs > 0 ? Math.min(100, (positionMs / durationMs) * 100) : 0;
   const readout = formatProgressReadout({
     mode: readoutMode,
     positionMs,
     durationMs,
     chapterIndex: currentChapterIndex,
-    totalChapters: currentBook.chapters.length,
+    totalChapters: totalCh,
     playbackSpeed
   });
+  const subtitleText = readout
+    ? readout.startsWith('Ch ')
+      ? readout
+      : `Ch ${currentChapterIndex + 1} · ${readout}`
+    : ch?.name || `Ch ${currentChapterIndex + 1}`;
 
   return (
     <div
@@ -73,7 +79,7 @@ export function MiniPlayerDock() {
               <WaveformBars active={isPlaying} />
             </div>
             <p className="font-mono-num truncate text-[10.5px] font-medium text-[var(--ink-secondary)]">
-              Ch {currentChapterIndex + 1} · {readout || ch?.name}
+              {subtitleText}
             </p>
           </div>
         </button>

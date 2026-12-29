@@ -11,8 +11,8 @@
   --surface-elevated: #f8f4ec;
   --surface-card: #f8f4ec;
   --surface-sunken: #e4ddd0;
-  --glass-chrome: rgba(248, 244, 236, 0.94);
-  --glass-sheet: rgba(248, 244, 236, 0.96);
+  --glass-chrome: #f8f4ec;
+  --glass-sheet: #f8f4ec;
   --glass-border: rgba(255, 255, 255, 0.72);
   --glass-rim-bottom: rgba(28, 24, 20, 0.08);
   --glass-shadow:
@@ -69,8 +69,8 @@
   --surface-elevated: #1c1917;
   --surface-card: #1c1917;
   --surface-sunken: #26221f;
-  --glass-chrome: rgba(28, 25, 23, 0.92);
-  --glass-sheet: rgba(24, 21, 19, 0.96);
+  --glass-chrome: #1c1917;
+  --glass-sheet: #191614;
   --glass-border: rgba(245, 239, 230, 0.14);
   --glass-rim-bottom: rgba(0, 0, 0, 0.32);
   --glass-shadow:
@@ -118,8 +118,8 @@
   --surface-elevated: #0e0d0c;
   --surface-card: #0e0d0c;
   --surface-sunken: #181614;
-  --glass-chrome: rgba(14, 13, 12, 0.92);
-  --glass-sheet: rgba(12, 11, 10, 0.97);
+  --glass-chrome: #0e0d0c;
+  --glass-sheet: #0c0b0a;
   --glass-border: rgba(245, 239, 230, 0.16);
   --glass-rim-bottom: rgba(245, 239, 230, 0.05);
   --glass-shadow:

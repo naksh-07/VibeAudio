@@ -86,12 +86,37 @@ export function App() {
       <MotionConfig reducedMotion="user">
         <div className="relative min-h-[100dvh] w-full bg-[var(--canvas)] text-[var(--ink-primary)]">
           <GrainOverlay />
+
+          {/* Clean top status-bar gradient floor so scrolled text never clashes with clock/battery */}
+          {!playerOpen && !driveModeOpen && (
+            <div
+              aria-hidden="true"
+              className="pointer-events-none fixed inset-x-0 top-0 z-30"
+              style={{
+                height: 'calc(var(--safe-top) + 14px)',
+                background: 'linear-gradient(180deg, var(--canvas) 62%, transparent 100%)'
+              }}
+            />
+          )}
+
           <main className="relative z-10">
             {activeTab === 'listen' && <HomeView />}
             {activeTab === 'library' && <LibraryView />}
             {activeTab === 'notes' && <NotesView />}
             {activeTab === 'you' && <StatsSettingsView />}
           </main>
+
+          {/* Clean bottom chrome floor eliminating leaked content between/under dock, tab bar & 3-button nav */}
+          {!playerOpen && !driveModeOpen && (
+            <div
+              aria-hidden="true"
+              className="pointer-events-none fixed inset-x-0 bottom-0 z-30"
+              style={{
+                height: 'calc(182px + var(--safe-bottom))',
+                background: 'linear-gradient(180deg, transparent 0%, var(--canvas) 22%, var(--canvas) 100%)'
+              }}
+            />
+          )}
 
           {!playerOpen && !driveModeOpen && <MiniPlayerDock />}
           {!playerOpen && !driveModeOpen && <FloatingTabBar />}

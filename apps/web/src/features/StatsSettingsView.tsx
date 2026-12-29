@@ -135,7 +135,10 @@ export function StatsSettingsView() {
   };
 
   return (
-    <div className="mx-auto flex w-full max-w-[520px] flex-col gap-5 px-4 pt-3 pb-44">
+    <div
+      className="mx-auto flex w-full max-w-[520px] flex-col gap-5 px-4 pt-3"
+      style={{ paddingBottom: 'calc(196px + var(--safe-bottom))' }}
+    >
       <header className="pt-[var(--safe-top)]">
         <p className="text-[10px] font-bold tracking-[0.18em] text-[var(--ink-tertiary)] uppercase">
           Stats & Preferences
@@ -201,7 +204,7 @@ export function StatsSettingsView() {
                 <div
                   key={d.iso}
                   title={`${d.iso}: ${d.minutes} min`}
-                  className="h-4 rounded-[4px]"
+                  className="h-5 rounded-[6px]"
                   style={{
                     backgroundColor: d.minutes === 0 ? 'var(--surface-sunken)' : 'var(--accent)',
                     opacity: d.minutes === 0 ? 1 : alpha
@@ -331,7 +334,7 @@ export function StatsSettingsView() {
             <Cpu className="h-4.5 w-4.5 text-[var(--accent)]" />
             <span>
               <span className="block text-[14px] font-semibold text-[var(--ink-primary)]">AI Model Pack Manager</span>
-              <span className="block text-[11px] text-[var(--ink-secondary)]">Hindi / English / Hinglish (8 MB – 848 MB · Phase 2)</span>
+              <span className="block text-[11px] text-[var(--ink-secondary)]">Hindi, English &amp; Hinglish offline speech packs</span>
             </span>
           </span>
           <ChevronRight className="h-4 w-4 text-[var(--ink-tertiary)]" />
@@ -359,7 +362,7 @@ export function StatsSettingsView() {
             <Wrench className="h-4.5 w-4.5 text-[var(--accent)]" />
             <span>
               <span className="block text-[14px] font-semibold text-[var(--ink-primary)]">MP3 → Opus 32k Converter</span>
-              <span className="block text-[11px] text-[var(--ink-secondary)]">FFmpegKit batch tool (Phase 3)</span>
+              <span className="block text-[11px] text-[var(--ink-secondary)]">Batch shrink audiobooks with libopus 32k</span>
             </span>
           </span>
           <ChevronRight className="h-4 w-4 text-[var(--ink-tertiary)]" />

@@ -74,8 +74,11 @@ export function HomeView() {
     .filter((b): b is NonNullable<typeof b> => Boolean(b));
 
   return (
-    <div className="relative z-10 mx-auto flex w-full max-w-[520px] flex-col gap-7 pb-44">
-      <section className="relative overflow-hidden px-5 pt-4 pb-6" style={{ paddingTop: 'calc(14px + var(--safe-top))' }}>
+    <div
+      className="relative z-10 mx-auto flex w-full max-w-[520px] flex-col gap-5"
+      style={{ paddingBottom: 'calc(196px + var(--safe-bottom))' }}
+    >
+      <section className="relative overflow-hidden px-5 pt-3 pb-4" style={{ paddingTop: 'calc(12px + var(--safe-top))' }}>
         <AuroraBackdrop
           coverUrl={heroBook?.cover}
           theme={resolvedTheme === 'light' ? 'light' : 'dark'}
@@ -114,16 +117,16 @@ export function HomeView() {
 
         {/* Subtle streak & time-saved pill */}
         {(uniqueDays > 0 || totalSavedMs > 60_000) && (
-          <div className="relative z-10 mt-3 flex flex-wrap gap-2">
+          <div className="relative z-10 mt-2.5 flex flex-wrap gap-2">
             <span className="font-mono-num inline-flex items-center gap-1.5 rounded-full bg-[var(--accent-soft)] px-3 py-1 text-[10.5px] font-bold text-[var(--accent)]">
-              {uniqueDays}d streak · {formatDurationCompact(totalSavedMs)} saved
+              {uniqueDays}d streak{totalSavedMs >= 60_000 ? ` · ${formatDurationCompact(totalSavedMs)} saved` : ''}
             </span>
           </div>
         )}
 
         {/* Continue Listening Hero Card */}
         {heroBook && (
-          <div className="relative z-10 mt-5 flex items-end gap-3.5">
+          <div className="relative z-10 mt-4 flex items-end gap-3.5">
             <button
               type="button"
               onClick={() => openBook(heroBook, undefined, true)}
@@ -220,28 +223,28 @@ export function HomeView() {
 
       <div className="mx-5 h-px bg-[var(--hairline)]" />
 
-      {/* Local-First Phone Folders Section */}
-      <section className="flex flex-col gap-3.5 px-5">
+      {/* Local-First Phone Folders Section (compact & calm above the fold) */}
+      <section className="flex flex-col gap-3 px-5">
         <div className="flex items-baseline justify-between">
           <div>
             <p className="text-[9.5px] font-bold tracking-[0.16em] text-[var(--ink-tertiary)] uppercase">
-              Primary · In-Place Storage
+              On This Phone · {safFolders.length} folder{safFolders.length === 1 ? '' : 's'} · {catalog.length} cloud
             </p>
-            <h2 className="font-display text-[23px] leading-tight font-medium text-[var(--ink-primary)]">
-              On This Phone
+            <h2 className="font-display text-[21px] leading-tight font-medium text-[var(--ink-primary)]">
+              Local Library
             </h2>
           </div>
           <button
             type="button"
             onClick={() => setTab('library')}
-            className="min-h-[44px] text-[12px] font-semibold text-[var(--accent)]"
+            className="min-h-[40px] text-[12px] font-semibold text-[var(--accent)]"
           >
             {localBooks.length > 0 ? `All ${localBooks.length}` : 'Open Library'}
           </button>
         </div>
 
         {localBooks.length > 0 ? (
-          <div className="no-scrollbar -mx-5 flex gap-4 overflow-x-auto px-5 pb-3">
+          <div className="no-scrollbar -mx-5 flex gap-4 overflow-x-auto px-5 pb-2">
             {localBooks.map((b) => (
               <BookCard
                 key={b.bookId}
@@ -260,30 +263,21 @@ export function HomeView() {
               if (isAndroidNative()) pickAndScanSafFolder().catch(() => {});
               else setTab('library');
             }}
-            className="paper-card flex items-center gap-4 rounded-[22px] p-4 text-left transition active:scale-[0.98]"
+            className="paper-card flex items-center gap-3.5 rounded-[18px] px-3.5 py-3 text-left transition active:scale-[0.98]"
           >
-            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-[16px] bg-[var(--accent-soft)] text-[var(--accent)]">
-              <FolderPlus className="h-5 w-5" />
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[13px] bg-[var(--accent-soft)] text-[var(--accent)]">
+              <FolderPlus className="h-4.5 w-4.5" />
             </div>
             <div className="min-w-0 flex-1">
-              <p className="font-display text-[17px] font-semibold text-[var(--ink-primary)]">
-                Mount your Audiobooks folder
+              <p className="font-display text-[15.5px] font-semibold text-[var(--ink-primary)]">
+                Mount Audiobooks folder
               </p>
-              <p className="text-[12px] text-[var(--ink-secondary)]">
-                Play .m4b, .mp3, .opus & .srt directly — zero duplicate storage.
+              <p className="text-[11.5px] text-[var(--ink-secondary)]">
+                Play .m4b, .mp3, .opus &amp; .srt in-place
               </p>
             </div>
           </button>
         )}
-
-        <div className="flex flex-wrap gap-2">
-          <span className="rounded-full bg-[var(--surface-sunken)] px-3 py-1 text-[11px] font-semibold text-[var(--ink-secondary)]">
-            Local SAF · {safFolders.length} folder{safFolders.length === 1 ? '' : 's'} · {localBooks.length} books
-          </span>
-          <span className="rounded-full bg-[var(--surface-sunken)] px-3 py-1 text-[11px] font-semibold text-[var(--ink-secondary)]">
-            Cloud · {catalog.length} books
-          </span>
-        </div>
       </section>
 
       {/* Started Books Rail */}

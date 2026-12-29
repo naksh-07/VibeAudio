@@ -88,7 +88,10 @@ export function LibraryView() {
   }, [filtered]);
 
   return (
-    <div className="mx-auto flex w-full max-w-[520px] flex-col gap-4 px-4 pt-3 pb-44">
+    <div
+      className="mx-auto flex w-full max-w-[520px] flex-col gap-4 px-4 pt-3"
+      style={{ paddingBottom: 'calc(196px + var(--safe-bottom))' }}
+    >
       <header className="flex flex-col gap-3 pt-[var(--safe-top)]">
         <div className="flex items-center justify-between gap-2">
           <h1 className="font-display text-[32px] leading-none font-semibold text-[var(--ink-primary)]">Library</h1>
@@ -198,23 +201,25 @@ export function LibraryView() {
           e.target.value = '';
         }}
       />
-      <button
-        type="button"
-        onClick={() => (isAndroidNative() ? pickAndScanSafFolder().catch(() => {}) : fileInputRef.current?.click())}
-        className="paper-card flex items-center gap-3 rounded-[18px] p-3.5 text-left transition active:scale-[0.98]"
-      >
-        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[12px] bg-[var(--accent-soft)] text-[var(--accent)]">
-          <FolderPlus className="h-5 w-5" />
-        </div>
-        <div className="min-w-0 flex-1">
-          <p className="text-[13.5px] font-semibold text-[var(--ink-primary)]">
-            Add Local Folder (.m4b / .mp3 / .opus / .srt)
-          </p>
-          <p className="text-[11.5px] text-[var(--ink-secondary)]">
-            {isAndroidNative() ? 'Persistent SAF scan — zero duplicate space.' : 'Import audio files directly in browser.'}
-          </p>
-        </div>
-      </button>
+      {sourceTab !== 'cloud' && (
+        <button
+          type="button"
+          onClick={() => (isAndroidNative() ? pickAndScanSafFolder().catch(() => {}) : fileInputRef.current?.click())}
+          className="paper-card flex items-center gap-3 rounded-[18px] p-3.5 text-left transition active:scale-[0.98]"
+        >
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[12px] bg-[var(--accent-soft)] text-[var(--accent)]">
+            <FolderPlus className="h-5 w-5" />
+          </div>
+          <div className="min-w-0 flex-1">
+            <p className="text-[13.5px] font-semibold text-[var(--ink-primary)]">
+              Add Local Folder (.m4b / .mp3 / .opus / .srt)
+            </p>
+            <p className="text-[11.5px] text-[var(--ink-secondary)]">
+              {isAndroidNative() ? 'Persistent SAF scan — zero duplicate space.' : 'Import audio files directly in browser.'}
+            </p>
+          </div>
+        </button>
+      )}
 
       {catalogLoading && sourceTab === 'cloud' && !catalog.length ? (
         <div className="py-16 text-center text-[14px] text-[var(--ink-secondary)]">Loading shelf...</div>
@@ -257,7 +262,7 @@ export function LibraryView() {
                   setMenuBook(b);
                 }}
                 aria-label={`Options for ${b.title}`}
-                className="absolute top-1.5 right-1.5 z-10 flex h-8 w-8 items-center justify-center rounded-full bg-[#1C1814]/78 text-[#F5EFE6] shadow-sm"
+                className="absolute top-1.5 right-1.5 z-10 flex h-7 w-7 items-center justify-center rounded-full bg-[#1C1814]/65 text-[#F5EFE6] shadow-sm"
               >
                 <MoreVertical className="h-3.5 w-3.5" />
               </button>

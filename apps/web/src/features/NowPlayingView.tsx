@@ -281,7 +281,7 @@ export function NowPlayingView() {
           positionMs={positionMs}
           durationMs={durationMs}
           playbackSpeed={playbackSpeed}
-          chapterCount={currentBook.chapters.length}
+          chapterCount={Math.max(currentBook.chapters.length, currentBook.totalChapters || 1)}
           chapterIndex={currentChapterIndex}
           readoutMode={readoutMode}
           bookmarkPositionsMs={chapterBookmarks}

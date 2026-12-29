@@ -86,43 +86,47 @@ export function StudioEqualizer({
   const fillD = `${curveD} L ${pts[pts.length - 1].x} 72 L ${pts[0].x} 72 Z`;
 
   return (
-    <div className="flex flex-col gap-3">
-      <div className="flex items-center gap-2">
-        <div className="no-scrollbar flex flex-1 gap-1.5 overflow-x-auto">
-          {allPresets.map((p) => {
-            const active = presetId === p.id;
-            return (
-              <button
-                key={p.id}
-                type="button"
-                onClick={() => {
-                  Haptics.impact({ style: ImpactStyle.Light }).catch(() => {});
-                  onSelectPreset(p.id);
-                }}
-                className={`h-8 shrink-0 rounded-full px-3 text-[11.5px] font-semibold transition ${
-                  active
-                    ? 'bg-[var(--accent)] text-[var(--accent-ink)] shadow-[0_4px_14px_var(--accent-glow)]'
-                    : 'bg-[var(--surface-sunken)] text-[var(--ink-secondary)]'
-                }`}
-              >
-                {p.label}
-              </button>
-            );
-          })}
-        </div>
+    <div className="flex flex-col gap-2.5">
+      <div className="flex items-center justify-between">
+        <span className="text-[11px] font-bold tracking-[0.12em] text-[var(--ink-tertiary)] uppercase">
+          Presets
+        </span>
         {onSavePreset && (
           <button
             type="button"
             onClick={onSavePreset}
-            className="shrink-0 rounded-full bg-[var(--accent-soft)] px-3 py-1.5 text-[11px] font-bold text-[var(--accent)]"
+            className="shrink-0 rounded-full bg-[var(--accent-soft)] px-3 py-1 text-[11px] font-bold text-[var(--accent)]"
           >
-            + Save
+            + Save Current
           </button>
         )}
       </div>
 
+      <div className="no-scrollbar flex gap-1.5 overflow-x-auto pb-0.5">
+        {allPresets.map((p) => {
+          const active = presetId === p.id;
+          return (
+            <button
+              key={p.id}
+              type="button"
+              onClick={() => {
+                Haptics.impact({ style: ImpactStyle.Light }).catch(() => {});
+                onSelectPreset(p.id);
+              }}
+              className={`h-8 shrink-0 rounded-full px-3 text-[11.5px] font-semibold transition ${
+                active
+                  ? 'bg-[var(--accent)] text-[var(--accent-ink)] shadow-[0_4px_12px_var(--accent-glow)]'
+                  : 'bg-[var(--surface-sunken)] text-[var(--ink-secondary)]'
+              }`}
+            >
+              {p.label}
+            </button>
+          );
+        })}
+      </div>
+
       <div className="paper-card overflow-hidden rounded-[22px] p-3">
-        <svg viewBox="0 0 300 72" className="h-[72px] w-full overflow-visible">
+        <svg viewBox="0 0 300 72" className="h-[58px] w-full overflow-visible">
           <defs>
             <linearGradient id="eqFill" x1="0" y1="0" x2="0" y2="1">
               <stop offset="0%" stopColor="var(--accent)" stopOpacity="0.34" />
@@ -146,8 +150,8 @@ export function StudioEqualizer({
                 <span className="font-mono-num text-[10.5px] font-semibold text-[var(--accent)]">
                   {db > 0 ? `+${db}` : db}
                 </span>
-                <div className="relative flex h-[108px] w-full items-center justify-center">
-                  <div className="relative h-[96px] w-[4px] rounded-full bg-[var(--surface-sunken)]">
+                <div className="relative flex h-[86px] w-full items-center justify-center">
+                  <div className="relative h-[76px] w-[4px] rounded-full bg-[var(--surface-sunken)]">
                     <div
                       className="absolute right-0 left-0 rounded-full bg-[var(--accent)]"
                       style={{
@@ -295,7 +299,7 @@ export function SpeedRuler({
   onChange: (next: number) => void;
   onSwap?: () => void;
 }) {
-  const presets = [0.75, 1.0, 1.25, 1.5, 1.75, 2.0, 2.5];
+  const presets = [0.75, 1.0, 1.25, 1.5, 1.75, 2.0];
   const adjustedMs = speed > 0 ? remainingMs / speed : remainingMs;
   const pct = ((speed - 0.5) / 2.5) * 100;
 
@@ -357,7 +361,7 @@ export function SpeedRuler({
         </button>
       </div>
 
-      <div className="no-scrollbar flex gap-1.5 overflow-x-auto">
+      <div className="grid grid-cols-6 gap-1">
         {presets.map((p) => {
           const active = Math.abs(p - speed) < 0.04;
           return (
@@ -368,7 +372,7 @@ export function SpeedRuler({
                 Haptics.impact({ style: ImpactStyle.Light }).catch(() => {});
                 onChange(p);
               }}
-              className={`font-mono-num h-8 shrink-0 rounded-full px-2.5 text-[11px] font-semibold transition ${
+              className={`font-mono-num h-8 rounded-full px-1 text-[11px] font-semibold transition ${
                 active
                   ? 'bg-[var(--accent)] text-[var(--accent-ink)]'
                   : 'bg-[var(--surface-sunken)] text-[var(--ink-secondary)]'

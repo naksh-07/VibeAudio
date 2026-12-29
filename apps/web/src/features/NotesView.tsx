@@ -27,7 +27,10 @@ export function NotesView() {
     .sort((a, b) => a.name.localeCompare(b.name));
 
   return (
-    <div className="mx-auto flex w-full max-w-[520px] flex-col gap-6 px-4 pt-3 pb-44">
+    <div
+      className="mx-auto flex w-full max-w-[520px] flex-col gap-6 px-4 pt-3"
+      style={{ paddingBottom: 'calc(196px + var(--safe-bottom))' }}
+    >
       <header className="pt-[var(--safe-top)]">
         <p className="text-[10px] font-bold tracking-[0.18em] text-[var(--ink-tertiary)] uppercase">
           Margin Vault
