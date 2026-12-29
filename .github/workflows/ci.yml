@@ -1,0 +1,42 @@
+name: VibeAudio v2 CI
+
+on:
+  push:
+    branches: [main, feat/v2-android]
+  pull_request:
+    branches: [main, feat/v2-android]
+
+jobs:
+  check-and-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: |
+            apps/web/package-lock.json
+            packages/sync-api/package-lock.json
+
+      - name: Install & Check Sync API
+        working-directory: packages/sync-api
+        run: |
+          npm ci
+          npm run typecheck
+
+      - name: Install, Test & Build Web App
+        working-directory: apps/web
+        run: |
+          npm ci
+          npm run typecheck
+          npm run test:unit
+          npm run build
+
+      - name: Upload Web Dist Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: vibeaudio-web-dist
+          path: apps/web/dist
+          retention-days: 7

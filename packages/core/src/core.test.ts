@@ -1,0 +1,91 @@
+import { describe, expect, it } from 'vitest';
+import {
+  computeAutoRewindMs,
+  deriveBookStatus,
+  encodeSafeUrl,
+  formatTimecode,
+  isYouTubeUrl,
+  mergeProgress,
+  naturalCompare,
+  normalizeCatalogEntry,
+  pushHistoryJump,
+  type BookProgress
+} from './index.ts';
+
+describe('@vibeaudio/core', () => {
+  it('encodes literal spaces in catalog dataPath URLs without double encoding', () => {
+    const raw = 'https://vibeaudio-db.pages.dev/books/ Religion/Philosophy of Hinduism.json';
+    const encoded = encodeSafeUrl(raw);
+    expect(encoded).toBe('https://vibeaudio-db.pages.dev/books/%20Religion/Philosophy%20of%20Hinduism.json');
+    expect(encodeSafeUrl(encoded)).toBe(encoded);
+  });
+
+  it('completely filters out YouTube URLs and YouTube-only books', () => {
+    expect(isYouTubeUrl('https://www.youtube.com/watch?v=abc123')).toBe(true);
+    expect(isYouTubeUrl('https://youtu.be/abc123')).toBe(true);
+    expect(isYouTubeUrl('https://raw.githack.com/user/repo/main/ch1.mp3')).toBe(false);
+
+    const ytBook = normalizeCatalogEntry({
+      bookId: 'yt_1',
+      title: 'YT Only',
+      chapters: [{ name: 'Part 1', url: 'https://www.youtube.com/watch?v=xyz' }]
+    });
+    expect(ytBook).toBeNull();
+
+    const mixed = normalizeCatalogEntry({
+      bookId: 'mix_1',
+      title: 'Mixed Book',
+      chapters: [
+        { name: 'Ch 1', url: 'https://youtu.be/xyz' },
+        { name: 'Ch 2', url: 'https://archive.org/download/foo/bar.mp3' }
+      ]
+    });
+    expect(mixed?.chapters).toHaveLength(1);
+    expect(mixed?.chapters[0].name).toBe('Ch 2');
+  });
+
+  it('sorts multi-file local folders naturally', () => {
+    const list = ['Ch 10.mp3', 'Ch 2.mp3', 'Ch 1.mp3'];
+    expect(list.sort(naturalCompare)).toEqual(['Ch 1.mp3', 'Ch 2.mp3', 'Ch 10.mp3']);
+  });
+
+  it('applies Smart AudioBook Player auto-rewind ladder accurately', () => {
+    expect(computeAutoRewindMs(5_000, true)).toBe(0);
+    expect(computeAutoRewindMs(30_000, true)).toBe(3_000);
+    expect(computeAutoRewindMs(300_000, true)).toBe(10_000);
+    expect(computeAutoRewindMs(3_600_000, true)).toBe(30_000);
+    expect(computeAutoRewindMs(3_600_000, false)).toBe(0);
+  });
+
+  it('derives book status and respects manual override', () => {
+    expect(deriveBookStatus({ chapterIndex: 0, positionMs: 0, durationMs: 100_000, totalChapters: 5 })).toBe('new');
+    expect(deriveBookStatus({ chapterIndex: 1, positionMs: 20_000, durationMs: 100_000, totalChapters: 5 })).toBe('started');
+    expect(deriveBookStatus({ chapterIndex: 4, positionMs: 99_000, durationMs: 100_000, totalChapters: 5 })).toBe('finished');
+    expect(
+      deriveBookStatus({ chapterIndex: 0, positionMs: 1_000, durationMs: 100_000, totalChapters: 5, manualStatus: 'finished' })
+    ).toBe('finished');
+  });
+
+  it('merges progress using LWW timestamp freshness', () => {
+    const older: BookProgress = {
+      bookId: 'b1', sourceKind: 'cloud', chapterIndex: 1, positionMs: 1000, durationMs: 10000,
+      totalChapters: 5, status: 'started', playbackSpeed: 1, updatedAt: '2026-01-01T00:00:00.000Z'
+    };
+    const newer: BookProgress = { ...older, positionMs: 5000, updatedAt: '2026-01-02T00:00:00.000Z' };
+    expect(mergeProgress(older, newer).positionMs).toBe(5000);
+    expect(mergeProgress(newer, older).positionMs).toBe(5000);
+  });
+
+  it('deduplicates near-identical consecutive history jumps', () => {
+    let stack = pushHistoryJump([], { bookId: 'b1', chapterIndex: 0, positionMs: 10_000, reason: 'seek' });
+    stack = pushHistoryJump(stack, { bookId: 'b1', chapterIndex: 0, positionMs: 11_000, reason: 'seek' });
+    expect(stack).toHaveLength(1);
+    stack = pushHistoryJump(stack, { bookId: 'b1', chapterIndex: 0, positionMs: 40_000, reason: 'seek' });
+    expect(stack).toHaveLength(2);
+  });
+
+  it('formats tabular timecodes cleanly', () => {
+    expect(formatTimecode(65_000)).toBe('1:05');
+    expect(formatTimecode(3_665_000)).toBe('1:01:05');
+  });
+});

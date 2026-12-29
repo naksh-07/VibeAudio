@@ -1,0 +1,19 @@
+name = "vibeaudio-sync-api"
+main = "src/index.ts"
+compatibility_date = "2026-12-01"
+compatibility_flags = ["nodejs_compat"]
+
+[observability]
+enabled = true
+
+[observability.traces]
+enabled = true
+
+[[d1_databases]]
+binding = "DB"
+database_name = "vibeaudio_v2_db"
+database_id = "3b239174-bf79-4669-b220-51d415c98080"
+
+[vars]
+ALLOWED_ORIGINS = "https://vibeaudio-d6a.pages.dev,https://vibeaudio.pages.dev,capacitor://localhost,https://localhost,http://localhost"
+DEFAULT_OWNER_ID = "user_3A4Dk5IBuM0KCUWa94ML5ABYjRA"
