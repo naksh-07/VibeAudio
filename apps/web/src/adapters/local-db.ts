@@ -4,6 +4,8 @@ import type {
   BookmarkItem,
   BookProgress,
   CharacterEntry,
+  EbookDocument,
+  EbookSyncMap,
   HistoryJumpEntry,
   ListeningSession,
   OfflineChapterState,
@@ -70,6 +72,8 @@ class VibeAudioDB extends Dexie {
   bookRules!: Table<PerBookRules, string>;
   modelPacks!: Table<ModelPackRecord, string>;
   servers!: Table<RemoteServerConfig, string>;
+  ebooks!: Table<EbookDocument, string>;
+  ebookSyncMaps!: Table<EbookSyncMap, string>;
 
   constructor() {
     super('vibeaudio_v2_db');
@@ -93,6 +97,10 @@ class VibeAudioDB extends Dexie {
     });
     this.version(3).stores({
       servers: 'id, kind, label'
+    });
+    this.version(4).stores({
+      ebooks: 'id, bookId, lang, format',
+      ebookSyncMaps: 'key, bookId, lang'
     });
   }
 }

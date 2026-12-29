@@ -1,4 +1,4 @@
-import { Component, useEffect, type ErrorInfo, type ReactNode } from 'react';
+import { Component, lazy, Suspense, useEffect, type ErrorInfo, type ReactNode } from 'react';
 import { App as CapApp } from '@capacitor/app';
 import { AnimatePresence, MotionConfig } from 'framer-motion';
 import { FloatingTabBar } from './components/FloatingTabBar.tsx';
@@ -13,6 +13,8 @@ import { NowPlayingView } from './features/NowPlayingView.tsx';
 import { PlayerSheets } from './features/PlayerSheets.tsx';
 import { StatsSettingsView } from './features/StatsSettingsView.tsx';
 import { useVibeStore } from './stores/useVibeStore.ts';
+
+const ImmersionReaderView = lazy(() => import('./features/ImmersionReaderView.tsx'));
 
 class VibeErrorBoundary extends Component<{ children: ReactNode }, { hasError: boolean; message: string }> {
   state = { hasError: false, message: '' };
@@ -49,6 +51,7 @@ export function App() {
   const activeTab = useVibeStore((s) => s.activeTab);
   const playerOpen = useVibeStore((s) => s.playerOpen);
   const driveModeOpen = useVibeStore((s) => s.driveModeOpen);
+  const readerOpen = useVibeStore((s) => s.readerOpen);
   const activeSheet = useVibeStore((s) => s.activeSheet);
   const toastMessage = useVibeStore((s) => s.toastMessage);
   const toastAction = useVibeStore((s) => s.toastAction);
@@ -64,7 +67,9 @@ export function App() {
     if (!isAndroidNative()) return;
     const handle = CapApp.addListener('backButton', () => {
       const s = useVibeStore.getState();
-      if (s.driveModeOpen) {
+      if (s.readerOpen) {
+        s.setReaderOpen(false);
+      } else if (s.driveModeOpen) {
         s.setDriveModeOpen(false);
       } else if (s.activeSheet) {
         s.closeSheet();
@@ -132,6 +137,11 @@ export function App() {
           <AnimatePresence>{playerOpen && <NowPlayingView />}</AnimatePresence>
           <AnimatePresence>{activeSheet && <PlayerSheets />}</AnimatePresence>
           <AnimatePresence>{driveModeOpen && <DriveModeView />}</AnimatePresence>
+          {readerOpen && (
+            <Suspense fallback={null}>
+              <ImmersionReaderView />
+            </Suspense>
+          )}
 
           {toastMessage && (
             <div

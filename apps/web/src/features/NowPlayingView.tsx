@@ -4,6 +4,7 @@ import { Haptics, ImpactStyle } from '@capacitor/haptics';
 import { findActiveCue } from '@vibeaudio/core';
 import {
   Bookmark,
+  BookOpen,
   Captions,
   Car,
   ChevronDown,
@@ -45,6 +46,7 @@ export function NowPlayingView() {
     lastAutoRewindFeedback,
     setPlayerOpen,
     setDriveModeOpen,
+    setReaderOpen,
     openSheet,
     openBookDetails,
     setControlsLocked,
@@ -435,6 +437,14 @@ export function NowPlayingView() {
             Chapters · Files · Match
           </button>
           <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={() => setReaderOpen(true)}
+              className="flex h-11 w-11 items-center justify-center rounded-full text-[var(--ink-secondary)] active:text-[var(--accent)]"
+              aria-label="Open Immersion Ebook Reader"
+            >
+              <BookOpen className="h-4.5 w-4.5" />
+            </button>
             <button
               type="button"
               onClick={() => openSheet('history')}

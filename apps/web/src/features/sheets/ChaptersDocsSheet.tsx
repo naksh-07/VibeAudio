@@ -31,6 +31,7 @@ export function ChaptersDocsSheet() {
     seekTo,
     downloadChapter,
     deleteFinishedFiles,
+    setReaderOpen,
     closeSheet
   } = useVibeStore();
 
@@ -300,10 +301,22 @@ export function ChaptersDocsSheet() {
             </button>
           </div>
 
-          <div className="paper-card rounded-[18px] p-4">
-            <p className="text-[13px] font-semibold text-[var(--ink-primary)]">Companion Docs (.pdf / .epub / info.txt)</p>
+          <div className="paper-card flex flex-col gap-2.5 rounded-[18px] p-4">
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-[13px] font-semibold text-[var(--ink-primary)]">Immersion Ebook Reader</p>
+              <button
+                type="button"
+                onClick={() => {
+                  closeSheet();
+                  setReaderOpen(true);
+                }}
+                className="min-h-[34px] rounded-full bg-[var(--accent)] px-3.5 text-[11.5px] font-semibold text-[var(--accent-ink)]"
+              >
+                Open Reader
+              </button>
+            </div>
             {(currentBook.companionDocs ?? []).length > 0 ? (
-              <ul className="mt-2 flex flex-col gap-1.5 text-[12.5px] text-[var(--ink-secondary)]">
+              <ul className="flex flex-col gap-1 text-[12px] text-[var(--ink-secondary)]">
                 {currentBook.companionDocs!.map((d) => (
                   <li key={d.uri} className="truncate font-medium">
                     • {d.name} ({d.type.toUpperCase()})
@@ -311,8 +324,8 @@ export function ChaptersDocsSheet() {
                 ))}
               </ul>
             ) : (
-              <p className="mt-1 text-[12px] text-[var(--ink-tertiary)]">
-                No companion files detected in this folder. Live-synced EPUB reading arrives in a future update.
+              <p className="text-[12px] text-[var(--ink-tertiary)]">
+                Import any .epub, .pdf (Hindi Kruti Dev auto-fixed!), or pre-built .ebook.json inside the Reader.
               </p>
             )}
           </div>

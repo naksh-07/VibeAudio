@@ -15,7 +15,8 @@ aws/
 # OS metadata & logs
 .DS_Store
 Thumbs.db
-*.log
+docs/ebooks-generated/
+apps/web/.tmp_*.mjs
 
 # VibeAudio v2 build outputs & Android artifacts
 apps/web/dist/

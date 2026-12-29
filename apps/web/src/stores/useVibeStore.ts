@@ -93,6 +93,7 @@ interface VibeStoreState {
   lockPortrait: boolean;
   playerOpen: boolean;
   driveModeOpen: boolean;
+  readerOpen: boolean;
   activeSheet: SheetKind;
   sheetSubTab: string | null;
   activeBookDetailId: string | null;
@@ -147,6 +148,7 @@ interface VibeStoreState {
   setLockPortrait(locked: boolean): void;
   setPlayerOpen(open: boolean): void;
   setDriveModeOpen(open: boolean): void;
+  setReaderOpen(open: boolean): void;
   openSheet(sheet: Exclude<SheetKind, null>, subTab?: string): void;
   closeSheet(): void;
   openBookDetails(bookId: string): void;
@@ -268,6 +270,7 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
   lockPortrait: true,
   playerOpen: false,
   driveModeOpen: false,
+  readerOpen: false,
   activeSheet: null,
   sheetSubTab: null,
   activeBookDetailId: null,
@@ -797,6 +800,10 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
     if (isAndroidNative() && engine instanceof NativeMedia3AudioEngine) {
       engine.setKeepScreenOn(open).catch(() => {});
     }
+  },
+
+  setReaderOpen(open) {
+    set({ readerOpen: open });
   },
 
   openSheet(sheet, subTab) {
