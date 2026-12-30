@@ -265,7 +265,7 @@ export function PowerToolsSheet({ mode }: { mode: 'opus' | 'integrations' | 'bac
                   key={br}
                   type="button"
                   onClick={() => setOpusBitrate(br)}
-                  className={`font-mono-num h-9 flex-1 rounded-full text-[12px] font-semibold transition ${
+                  className={`font-mono-num h-11 flex-1 rounded-full text-[12px] font-semibold transition ${
                     opusBitrate === br
                       ? 'bg-[var(--surface-elevated)] text-[var(--ink-primary)] shadow-sm'
                       : 'text-[var(--ink-secondary)]'
@@ -512,10 +512,10 @@ export function PowerToolsSheet({ mode }: { mode: 'opus' | 'integrations' | 'bac
         const liveState = useVibeStore.getState();
         const chs = currentBook.chapters;
         const { bookTotalMs, bookElapsedMs } = computeBookElapsedTotal(chs, currentChapterIndex, liveState.positionMs);
-        const totalMs = bookTotalMs !== undefined
+        const totalMs = bookTotalMs !== undefined && bookTotalMs > 0
           ? bookTotalMs
           : Math.max(liveState.durationMs || 1, (chs[currentChapterIndex]?.durationMs ?? 0));
-        const elapsedMs = bookElapsedMs !== undefined ? bookElapsedMs : liveState.positionMs;
+        const elapsedMs = bookTotalMs !== undefined && bookTotalMs > 0 && bookElapsedMs !== undefined ? bookElapsedMs : liveState.positionMs;
         const durSec = Math.max(1, totalMs / 1000);
         const curSec = Math.max(0, Math.min(durSec, elapsedMs / 1000));
         const isLastChapter = currentChapterIndex >= Math.max(0, chs.length - 1);
@@ -633,7 +633,7 @@ export function PowerToolsSheet({ mode }: { mode: 'opus' | 'integrations' | 'bac
             <button
               type="button"
               onClick={() => setAddingServer((v) => !v)}
-              className="inline-flex min-h-[34px] items-center gap-1 rounded-full bg-[var(--accent-soft)] px-3 text-[11.5px] font-semibold text-[var(--accent)]"
+              className="inline-flex min-h-[42px] items-center gap-1 rounded-full bg-[var(--accent-soft)] px-3.5 text-[11.5px] font-semibold text-[var(--accent)]"
             >
               <Plus className="h-3.5 w-3.5" /> Add
             </button>

@@ -64,7 +64,7 @@ export function BookCard({ book, progress, isDownloaded, onClick, onMenu, compac
             type="button"
             onClick={onMenu}
             aria-label={`Options for ${book.title}`}
-            className="-mr-1.5 -mt-1 flex h-9 w-7 shrink-0 items-center justify-center rounded-full text-[var(--ink-tertiary)] transition active:bg-[var(--surface-sunken)]"
+            className="-mr-1.5 -mt-1 flex h-10 w-9 shrink-0 items-center justify-center rounded-full text-[var(--ink-tertiary)] transition active:bg-[var(--surface-sunken)]"
           >
             <MoreVertical className="h-3.5 w-3.5 shrink-0" />
           </button>

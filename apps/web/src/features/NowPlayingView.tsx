@@ -42,6 +42,10 @@ export function NowPlayingView() {
     controlsLocked,
     readoutMode,
     subtitleOverlayOpen,
+    autoCcPhase,
+    autoCcMessage,
+    autoCcDownloadPct,
+    autoCcRecommendedPackId,
     syncNudgeMs,
     playerTrayOpen,
     bookmarksMap,
@@ -57,6 +61,9 @@ export function NowPlayingView() {
     setControlsLocked,
     cycleReadoutMode,
     setSubtitleOverlayOpen,
+    ensureLiveCaptionsForCurrentChapter,
+    cancelAutoCc,
+    quickDownloadModelPack,
     setSyncNudgeMs,
     setFastSyncPolling,
     switchAudioLanguage,
@@ -80,6 +87,10 @@ export function NowPlayingView() {
       controlsLocked: s.controlsLocked,
       readoutMode: s.readoutMode,
       subtitleOverlayOpen: s.subtitleOverlayOpen,
+      autoCcPhase: s.autoCcPhase,
+      autoCcMessage: s.autoCcMessage,
+      autoCcDownloadPct: s.autoCcDownloadPct,
+      autoCcRecommendedPackId: s.autoCcRecommendedPackId,
       syncNudgeMs: s.syncNudgeMs,
       playerTrayOpen: s.playerTrayOpen,
       bookmarksMap: s.bookmarksMap,
@@ -95,6 +106,9 @@ export function NowPlayingView() {
       setControlsLocked: s.setControlsLocked,
       cycleReadoutMode: s.cycleReadoutMode,
       setSubtitleOverlayOpen: s.setSubtitleOverlayOpen,
+      ensureLiveCaptionsForCurrentChapter: s.ensureLiveCaptionsForCurrentChapter,
+      cancelAutoCc: s.cancelAutoCc,
+      quickDownloadModelPack: s.quickDownloadModelPack,
       setSyncNudgeMs: s.setSyncNudgeMs,
       setFastSyncPolling: s.setFastSyncPolling,
       switchAudioLanguage: s.switchAudioLanguage,
@@ -195,9 +209,9 @@ export function NowPlayingView() {
       role="dialog"
       aria-modal="true"
       aria-label="Now Playing"
-      initial={{ opacity: 0.9, y: '18%' }}
+      initial={{ opacity: 1, y: '100%' }}
       animate={{ opacity: 1, y: 0 }}
-      exit={{ opacity: 0, y: '100%' }}
+      exit={{ opacity: 1, y: '100%' }}
       transition={PLAYER_SURFACE_SPRING}
       drag={scrubbing || playerTrayOpen ? false : 'y'}
       dragControls={dragControls}
@@ -248,6 +262,19 @@ export function NowPlayingView() {
           isPlaying={isPlaying}
           subtitleOverlayOpen={subtitleOverlayOpen}
           cues={cues}
+          autoCcPhase={autoCcPhase}
+          autoCcMessage={autoCcMessage}
+          autoCcDownloadPct={autoCcDownloadPct}
+          autoCcRecommendedPackId={autoCcRecommendedPackId}
+          onQuickDownloadModel={(packId) => {
+            void quickDownloadModelPack(packId);
+          }}
+          onCancelAutoCc={() => {
+            void cancelAutoCc();
+          }}
+          onRetryAutoCc={() => {
+            void ensureLiveCaptionsForCurrentChapter();
+          }}
           syncNudgeMs={syncNudgeMs}
           nudgeOpen={nudgeOpen}
           scrubbing={scrubbing}

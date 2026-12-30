@@ -134,6 +134,10 @@ interface VibeStoreState {
   liveAiCues: SubtitleCue[];
   aiRunning: boolean;
   aiStatusText: string;
+  autoCcPhase: 'idle' | 'checking' | 'downloading_audio' | 'needs_model' | 'downloading_model' | 'generating' | 'error';
+  autoCcMessage: string;
+  autoCcDownloadPct: number;
+  autoCcRecommendedPackId: string | null;
 
   catalog: AudiobookItem[];
   catalogLoading: boolean;
@@ -230,6 +234,9 @@ interface VibeStoreState {
   importSrtText(bookId: string, chapterIndex: number, rawSrt: string, lang?: string, silent?: boolean): Promise<number>;
   getActiveCues(bookId: string, chapterIndex: number): SubtitleCue[];
   setLiveAiState(partial: { liveAiCues?: SubtitleCue[]; aiRunning?: boolean; aiStatusText?: string }): void;
+  ensureLiveCaptionsForCurrentChapter(): Promise<void>;
+  cancelAutoCc(): Promise<void>;
+  quickDownloadModelPack(packId: string): Promise<void>;
   exportSabpXmlForBook(bookId: string, kind: 'bookmarks' | 'characters'): Promise<string>;
   importSabpXmlForBook(bookId: string, kind: 'bookmarks' | 'characters', xml: string): Promise<number>;
   deleteFinishedFiles(bookId: string, uris: string[], includeBookmarked: boolean): Promise<number>;
@@ -274,6 +281,11 @@ const aiLastFlushMs = new Map<string, number>();
 let lastObservedSkippedSilenceMs = 0;
 let aiUnsubCues: (() => void) | null = null;
 let aiUnsubStatus: (() => void) | null = null;
+let autoCcSeq = 0;
+let autoCcTargetKey = '';
+let autoCcWaitingDownloadKey = '';
+let autoCcWaitingModelPackId = '';
+let autoCcModelUnsub: (() => void) | null = null;
 let userEditedMetaMap: Record<string, string[]> = {};
 const activeBlobUrls = new Map<string, string>();
 const blobUrlToMarker = new Map<string, string>();
@@ -561,6 +573,10 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
   liveAiCues: [],
   aiRunning: false,
   aiStatusText: '',
+  autoCcPhase: 'idle',
+  autoCcMessage: '',
+  autoCcDownloadPct: 0,
+  autoCcRecommendedPackId: null,
 
   catalog: [],
   catalogLoading: false,
@@ -1172,6 +1188,28 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
         set((s) => ({
           offlineMap: { ...s.offlineMap, [`${ev.bookId}:${ev.chapterIndex}`]: next }
         }));
+        const key = `${ev.bookId}:${ev.chapterIndex}`;
+        if (autoCcWaitingDownloadKey === key) {
+          if (ev.status === 'downloading' || ev.status === 'queued') {
+            set({
+              autoCcPhase: 'downloading_audio',
+              autoCcDownloadPct: ev.progressPercent ?? 0,
+              autoCcMessage: `Downloading chapter for captions… ${ev.progressPercent ?? 0}%`
+            });
+          } else if (ev.status === 'downloaded') {
+            autoCcWaitingDownloadKey = '';
+            set({ autoCcDownloadPct: 100 });
+            if (get().subtitleOverlayOpen && get().currentBook?.bookId === ev.bookId && get().currentChapterIndex === ev.chapterIndex) {
+              void get().ensureLiveCaptionsForCurrentChapter();
+            }
+          } else if (ev.status === 'failed') {
+            autoCcWaitingDownloadKey = '';
+            set({
+              autoCcPhase: 'error',
+              autoCcMessage: ev.error || 'Chapter download failed for captions'
+            });
+          }
+        }
         if (ev.status === 'downloaded') {
           const st = get();
           if (st.cacheCapGb > 0) {
@@ -1500,7 +1538,6 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
     const cur = get().resolvedTheme;
     const next = order[(order.indexOf(cur) + 1) % order.length];
     get().setTheme(next);
-    get().showToast(`Theme: ${next === 'amoled' ? 'AMOLED Black' : next === 'dark' ? 'Warm Charcoal' : 'Warm Paper'}`);
   },
 
   setBlurEnabled(enabled) {
@@ -1581,6 +1618,11 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
   setSubtitleOverlayOpen(open) {
     set({ subtitleOverlayOpen: open });
     setSetting('subtitleOverlayOpen', open).catch(() => {});
+    if (open) {
+      void get().ensureLiveCaptionsForCurrentChapter();
+    } else if (get().autoCcPhase !== 'idle' || get().aiRunning) {
+      void get().cancelAutoCc();
+    }
   },
 
   setSyncNudgeMs(ms) {
@@ -1795,8 +1837,17 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
       window.clearTimeout(autoRewindClearTimer);
       autoRewindClearTimer = null;
     }
-    if (switchedTrack && get().aiRunning) {
-      vibeAiAdapter.stopLookaheadSubtitles().catch(() => {});
+    if (switchedTrack) {
+      if (get().aiRunning) {
+        vibeAiAdapter.stopLookaheadSubtitles().catch(() => {});
+      }
+      autoCcSeq += 1;
+      autoCcTargetKey = '';
+      autoCcWaitingDownloadKey = '';
+      if (!autoCcWaitingModelPackId && autoCcModelUnsub) {
+        autoCcModelUnsub();
+        autoCcModelUnsub = null;
+      }
     }
 
     // Lazily probe remaining chapter durations for multi-file local SAF books so book_left / Page Match stay exact
@@ -1833,7 +1884,14 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
       ambientGlow: ambient,
       playerOpen: true,
       lastAutoRewindFeedback: null,
-      ...(switchedTrack ? { liveAiCues: [], aiRunning: false, aiStatusText: '' } : {})
+      ...(switchedTrack
+        ? {
+            liveAiCues: [],
+            aiRunning: false,
+            aiStatusText: '',
+            ...(!autoCcWaitingModelPackId ? { autoCcPhase: 'idle' as const, autoCcMessage: '', autoCcDownloadPct: 0 } : {})
+          }
+        : {})
     });
 
     setSetting('lastBookId', resolvedBook.bookId).catch(() => {});
@@ -1866,6 +1924,9 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
       );
       if (openSeq === seq) {
         loadedTrackKey = `${resolvedBook.bookId}:${targetIdx}`;
+        if (switchedTrack && get().subtitleOverlayOpen && !autoCcWaitingModelPackId) {
+          void get().ensureLiveCaptionsForCurrentChapter();
+        }
       }
     } catch (err) {
       if (openSeq === seq && loadedTrackKey === '__loading__') {
@@ -2489,6 +2550,212 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
 
   setLiveAiState(partial) {
     set(partial);
+  },
+
+  async ensureLiveCaptionsForCurrentChapter() {
+    const s = get();
+    const book = s.currentBook;
+    if (!book) return;
+    const chIdx = s.currentChapterIndex;
+    const key = `${book.bookId}:${chIdx}`;
+    const existing = s.subtitleMap[key]?.cues ?? [];
+    if (existing.length > 0) {
+      set({ autoCcPhase: 'idle', autoCcMessage: '', autoCcDownloadPct: 0 });
+      return;
+    }
+
+    const mySeq = ++autoCcSeq;
+    autoCcTargetKey = key;
+    const stillActive = () =>
+      autoCcSeq === mySeq &&
+      get().subtitleOverlayOpen &&
+      get().currentBook?.bookId === book.bookId &&
+      get().currentChapterIndex === chIdx;
+
+    if (!vibeAiAdapter.supported) {
+      set({ autoCcPhase: 'idle', autoCcMessage: '', autoCcDownloadPct: 0 });
+      return;
+    }
+
+    set({ autoCcPhase: 'checking', autoCcMessage: 'Checking cached captions…', autoCcDownloadPct: 0 });
+
+    // 1. Check native cached .srt first (instant, zero download!)
+    try {
+      const cached = await vibeAiAdapter.getCachedSrt(book.bookId, chIdx);
+      if (!stillActive()) return;
+      if (cached.found && cached.srt) {
+        const count = await get().importSrtText(book.bookId, chIdx, cached.srt, 'ai', true);
+        if (count > 0) {
+          set({ autoCcPhase: 'idle', autoCcMessage: '', autoCcDownloadPct: 0 });
+          return;
+        }
+      }
+    } catch {
+      // Fall through to model/audio pipeline
+    }
+    if (!stillActive()) return;
+
+    // 2. Pick best ready offline ASR model pack (language-aware)
+    const savedLang = get().progressMap[book.bookId]?.activeAudioLang;
+    const isHindi =
+      savedLang === 'hi' ||
+      (savedLang !== 'en' && /[\u0900-\u097F]/.test(`${book.title} ${book.chapters[chIdx]?.name ?? ''}`));
+    const preferredOrder = isHindi
+      ? ['indic-conformer-hi', 'whisper-hinglish-int8', 'whisper-small-en-hi', 'whisper-base-en-hi']
+      : ['whisper-small-en-hi', 'whisper-base-en-hi', 'whisper-hinglish-int8', 'indic-conformer-hi'];
+    const recommendedId = isHindi ? 'indic-conformer-hi' : 'whisper-base-en-hi';
+
+    const packs = await vibeAiAdapter.listModelPacks().catch(() => null);
+    if (!stillActive()) return;
+    const readyPackId = preferredOrder.find((id) => packs?.states[id]?.status === 'ready') ?? null;
+
+    // 3. Ensure local or offline chapter audio exists (auto-download current cloud chapter!)
+    const ch = book.chapters[chIdx];
+    const off = get().offlineMap[key];
+    const localUri =
+      (off?.status === 'downloaded' && off.localUri ? off.localUri : null) ||
+      (ch?.sourceUri && (ch.sourceUri.startsWith('content://') || ch.sourceUri.startsWith('file://')) ? ch.sourceUri : null) ||
+      (ch?.url && (ch.url.startsWith('content://') || ch.url.startsWith('file://')) ? ch.url : null);
+
+    if (!readyPackId) {
+      set({
+        autoCcPhase: 'needs_model',
+        autoCcRecommendedPackId: recommendedId,
+        autoCcMessage: isHindi
+          ? 'Download Hindi speech pack (188 MB) once for offline captions.'
+          : 'Download Whisper Base (153 MB) once for offline captions.',
+        autoCcDownloadPct: 0
+      });
+      return;
+    }
+
+    if (!localUri) {
+      if (off?.status === 'downloading' || off?.status === 'queued') {
+        autoCcWaitingDownloadKey = key;
+        set({
+          autoCcPhase: 'downloading_audio',
+          autoCcDownloadPct: off.progressPercent ?? 0,
+          autoCcMessage: `Downloading chapter for captions… ${off.progressPercent ?? 0}%`
+        });
+        return;
+      }
+      autoCcWaitingDownloadKey = key;
+      set({
+        autoCcPhase: 'downloading_audio',
+        autoCcDownloadPct: 0,
+        autoCcMessage: 'Downloading chapter for offline captions…'
+      });
+      await get().downloadChapter(book, chIdx);
+      return;
+    }
+
+    // 4. Both model pack and local audio are ready -> launch live lookahead ASR immediately!
+    const chStartOffsetMs = off?.status === 'downloaded' ? 0 : (ch?.startMs ?? 0);
+    set({
+      autoCcPhase: 'generating',
+      autoCcMessage: 'Generating live captions…',
+      autoCcDownloadPct: 0,
+      aiRunning: true,
+      aiStatusText: 'Starting on-device captions...'
+    });
+    const res = await vibeAiAdapter.startLookaheadSubtitles({
+      bookId: book.bookId,
+      chapterIndex: chIdx,
+      fileUri: localUri,
+      lang: readyPackId === 'indic-conformer-hi' ? 'hi' : 'auto',
+      modelId: readyPackId as 'whisper-base-en-hi' | 'indic-conformer-hi' | 'whisper-small-en-hi' | 'whisper-hinglish-int8',
+      startMs: get().positionMs,
+      chapterOffsetMs: chStartOffsetMs,
+      lookaheadSec: 90
+    });
+    if (!stillActive()) return;
+    if (!res.ok) {
+      set({
+        aiRunning: false,
+        autoCcPhase: 'error',
+        autoCcMessage: res.reason || 'Unable to start live captions'
+      });
+    }
+  },
+
+  async cancelAutoCc() {
+    autoCcSeq += 1;
+    const dlKey = autoCcWaitingDownloadKey;
+    autoCcWaitingDownloadKey = '';
+    autoCcWaitingModelPackId = '';
+    autoCcTargetKey = '';
+    if (autoCcModelUnsub) {
+      autoCcModelUnsub();
+      autoCcModelUnsub = null;
+    }
+    if (get().aiRunning) {
+      await vibeAiAdapter.stopLookaheadSubtitles().catch(() => {});
+    }
+    if (dlKey) {
+      const [bId, cStr] = dlKey.split(':');
+      if (bId && cStr !== undefined) {
+        await get().cancelOfflineChapter(bId, Number(cStr)).catch(() => {});
+      }
+    }
+    set({
+      aiRunning: false,
+      autoCcPhase: 'idle',
+      autoCcMessage: '',
+      autoCcDownloadPct: 0
+    });
+  },
+
+  async quickDownloadModelPack(packId) {
+    if (!vibeAiAdapter.supported) return;
+    autoCcWaitingModelPackId = packId;
+    if (autoCcModelUnsub) autoCcModelUnsub();
+    autoCcModelUnsub = vibeAiAdapter.onDownloadProgress((ev) => {
+      if (ev.id !== autoCcWaitingModelPackId) return;
+      if (ev.status === 'downloading') {
+        set({
+          autoCcPhase: 'downloading_model',
+          autoCcDownloadPct: ev.percent ?? 0,
+          autoCcMessage: `Downloading speech pack… ${ev.percent ?? 0}%`
+        });
+      } else if (ev.status === 'ready') {
+        autoCcWaitingModelPackId = '';
+        if (autoCcModelUnsub) {
+          autoCcModelUnsub();
+          autoCcModelUnsub = null;
+        }
+        set({ autoCcDownloadPct: 100 });
+        if (get().subtitleOverlayOpen) {
+          void get().ensureLiveCaptionsForCurrentChapter();
+        }
+      } else if (ev.status === 'error') {
+        autoCcWaitingModelPackId = '';
+        if (autoCcModelUnsub) {
+          autoCcModelUnsub();
+          autoCcModelUnsub = null;
+        }
+        set({
+          autoCcPhase: 'error',
+          autoCcMessage: ev.error || 'Model pack download failed'
+        });
+      }
+    });
+    set({
+      autoCcPhase: 'downloading_model',
+      autoCcDownloadPct: 0,
+      autoCcMessage: 'Connecting to speech pack…'
+    });
+    const res = await vibeAiAdapter.downloadModelPack(packId);
+    if (!res.ok) {
+      autoCcWaitingModelPackId = '';
+      if (autoCcModelUnsub) {
+        autoCcModelUnsub();
+        autoCcModelUnsub = null;
+      }
+      set({
+        autoCcPhase: 'error',
+        autoCcMessage: res.reason || 'Could not download speech pack'
+      });
+    }
   },
 
   async exportSabpXmlForBook(bookId, kind) {

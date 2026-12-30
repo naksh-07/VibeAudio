@@ -75,7 +75,7 @@ export function NotesView() {
             value={noteQuery}
             onChange={(e) => setNoteQuery(e.target.value)}
             placeholder="Search bookmarks, quotes, characters..."
-            className="min-w-0 flex-1 bg-transparent text-[13px] text-[var(--ink-primary)] placeholder:text-[var(--ink-tertiary)] focus:outline-none"
+            className="h-full min-w-0 flex-1 bg-transparent text-[13px] text-[var(--ink-primary)] placeholder:text-[var(--ink-tertiary)] focus:outline-none"
           />
           {noteQuery && (
             <button

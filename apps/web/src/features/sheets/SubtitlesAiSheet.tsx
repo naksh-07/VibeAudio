@@ -467,7 +467,7 @@ export function SubtitlesAiSheet() {
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
                   placeholder="Search subtitles (EN / हिंदी / Hinglish)..."
-                  className="min-w-0 flex-1 bg-transparent text-[13px] text-[var(--ink-primary)] focus:outline-none"
+                  className="h-full min-w-0 flex-1 bg-transparent text-[13px] text-[var(--ink-primary)] focus:outline-none"
                 />
                 {search && (
                   <button

@@ -5,7 +5,7 @@ import { FloatingTabBar } from './components/FloatingTabBar.tsx';
 import { GrainOverlay } from './components/GrainOverlay.tsx';
 import { MiniPlayerDock } from './components/MiniPlayerDock.tsx';
 import { isAndroidNative } from './adapters/capacitor-native-adapter.ts';
-import { runTopBackInterceptor } from './domain/back-interceptor.ts';
+import { runBackInterceptor } from './domain/back-interceptor.ts';
 import { HomeView } from './features/HomeView.tsx';
 import { useVibeStore } from './stores/useVibeStore.ts';
 
@@ -75,7 +75,6 @@ export function App() {
   useEffect(() => {
     if (!isAndroidNative()) return;
     const handle = CapApp.addListener('backButton', () => {
-      if (runTopBackInterceptor()) return;
       const s = useVibeStore.getState();
       if (s.readerOpen) {
         s.setReaderOpen(false);
@@ -85,8 +84,12 @@ export function App() {
         s.closeSheet();
       } else if (s.playerTrayOpen) {
         s.setPlayerTrayOpen(false);
+      } else if (s.playerOpen && runBackInterceptor('player')) {
+        return;
       } else if (s.playerOpen) {
         s.setPlayerOpen(false);
+      } else if (runBackInterceptor('tab')) {
+        return;
       } else if (s.activeTab !== 'listen') {
         s.setTab('listen');
       } else {
@@ -134,8 +137,8 @@ export function App() {
               aria-hidden="true"
               className="pointer-events-none fixed inset-x-0 top-0 z-30"
               style={{
-                height: 'calc(var(--safe-top) + 22px)',
-                background: 'linear-gradient(180deg, var(--canvas) 78%, transparent 100%)'
+                height: 'calc(var(--safe-top) + 8px)',
+                background: 'linear-gradient(180deg, var(--canvas) 70%, transparent 100%)'
               }}
             />
           )}

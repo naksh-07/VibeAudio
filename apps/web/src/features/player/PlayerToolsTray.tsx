@@ -171,7 +171,7 @@ export function PlayerToolsTray({
                   <Gauge className="h-4 w-4 text-[var(--accent)]" /> {speedLabel} Studio
                 </span>
                 <span className="text-[11.5px] text-[var(--ink-secondary)]">
-                  {voiceBoost ? 'EQ · Voice Boost On' : 'EQ · Speed · Rules'}
+                  {voiceBoost ? 'EQ · Voice Boost' : 'EQ · Speed · Rules'}
                 </span>
               </button>
 
@@ -197,7 +197,7 @@ export function PlayerToolsTray({
                   <BookOpen className="h-4 w-4 text-[var(--accent)]" /> Read Ebook
                 </span>
                 <span className="text-[11.5px] text-[var(--ink-secondary)]">
-                  Immersion live sync
+                  Live ebook sync
                 </span>
               </button>
 
@@ -210,7 +210,7 @@ export function PlayerToolsTray({
                   <Car className="h-4 w-4 text-[var(--accent)]" /> Drive Mode
                 </span>
                 <span className="text-[11.5px] text-[var(--ink-secondary)]">
-                  Big controls · Awake
+                  Big buttons · Awake
                 </span>
               </button>
             </div>

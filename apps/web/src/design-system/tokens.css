@@ -439,6 +439,15 @@ input[type='search']::-webkit-search-results-decoration {
     width: 64px;
   }
 }
+@media (max-height: 700px) {
+  .va-player-dock {
+    gap: 0.2rem;
+  }
+  .va-player-play-btn {
+    height: 58px;
+    width: 58px;
+  }
+}
 
 @media (prefers-reduced-motion: reduce) {
   .aurora-blob-1,

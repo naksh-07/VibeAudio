@@ -109,7 +109,7 @@ export function HomeView() {
       className="relative z-10 mx-auto flex w-full max-w-[520px] flex-col gap-5"
       style={{ paddingBottom: 'calc(196px + var(--safe-bottom))' }}
     >
-      <section className="relative overflow-hidden px-5 pt-3 pb-4" style={{ paddingTop: 'calc(12px + var(--safe-top))' }}>
+      <section className="relative overflow-hidden px-5 pt-4 pb-4" style={{ paddingTop: 'calc(16px + var(--safe-top))' }}>
         <AuroraBackdrop
           coverUrl={heroBook?.cover}
           theme={resolvedTheme === 'light' ? 'light' : 'dark'}
@@ -226,14 +226,14 @@ export function HomeView() {
                 </span>
               )}
 
-              <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
+              <div className="mt-0.5 flex flex-nowrap items-center gap-1.5">
                 <button
                   type="button"
                   onClick={() => openBook(heroBook, undefined, true)}
-                  className="inline-flex h-11 shrink-0 items-center gap-1.5 rounded-full bg-[var(--accent)] px-4 text-[13px] font-semibold text-[var(--accent-ink)] shadow-[0_8px_20px_var(--accent-glow)] transition active:scale-95"
+                  className="inline-flex h-11 min-w-0 shrink items-center gap-1.5 rounded-full bg-[var(--accent)] px-3.5 text-[13px] font-semibold text-[var(--accent-ink)] shadow-[0_8px_20px_var(--accent-glow)] transition active:scale-95"
                 >
                   <Play className="h-3.5 w-3.5 shrink-0 fill-current" />
-                  {heroProg ? 'Continue' : 'Begin'}
+                  <span className="truncate">{heroProg ? 'Continue' : 'Begin'}</span>
                 </button>
                 {currentBook && (
                   <button

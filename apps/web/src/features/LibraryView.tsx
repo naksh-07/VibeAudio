@@ -68,7 +68,7 @@ export function LibraryView() {
     const removeBack = pushBackInterceptor(() => {
       setMenuBook(null);
       return true;
-    });
+    }, 'tab');
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') setMenuBook(null);
     };
@@ -224,7 +224,7 @@ export function LibraryView() {
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Title, author, narrator, series..."
-            className="min-w-0 flex-1 bg-transparent text-[14px] text-[var(--ink-primary)] placeholder:text-[var(--ink-tertiary)] focus:outline-none"
+            className="h-full min-w-0 flex-1 bg-transparent text-[14px] text-[var(--ink-primary)] placeholder:text-[var(--ink-tertiary)] focus:outline-none"
           />
           {query && (
             <button
@@ -301,7 +301,7 @@ export function LibraryView() {
               {isAndroidNative() ? 'Add Local Folder' : 'Import Local Audio'}
             </p>
             <p className="text-[11.5px] text-[var(--ink-secondary)]">
-              {isAndroidNative() ? '.m4b, .mp3, .opus, .flac & .srt — zero duplicate space.' : 'Import .m4b, .mp3 & .opus directly in browser.'}
+              {isAndroidNative() ? '.m4b, .mp3, .opus, .flac & .srt in-place' : 'Import .m4b, .mp3 & .opus in browser.'}
             </p>
           </div>
         </button>

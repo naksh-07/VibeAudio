@@ -122,7 +122,7 @@ FILE "book.mp3" MP3
         totalChapters: 5,
         playbackSpeed: 1.5
       })
-    ).toBe('-3:20 left · 1.5×');
+    ).toBe('3:20 left · 1.5×');
   });
 
   it('caps history ring buffer at 50 entries', () => {

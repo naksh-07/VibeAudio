@@ -13,6 +13,13 @@ interface PlayerHeroStageProps {
   isPlaying: boolean;
   subtitleOverlayOpen: boolean;
   cues: SubtitleCue[];
+  autoCcPhase?: 'idle' | 'checking' | 'downloading_audio' | 'needs_model' | 'downloading_model' | 'generating' | 'error';
+  autoCcMessage?: string;
+  autoCcDownloadPct?: number;
+  autoCcRecommendedPackId?: string | null;
+  onQuickDownloadModel?: (packId: string) => void;
+  onCancelAutoCc?: () => void;
+  onRetryAutoCc?: () => void;
   syncNudgeMs: number;
   nudgeOpen: boolean;
   scrubbing: boolean;
@@ -36,6 +43,13 @@ export function PlayerHeroStage({
   isPlaying,
   subtitleOverlayOpen,
   cues,
+  autoCcPhase,
+  autoCcMessage,
+  autoCcDownloadPct,
+  autoCcRecommendedPackId,
+  onQuickDownloadModel,
+  onCancelAutoCc,
+  onRetryAutoCc,
   syncNudgeMs,
   nudgeOpen,
   scrubbing,
@@ -111,8 +125,16 @@ export function PlayerHeroStage({
           {subtitleOverlayOpen && (
             <LiveCaptionBand
               cues={cues}
+              isPlaying={isPlaying}
               syncNudgeMs={syncNudgeMs}
               nudgeOpen={nudgeOpen}
+              autoCcPhase={autoCcPhase}
+              autoCcMessage={autoCcMessage}
+              autoCcDownloadPct={autoCcDownloadPct}
+              autoCcRecommendedPackId={autoCcRecommendedPackId}
+              onQuickDownloadModel={onQuickDownloadModel}
+              onCancelAutoCc={onCancelAutoCc}
+              onRetryAutoCc={onRetryAutoCc}
               onToggleNudge={onToggleNudge}
               onCloseNudge={onCloseNudge}
               onNudge={onNudge}

@@ -233,7 +233,7 @@ export function formatProgressReadout(params: {
 
   if (mode === 'book_left') {
     const bookLeft = Math.max(0, total - elapsed) / speed;
-    return `-${formatTimecode(bookLeft)} book${speedSuffix}`;
+    return `${formatTimecode(bookLeft)} book left${speedSuffix}`;
   }
   if (mode === 'percent') {
     const pct = total > 0 ? Math.max(0, Math.min(100, Math.round((elapsed / total) * 100))) : 0;
@@ -242,7 +242,7 @@ export function formatProgressReadout(params: {
   if (mode === 'elapsed_total') {
     return `${formatTimecode(positionMs)} / ${formatTimecode(durationMs)}${speedSuffix}`;
   }
-  return `-${formatTimecode(chLeftMs)} left${speedSuffix}`;
+  return `${formatTimecode(chLeftMs)} left${speedSuffix}`;
 }
 
 export const READOUT_MODES_ORDER: ProgressReadoutMode[] = [

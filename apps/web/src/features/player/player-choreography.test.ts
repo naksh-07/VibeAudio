@@ -31,7 +31,7 @@ describe('NowPlaying calm redesign helpers', () => {
       totalChapters: 5,
       playbackSpeed: 1.5
     };
-    expect(formatProgressReadout(base)).toBe('-3:20 left · 1.5×');
-    expect(formatProgressReadout({ ...base, includeSpeed: false })).toBe('-3:20 left');
+    expect(formatProgressReadout(base)).toBe('3:20 left · 1.5×');
+    expect(formatProgressReadout({ ...base, includeSpeed: false })).toBe('3:20 left');
   });
 });

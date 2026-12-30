@@ -98,8 +98,8 @@ export function ChaptersDocsSheet() {
   const rules = bookRulesMap[currentBook.bookId];
   const showRawFilenames = rules ? !rules.showId3Titles : false;
   const { bookTotalMs } = computeBookElapsedTotal(currentBook.chapters, currentChapterIndex, 0);
-  const hasRealDurs = bookTotalMs !== undefined;
-  const totalBookDurationMs = bookTotalMs !== undefined
+  const hasRealDurs = bookTotalMs !== undefined && bookTotalMs > 0;
+  const totalBookDurationMs = hasRealDurs
     ? bookTotalMs
     : Math.max((durationMs || 600_000) * Math.max(1, currentBook.chapters.length), 3_600_000);
   const parsedPage = Math.max(1, Number(pageNum) || 1);
@@ -181,7 +181,7 @@ export function ChaptersDocsSheet() {
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Find chapter..."
-              className="w-full bg-transparent text-[13px] text-[var(--ink-primary)] focus:outline-none"
+              className="h-full w-full bg-transparent text-[13px] text-[var(--ink-primary)] focus:outline-none"
             />
           </div>
           <div className="flex flex-col divide-y divide-[var(--hairline)]">
@@ -423,7 +423,7 @@ export function ChaptersDocsSheet() {
                   closeSheet();
                   setReaderOpen(true);
                 }}
-                className="min-h-[34px] rounded-full bg-[var(--accent)] px-3.5 text-[11.5px] font-semibold text-[var(--accent-ink)]"
+                className="min-h-[42px] rounded-full bg-[var(--accent)] px-3.5 text-[11.5px] font-semibold text-[var(--accent-ink)]"
               >
                 Open Reader
               </button>

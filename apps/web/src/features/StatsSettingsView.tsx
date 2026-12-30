@@ -287,7 +287,7 @@ export function StatsSettingsView() {
                     }
                   />
                 </div>
-                <span className="font-mono-num text-[10px] font-medium text-[var(--ink-secondary)]">{b.label}</span>
+                <span className="font-mono-num text-[11px] font-medium text-[var(--ink-secondary)]">{b.label}</span>
               </button>
             );
           })}

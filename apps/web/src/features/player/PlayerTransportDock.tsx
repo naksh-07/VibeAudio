@@ -206,7 +206,7 @@ export function PlayerTransportDock({
           aria-label={`Rewind ${effects.skipBackSec}s (hold for ${effects.skipBigBackSec}s)`}
         >
           <RotateCcw className="h-6 w-6" />
-          <span className="font-mono-num text-[10px] font-bold">{effects.skipBackSec}</span>
+          <span className="font-mono-num text-[11px] font-bold">{effects.skipBackSec}</span>
         </button>
 
         <div className="relative flex items-center justify-center">
@@ -243,7 +243,7 @@ export function PlayerTransportDock({
           aria-label={`Forward ${effects.skipForwardSec}s (hold for ${effects.skipBigForwardSec}s)`}
         >
           <RotateCw className="h-6 w-6" />
-          <span className="font-mono-num text-[10px] font-bold">{effects.skipForwardSec}</span>
+          <span className="font-mono-num text-[11px] font-bold">{effects.skipForwardSec}</span>
         </button>
 
         <motion.button
