@@ -33,11 +33,11 @@ export function BackupPreviewCard({ payload, fileName, onConfirm, onCancel }: Ba
   const charsCount = Array.isArray(payload.characters) ? payload.characters.length : 0;
   const sessionsCount = Array.isArray(payload.listeningSessions) ? payload.listeningSessions.length : 0;
   const extraReplaced = [
-    Array.isArray(payload.bookRules) ? 'rules' : null,
-    Array.isArray(payload.subtitles) ? 'subtitles' : null,
-    Array.isArray(payload.ebooks) ? 'ebooks' : null,
-    Array.isArray(payload.ebookSyncMaps) ? 'sync maps' : null,
-    Array.isArray(payload.history) ? 'history' : null
+    Array.isArray(payload.bookRules) && payload.bookRules.length > 0 ? 'rules' : null,
+    Array.isArray(payload.subtitles) && payload.subtitles.length > 0 ? 'subtitles' : null,
+    Array.isArray(payload.ebooks) && payload.ebooks.length > 0 ? 'ebooks' : null,
+    Array.isArray(payload.ebookSyncMaps) && payload.ebookSyncMaps.length > 0 ? 'sync maps' : null,
+    Array.isArray(payload.history) && payload.history.length > 0 ? 'history' : null
   ].filter(Boolean) as string[];
 
   return (

@@ -133,11 +133,9 @@ export function App() {
             />
           )}
 
-          {/* No stacking context z-index on <main> so LibraryView fixed menus escape dock/tab bar cleanly */}
+          {/* Unmount HomeView when hidden so playback ticks never re-render/re-sort off-screen books (REG-14) */}
           <main className="relative" inert={hasOverlay} aria-hidden={hasOverlay || undefined}>
-            <div className={activeTab === 'listen' ? '' : 'hidden'}>
-              <HomeView />
-            </div>
+            {activeTab === 'listen' && <HomeView />}
             {activeTab === 'library' && (
               <Suspense fallback={fallback}>
                 <LibraryView />

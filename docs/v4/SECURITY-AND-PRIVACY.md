@@ -22,7 +22,7 @@
 | FFmpeg clip export & share | A03 (Injection) / A01 | `VibeToolsPlugin.exportAudioClip()` uses `FFmpegKit.executeWithArguments(args)` (no shell string parsing), `-protocol_whitelist file`, `-map_metadata -1`, UUID temp filenames in `cacheDir/clips/`, `SafeUriResolver` / persisted SAF guard, blocks own `.fileprovider` authority, `finally` temp cleanup, `ClipData.newRawUri` for Android 15 `ChooserPreview` | `VibeToolsPlugin.kt:71-190` |
 | LAN HTTP 206 cast server | A01 / A07 / A04 | `LocalCastHttpServer` (`NanoHTTPD 2.3.1`): 128-bit `SecureRandom` token checked via `MessageDigest.isEqual()`, RFC 1918/loopback/link-local/IPv6-ULA client filter, `Semaphore(6)` concurrency cap (released in `InputStream.close()`), 30-min idle auto-shutdown daemon, `SafeUriResolver` + persisted-SAF check (blocks own `fileprovider`), `ALLOWED_MIMES` allowlist, RFC 9110 single-range parser (`416` on multi/inverted/OOB ranges), `X-Content-Type-Options: nosniff`, `Cache-Control: no-store` | `LocalCastHttpServer.kt:28-311` |
 | Overnight SRT scheduling | A01 | `VibeToolsPlugin.scheduleOvernightSrt()` validates `file://` via `SafeUriResolver`, restricts to charging + battery-not-low + `NetworkType.NOT_REQUIRED`, and resets persisted offset on replacement | `VibeToolsPlugin.kt:381-422` |
-| Widget cover fetch | A10 (partial) | `VibeAudioWidgets.scheduleCoverFetch()` requires `https://`, sets `instanceFollowRedirects = false`, checks `image/` MIME, caps at `2 MB`, writes to SHA-256 hashed filename in `cacheDir/widget_covers/` *(no DNS/private-IP check — see Backlog)* | `VibeAudioWidgets.kt:138-184` |
+| Widget cover fetch | A10 (SSRF) | `VibeAudioWidgets.scheduleCoverFetch()` enforces `isPublicHttpsCoverUrl()` (HTTPS-only + `InetAddress.getAllByName` rejecting loopback, site-local, link-local, any-local, and multicast IPs), `instanceFollowRedirects = false`, `image/` MIME check, `2 MB` cap, SHA-256 hashed filenames, and LRU pruning (`pruneWidgetCovers()`, max `20` files) in `cacheDir/widget_covers/` | `VibeAudioWidgets.kt` |
 
 ### 1.2 Web & Content Security Policy (`apps/web/index.html`)
 
@@ -84,7 +84,7 @@
 Honest inventory of items **not yet implemented** in v4 (`versionName "4.2.0"`, `versionCode 20002`):
 
 1. **Android Keystore encryption** for `syncPasskey` and `serverTokens` (currently stored in WebView IndexedDB / Dexie `settings`, mitigated partially by `allowBackup="false"` and `data_extraction_rules.xml`, not yet hardware-backed `EncryptedSharedPreferences` / Keystore).
-2. **R8 `minifyEnabled` & ProGuard rules** (`apps/android/app/build.gradle:36` sets `minifyEnabled false`; `proguard-rules.pro` contains template comments only).
+2. **R8 `minifyEnabled` & ProGuard rules** *(Resolved in Sprint 2/3)*: Enabled in `apps/android/app/build.gradle` with keep rules for Capacitor, Media3, `sherpa-onnx`, `kotlin.Metadata`, Coroutines, and `okhttp3.**` plus optional env-driven `signingConfigs.release` (`VIBEAUDIO_KEYSTORE_PATH`).
 3. **AGP / Gradle upgrade** (`com.android.tools.build:gradle:8.2.1`, Gradle wrapper `8.2.1`, Kotlin `1.9.22` → target AGP `8.6+` / Gradle `8.7+`).
 4. **Kotlin JUnit / Robolectric unit test suite** (only Capacitor template stubs exist under `src/test/` and `src/androidTest/`).
 5. **Cloudflare Rate Limiting bindings** on `packages/sync-api` (no Worker `ratelimit` binding yet on `/v1/auth/verify` or `/api/metadata/*`).
@@ -114,3 +114,10 @@ Honest inventory of items **not yet implemented** in v4 (`versionName "4.2.0"`, 
   - `saveAndShareFile()` validates MIME/filename, caps exports at `12 MB`, launches `ACTION_SEND` on `mainHandler`, and prunes `cacheDir/exports/` (`>24h` or `>5` files).
   - Release builds ship with **R8 minification + resource shrinking** (`minifyEnabled true`, `shrinkResources true`) using keep rules in `apps/android/app/proguard-rules.pro`.
   - `DEFAULT_SYNC_API_URL` is configured via `VITE_SYNC_API_URL` (no hardcoded personal `workers.dev` subdomains in source or `/v1/proxy` allowlist).
+- **Sprint 3 security & privacy hardening:**
+  - `packages/sync-api` clamps `maxIsoTimestamp()` (`PUT /v1/annotations/:bookId`) to `Date.now() + MAX_FUTURE_SKEW_MS` (`REG-07`), applies failed-auth `429` rate limiting inside the `/v1/*` bearer-auth middleware (`v1authfail:${clientIp}`), caps `rateBuckets` at `MAX_RATE_BUCKETS = 5000` with oldest-key eviction, and trusts `X-Forwarded-For` only when `env.ENV === 'dev'` (`REG-08`).
+  - `sync-client.ts` `authedFetch()` fails closed when `!apiUrl || !isValidHttpsOriginUrl(apiUrl)` so `Authorization: Bearer <passkey>` is never sent to relative `/v1/...` on the static origin (`REG-09`).
+  - `restorePortableBackup()` uses an explicit `ALLOWED_BACKUP_SETTINGS_KEYS` allowlist instead of a denylist and clears optional tables (`ebooks`, `ebookSyncMaps`, `subtitles`, `bookRules`, `history`) only when `length > 0` (`REG-10`).
+  - `VibeAudioWidgets.kt` enforces `isPublicHttpsCoverUrl()` (HTTPS-only + DNS private-IP rejection) and caps `cacheDir/widget_covers/` at 20 LRU files (`BUG-07`).
+  - Self-hosted connectors on Android disable the `Allow local LAN HTTP` toggle in `PowerToolsSheet.tsx` and surface explicit HTTPS guidance (aligning with `network_security_config.xml` and `VibeDownloaderPlugin` `safeDns`, `BUG-02`).
+  - `proguard-rules.pro` retains `kotlin.Metadata`, `MainDispatcherFactory`, `CoroutineExceptionHandler`, and `okhttp3.**`; `apps/android/app/build.gradle` supports optional env-driven `signingConfigs.release` via `VIBEAUDIO_KEYSTORE_PATH` (`REG-05`, zero committed secrets).

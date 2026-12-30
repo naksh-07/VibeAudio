@@ -532,8 +532,9 @@ class Media3AudioService : MediaLibraryService() {
                     }
                     val chapterEnd = currentOffsetMs + chapterDur
 
-                    // Unclipped multi-chapter M4B/M4A fallback boundary detection
-                    if (chapterDur > 0L && currentOffsetMs > 0L && !currentIsClipped &&
+                    // Unclipped multi-chapter M4B/M4A fallback boundary detection (including Chapter 0!)
+                    val isMultiChapterTrack = currentOffsetMs > 0L || (p.duration > 0L && p.duration > chapterDur + 1000L)
+                    if (chapterDur > 0L && isMultiChapterTrack && !currentIsClipped &&
                         p.currentPosition >= chapterEnd - 250L && lastOutroSkippedPos != chapterEnd
                     ) {
                         lastOutroSkippedPos = chapterEnd
@@ -814,11 +815,17 @@ class Media3AudioService : MediaLibraryService() {
         return parsed
     }
 
-    private fun readAutoLibraryItems(categoryFilter: String?, query: String? = null, page: Int = 0, pageSize: Int = 50): List<MediaItem> {
+    private fun readAutoLibraryItems(
+        categoryFilter: String?,
+        query: String? = null,
+        page: Int = 0,
+        pageSize: Int = 50,
+        unbounded: Boolean = false
+    ): List<MediaItem> {
         val source = loadCachedBooks()
         val q = query?.trim()?.lowercase().orEmpty()
         val safePage = page.coerceAtLeast(0)
-        val safeSize = pageSize.coerceIn(1, 50)
+        val safeSize = if (unbounded) source.size.coerceAtLeast(1) else pageSize.coerceIn(1, 50)
         val filtered = source.filter { obj ->
             val status = obj.optString("status", "new")
             if (categoryFilter != null && status != categoryFilter) return@filter false
@@ -907,7 +914,7 @@ class Media3AudioService : MediaLibraryService() {
             controller: MediaSession.ControllerInfo,
             mediaItems: MutableList<MediaItem>
         ): ListenableFuture<MutableList<MediaItem>> {
-            val catalog = readAutoLibraryItems(null, null, 0, Int.MAX_VALUE).associateBy { it.mediaId }
+            val catalog = readAutoLibraryItems(null, null, 0, Int.MAX_VALUE, unbounded = true).associateBy { it.mediaId }
             val resolved = mediaItems.map { item ->
                 if (item.localConfiguration?.uri != null && item.localConfiguration?.uri != Uri.EMPTY) item
                 else catalog[item.mediaId] ?: item
@@ -922,7 +929,7 @@ class Media3AudioService : MediaLibraryService() {
             startIndex: Int,
             startPositionMs: Long
         ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
-            val catalog = readAutoLibraryItems(null, null, 0, Int.MAX_VALUE).associateBy { it.mediaId }
+            val catalog = readAutoLibraryItems(null, null, 0, Int.MAX_VALUE, unbounded = true).associateBy { it.mediaId }
             val resolved = mediaItems.map { item ->
                 if (item.localConfiguration?.uri != null && item.localConfiguration?.uri != Uri.EMPTY) item
                 else catalog[item.mediaId] ?: item
@@ -987,7 +994,7 @@ class Media3AudioService : MediaLibraryService() {
             query: String,
             params: LibraryParams?
         ): ListenableFuture<LibraryResult<Void>> {
-            val count = readAutoLibraryItems(null, query, 0, Int.MAX_VALUE).size
+            val count = readAutoLibraryItems(null, query, 0, Int.MAX_VALUE, unbounded = true).size
             session.notifySearchResultChanged(browser, query, count, params)
             return Futures.immediateFuture(LibraryResult.ofVoid(params))
         }

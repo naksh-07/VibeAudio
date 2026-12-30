@@ -264,7 +264,7 @@ export function krutiDevToUnicode(raw: string): string {
     .replace(/\b(Fk)\s+(s)\b/g, '$1$2')
     .replace(/\b(g)\s+(S|Sa)\b/g, '$1$2')
     .replace(/\b(dk)\s+(sb)\s+(Z)\b/g, 'dksbZ')
-    .replace(/([a-zA-Z])\s+([kShwqWaZ+¡~])(?=\s|$|[.,])/g, (m, a: string, b: string) => {
+    .replace(/([a-zA-Z]+)\s+([kShwqWaZ+¡~])(?=\s|$|[.,])/g, (m, a: string, b: string) => {
       // Keep plain English words followed by standalone "A"/"a" (e.g. "Plan A") untouched
       if ((b === 'a' || b === 'A') && /^[A-Za-z]{2,}$/.test(a)) return m;
       return `${a}${b}`;

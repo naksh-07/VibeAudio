@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { formatTimecode } from '@vibeaudio/core';
 import { FileDown, Import, Trash2 } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
@@ -41,6 +41,12 @@ export function CharactersSheet() {
   const [charNote, setCharNote] = useState('');
   const [search, setSearch] = useState('');
   const [confirmDeleteCharId, setConfirmDeleteCharId] = useState<string | null>(null);
+  const confirmCharTimerRef = useRef<number | null>(null);
+  useEffect(() => {
+    return () => {
+      if (confirmCharTimerRef.current !== null) window.clearTimeout(confirmCharTimerRef.current);
+    };
+  }, []);
   const [sourceBookId, setSourceBookId] = useState('');
 
   if (!currentBook) {
@@ -192,11 +198,16 @@ export function CharactersSheet() {
               onClick={() => {
                 if (confirmDeleteCharId !== ch.id) {
                   setConfirmDeleteCharId(ch.id);
-                  window.setTimeout(() => setConfirmDeleteCharId((prev) => (prev === ch.id ? null : prev)), 4000);
+                  if (confirmCharTimerRef.current !== null) window.clearTimeout(confirmCharTimerRef.current);
+                  confirmCharTimerRef.current = window.setTimeout(() => setConfirmDeleteCharId((prev) => (prev === ch.id ? null : prev)), 4000);
                   showToast(`Tap again to remove ${ch.name}`);
                   return;
                 }
                 setConfirmDeleteCharId(null);
+                if (confirmCharTimerRef.current !== null) {
+                  window.clearTimeout(confirmCharTimerRef.current);
+                  confirmCharTimerRef.current = null;
+                }
                 deleteCharacter(currentBook.bookId, ch.id);
                 showToast(`Removed ${ch.name}`);
               }}

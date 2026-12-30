@@ -36,11 +36,15 @@ export function DriveModeView() {
       wakeLock?: { request(type: 'screen'): Promise<{ release(): Promise<void> }> };
     };
     if (!nav.wakeLock) return;
-    let sentinel: { release(): Promise<void> } | null = null;
+    let sentinel: { release(): Promise<void>; addEventListener?: (ev: string, cb: () => void) => void } | null = null;
     let active = true;
+    const onRelease = () => {
+      if (active) setWebWakeActive(false);
+    };
     const acquire = async () => {
       try {
         sentinel = await nav.wakeLock!.request('screen');
+        sentinel.addEventListener?.('release', onRelease);
         if (active) setWebWakeActive(true);
         else await sentinel.release().catch(() => {});
       } catch {

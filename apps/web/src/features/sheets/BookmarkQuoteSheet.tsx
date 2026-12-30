@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { formatShortChapterLabel, formatTimecode } from '@vibeaudio/core';
 import { Download, Pause, Play, RotateCcw, RotateCw, Scissors, Share2, Trash2 } from 'lucide-react';
 import { vibeToolsAdapter } from '../../adapters/capacitor-native-adapter.ts';
@@ -83,6 +83,12 @@ export function BookmarkQuoteSheet() {
   const [watermark, setWatermark] = useState(true);
   const [exporting, setExporting] = useState(false);
   const [confirmDeleteBm, setConfirmDeleteBm] = useState(false);
+  const confirmBmTimerRef = useRef<number | null>(null);
+  useEffect(() => {
+    return () => {
+      if (confirmBmTimerRef.current !== null) window.clearTimeout(confirmBmTimerRef.current);
+    };
+  }, []);
   const [clipDurationSec, setClipDurationSec] = useState<15 | 30 | 60>(15);
   const [clipFormat, setClipFormat] = useState<'m4a' | 'opus'>('m4a');
   const [clipExporting, setClipExporting] = useState(false);
@@ -253,23 +259,28 @@ export function BookmarkQuoteSheet() {
                 onClick={() => {
                   if (!confirmDeleteBm) {
                     setConfirmDeleteBm(true);
-                    window.setTimeout(() => setConfirmDeleteBm(false), 4000);
+                    if (confirmBmTimerRef.current !== null) window.clearTimeout(confirmBmTimerRef.current);
+                    confirmBmTimerRef.current = window.setTimeout(() => setConfirmDeleteBm(false), 4000);
                     showToast('Tap delete again to remove bookmark');
                     return;
                   }
                   setConfirmDeleteBm(false);
+                  if (confirmBmTimerRef.current !== null) {
+                    window.clearTimeout(confirmBmTimerRef.current);
+                    confirmBmTimerRef.current = null;
+                  }
                   deleteBookmark(targetBook.bookId, existing.id);
                   showToast('Bookmark deleted');
                   closeSheet();
                 }}
-                className={`flex h-11 shrink-0 items-center justify-center rounded-full text-[11.5px] font-bold transition ${
+                className={`flex h-11 shrink-0 items-center justify-center gap-1 rounded-full text-[11.5px] font-bold transition ${
                   confirmDeleteBm
                     ? 'bg-[var(--danger)] px-3.5 text-[var(--danger-ink)]'
                     : 'w-11 bg-[var(--danger-soft)] text-[var(--danger)]'
                 }`}
                 aria-label={confirmDeleteBm ? 'Confirm delete bookmark' : 'Delete bookmark'}
               >
-                <Trash2 className="h-4.5 w-4.5" />
+                {confirmDeleteBm ? 'Confirm' : <Trash2 className="h-4.5 w-4.5" />}
               </button>
             )}
           </div>

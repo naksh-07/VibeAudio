@@ -7,11 +7,13 @@ import { ArrowLeftRight, Minus, Plus } from 'lucide-react';
 export function VibeToggle({
   checked,
   onChange,
-  label
+  label,
+  disabled = false
 }: {
   checked: boolean;
   onChange: (next: boolean) => void;
   label: string;
+  disabled?: boolean;
 }) {
   return (
     <button
@@ -19,11 +21,13 @@ export function VibeToggle({
       role="switch"
       aria-checked={checked}
       aria-label={label}
+      disabled={disabled}
       onClick={() => {
+        if (disabled) return;
         Haptics.impact({ style: ImpactStyle.Light }).catch(() => {});
         onChange(!checked);
       }}
-      className="relative flex h-[44px] w-[54px] shrink-0 items-center justify-center"
+      className="relative flex h-[44px] w-[54px] shrink-0 items-center justify-center disabled:opacity-45"
     >
       <span
         className={`flex h-[30px] w-[52px] items-center rounded-full p-[3px] transition-colors duration-200 ${

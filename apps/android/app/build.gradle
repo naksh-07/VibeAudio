@@ -31,10 +31,23 @@ android {
     kotlinOptions {
         jvmTarget = '17'
     }
+    signingConfigs {
+        if (System.getenv("VIBEAUDIO_KEYSTORE_PATH")) {
+            release {
+                storeFile file(System.getenv("VIBEAUDIO_KEYSTORE_PATH"))
+                storePassword System.getenv("VIBEAUDIO_KEYSTORE_PASSWORD")
+                keyAlias System.getenv("VIBEAUDIO_KEY_ALIAS")
+                keyPassword System.getenv("VIBEAUDIO_KEY_PASSWORD")
+            }
+        }
+    }
     buildTypes {
         release {
             minifyEnabled true
             shrinkResources true
+            if (System.getenv("VIBEAUDIO_KEYSTORE_PATH")) {
+                signingConfig signingConfigs.release
+            }
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
     }

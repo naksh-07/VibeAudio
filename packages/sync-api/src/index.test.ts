@@ -324,5 +324,30 @@ describe('@vibeaudio/sync-api Worker', () => {
       lastStatus = r.status;
     }
     expect(lastStatus).toBe(429);
+
+    // REG-08: brute-forcing /v1/progress must also hit 429
+    let progLastStatus = 200;
+    for (let i = 0; i < 22; i += 1) {
+      const r = await app.request('/v1/progress', { method: 'GET', headers: { Authorization: 'Bearer wrong', 'CF-Connecting-IP': '198.51.100.88' } }, env);
+      progLastStatus = r.status;
+    }
+    expect(progLastStatus).toBe(429);
+
+    // REG-07: PUT /v1/annotations must clamp year-2099 timestamps
+    await app.request(
+      '/v1/annotations/book-clamp',
+      {
+        method: 'PUT',
+        headers: auth,
+        body: JSON.stringify({
+          bookmarks: [{ id: 'bm-clamp', chapterIndex: 0, positionMs: 1000, label: 'Future', note: '', createdAt: '2099-01-01T00:00:00.000Z', updatedAt: '2099-01-01T00:00:00.000Z' }]
+        })
+      },
+      env
+    );
+    const savedBm = db._store.bookmarks.get('bm-clamp');
+    const savedBmMs = Date.parse(String(savedBm?.updatedAt ?? ''));
+    expect(Number.isFinite(savedBmMs)).toBe(true);
+    expect(savedBmMs).toBeLessThanOrEqual(Date.now() + 6 * 60_000);
   });
 });

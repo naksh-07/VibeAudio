@@ -1,5 +1,10 @@
-# Preserve line numbers for readable crash reports
+# Preserve line numbers & Kotlin metadata for readable crashes and R8 full-mode reflection
 -keepattributes SourceFile,LineNumberTable,*Annotation*,Signature,InnerClasses,EnclosingMethod
+-keep class kotlin.Metadata { *; }
+-keepnames class kotlinx.coroutines.internal.MainDispatcherFactory
+-keepnames class kotlinx.coroutines.CoroutineExceptionHandler
+-keep class okhttp3.** { *; }
+-dontwarn javax.annotation.**
 
 # Capacitor core + VibeAudio native plugins
 -keep class com.getcapacitor.** { *; }

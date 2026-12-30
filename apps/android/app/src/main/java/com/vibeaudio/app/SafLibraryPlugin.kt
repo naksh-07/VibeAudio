@@ -654,12 +654,12 @@ class SafLibraryPlugin : Plugin() {
         val urisArr = call.getArray("uris") ?: return call.resolve(JSObject().put("durationsMs", JSArray()))
         ioScope.launch {
             val out = JSArray()
-            val retriever = MediaMetadataRetriever()
-            try {
-                val cap = minOf(urisArr.length(), 150)
-                for (i in 0 until cap) {
-                    val raw = urisArr.optString(i, "")
-                    var dur = 0L
+            val cap = minOf(urisArr.length(), 400)
+            for (i in 0 until cap) {
+                val raw = urisArr.optString(i, "")
+                var dur = 0L
+                val retriever = MediaMetadataRetriever()
+                try {
                     if (raw.startsWith("content://") && SafeUriResolver.isUnderPersistedSafTree(context, Uri.parse(raw), requireWrite = false)) {
                         runCatching {
                             retriever.setDataSource(context, Uri.parse(raw))
@@ -674,10 +674,10 @@ class SafLibraryPlugin : Plugin() {
                             }
                         }
                     }
-                    out.put(dur.coerceAtLeast(0L))
+                } finally {
+                    runCatching { retriever.release() }
                 }
-            } finally {
-                runCatching { retriever.release() }
+                out.put(dur.coerceAtLeast(0L))
             }
             call.resolve(JSObject().put("durationsMs", out))
         }

@@ -125,7 +125,7 @@ export function SleepGesturesSheet() {
             value={effects.shakeSensitivityG}
             onChange={(e) => setEffects({ shakeSensitivityG: Number(e.target.value) })}
             aria-label="Shake force threshold in G"
-            className="w-full accent-[var(--accent)]"
+            className="va-range"
           />
         </div>
 

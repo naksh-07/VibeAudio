@@ -58,6 +58,8 @@ class VibeAudioProcessor : BaseAudioProcessor() {
     private var denoiseBypassedUntilNanos: Long = 0L
     private var scratchMono = FloatArray(0)
     private var scratchL = FloatArray(0)
+    private var lastDenoiseMono: Boolean = false
+    private var lastDenoiseChannels: Int = 0
     private var scratchR = FloatArray(0)
 
     fun getTotalSkippedSilenceMs(): Long {
@@ -284,9 +286,20 @@ class VibeAudioProcessor : BaseAudioProcessor() {
         val useSmart = snap.smartSpeedLevel != "off"
         val applyStereo = channels == 2 && (snap.monoEnabled || abs(snap.balance) > 0.02f)
 
+        if (useDenoise && denoiser != null && (lastDenoiseMono != snap.monoEnabled || lastDenoiseChannels != channels)) {
+            denoiser.resetFilterState()
+            lastDenoiseMono = snap.monoEnabled
+            lastDenoiseChannels = channels
+        }
+
         val bytesPerFrame = if (channels == 2) 4 else 2
-        val extraFrameBytes = if (useSmart) smartFrameSize * bytesPerFrame else 0
+        val hasResidualSmart = smartFramePos > 0
+        val extraFrameBytes = if (useSmart || hasResidualSmart) smartFrameSize * bytesPerFrame else 0
         val out = replaceOutputBuffer(remaining + extraFrameBytes)
+        // Flush residual Smart Speed frame BEFORE reading new input (prevents reversed audio & BufferOverflowException)
+        if (!useSmart && hasResidualSmart && (channels == 1 || channels == 2)) {
+            flushSmartFrame(out, "off", isStereo = channels == 2, addKeepalive = addKeepalive)
+        }
         if (!addKeepalive && !applyStereo && !useDenoise && !useSmart) {
             out.put(inputBuffer)
             out.flip()
@@ -328,9 +341,6 @@ class VibeAudioProcessor : BaseAudioProcessor() {
                         emitSample(out, sample, sample, isStereo = false, addKeepalive = addKeepalive)
                     }
                 }
-            }
-            if (!useSmart && smartFramePos > 0) {
-                flushSmartFrame(out, "off", isStereo = false, addKeepalive = addKeepalive)
             }
             if (inputBuffer.hasRemaining()) out.put(inputBuffer)
             out.flip()
@@ -411,9 +421,6 @@ class VibeAudioProcessor : BaseAudioProcessor() {
                     emitSample(out, left, right, isStereo = true, addKeepalive = addKeepalive)
                 }
                 idx += 1
-            }
-            if (!useSmart && smartFramePos > 0) {
-                flushSmartFrame(out, "off", isStereo = true, addKeepalive = addKeepalive)
             }
             if (inputBuffer.hasRemaining()) out.put(inputBuffer)
             out.flip()

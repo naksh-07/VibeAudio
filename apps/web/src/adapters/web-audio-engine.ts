@@ -183,7 +183,12 @@ export class WebAudioEngine implements AudioEngineAdapter {
         sum += this.skipSilenceData[i];
       }
       const avg = sum / this.skipSilenceData.length;
-      if (avg < threshold && this.audio.duration && this.audio.currentTime + stepSec < this.audio.duration - 0.5) {
+      const trackEndSec =
+        this.currentTrack && (this.currentTrack.durationMs ?? 0) > 0
+          ? ((this.currentTrack.startOffsetMs ?? 0) + (this.currentTrack.durationMs ?? 0)) / 1000
+          : this.audio.duration;
+      const safeEndSec = Math.min(this.audio.duration || Infinity, trackEndSec || Infinity);
+      if (avg < threshold && Number.isFinite(safeEndSec) && this.audio.currentTime + stepSec < safeEndSec - 0.5) {
         this.audio.currentTime += stepSec;
       }
     }, 180);

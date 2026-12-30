@@ -120,7 +120,8 @@ Set-Location C:\Users\Suraj\Documents\Antigravity\VibeAudio\apps\android
 - **Size Notes**:
   - `abiFilters 'arm64-v8a'` strips `armeabi-v7a`, `x86`, and `x86_64` native binaries (`sherpa-onnx`, `ffmpeg-kit-audio`), keeping the APK compact for Poco F5 (`SM7475-AB`) and modern 64-bit devices.
   - **Zero AI weights** are bundled in `assets/` or `jniLibs/` — `Silero VAD`, `GTCRN`, `DPDFNet`, `Whisper`, and `IndicConformer` download on demand into `filesDir/models/`.
-  - `buildTypes.release` currently has `minifyEnabled false` in [apps/android/app/build.gradle](file:///c:/Users/Suraj/Documents/Antigravity/VibeAudio/apps/android/app/build.gradle).
+  - `buildTypes.release` enables **R8 minification + resource shrinking** (`minifyEnabled true`, `shrinkResources true`) in [apps/android/app/build.gradle](file:///c:/Users/Suraj/Documents/Antigravity/VibeAudio/apps/android/app/build.gradle) with keep rules in `apps/android/app/proguard-rules.pro` (`62.90 MB` release APK vs `75.87 MB` debug APK for `arm64-v8a`).
+  - **Optional release signing (zero committed secrets):** Set `VIBEAUDIO_KEYSTORE_PATH` (along with the matching keystore/key password & alias env vars configured in `apps/android/app/build.gradle`) to attach `signingConfigs.release`; otherwise Gradle outputs `app-release-unsigned.apk`.
 
 ---
 
@@ -196,4 +197,4 @@ Confirm zero uncaught exceptions or `FATAL EXCEPTION` lines across:
 - [ ] Run `npm run v2:android:sync` so `apps/android/app/src/main/assets/public` matches `apps/web/dist`.
 - [ ] Verify `versionCode` and `versionName` in [apps/android/app/build.gradle](file:///c:/Users/Suraj/Documents/Antigravity/VibeAudio/apps/android/app/build.gradle).
 - [ ] Verify zero secrets, API keys, hardware serials, or private LAN IPs in staged files (`git status` / `git diff`).
-- [ ] Run `./gradlew :app:lintDebug :app:assembleDebug :app:assembleRelease` (`release` enables R8 `minifyEnabled true` + `shrinkResources true`; verified at `62.72 MB` vs `75.87 MB` debug) and complete the Poco F5 live QA + `logcat` pass above.
+- [ ] Run `./gradlew :app:lintDebug :app:assembleDebug :app:assembleRelease` (`release` enables R8 `minifyEnabled true` + `shrinkResources true`; verified at `62.90 MB` vs `75.87 MB` debug) and complete the Poco F5 live QA + `logcat` pass above.

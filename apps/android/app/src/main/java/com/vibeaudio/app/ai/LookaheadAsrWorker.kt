@@ -428,48 +428,28 @@ class LookaheadAsrWorker(
                             runCatching {
                                 val wordsFile = File(targetFile.parentFile, "${targetFile.nameWithoutExtension}.words.json")
                                 val tmpWordsFile = File(targetFile.parentFile, "${targetFile.nameWithoutExtension}.words.json.tmp")
-                                val byStart = sortedMapOf<Long, String>()
-                                val startRe = Regex("\"startMs\"\\s*:\\s*(\\d+)")
-                                if (wordsFile.exists()) {
-                                    val existing = wordsFile.readText(Charsets.UTF_8).trim()
-                                    if (existing.startsWith("[") && existing.endsWith("]")) {
-                                        // Parse top-level JSON objects safely without splitting inside text
-                                        var depth = 0
-                                        var objStart = -1
-                                        var inStr = false
-                                        var esc = false
-                                        for (ci in existing.indices) {
-                                            val ch = existing[ci]
-                                            if (inStr) {
-                                                if (esc) esc = false
-                                                else if (ch == '\\') esc = true
-                                                else if (ch == '"') inStr = false
-                                            } else {
-                                                when (ch) {
-                                                    '"' -> inStr = true
-                                                    '{' -> {
-                                                        if (depth == 0) objStart = ci
-                                                        depth += 1
-                                                    }
-                                                    '}' -> {
-                                                        depth -= 1
-                                                        if (depth == 0 && objStart >= 0) {
-                                                            val obj = existing.substring(objStart, ci + 1)
-                                                            val sMs = startRe.find(obj)?.groupValues?.get(1)?.toLongOrNull()
-                                                            if (sMs != null) byStart[sMs] = obj
-                                                            objStart = -1
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                        }
+                                val mergedWords = LinkedHashMap<String, org.json.JSONObject>()
+                                fun ingestJsonArray(rawJson: String) {
+                                    val arr = runCatching { org.json.JSONArray(rawJson) }.getOrNull() ?: return
+                                    for (i in 0 until arr.length()) {
+                                        val obj = arr.optJSONObject(i) ?: continue
+                                        val sMs = obj.optLong("startMs", -1L)
+                                        if (sMs < 0L) continue
+                                        val eMs = obj.optLong("endMs", sMs)
+                                        val word = obj.optString("word", obj.optString("text", ""))
+                                        mergedWords["$sMs:$eMs:$word"] = obj
                                     }
                                 }
-                                for (rowJson in wordRows) {
-                                    val sMs = startRe.find(rowJson)?.groupValues?.get(1)?.toLongOrNull() ?: continue
-                                    byStart[sMs] = rowJson
+                                if (wordsFile.exists()) {
+                                    ingestJsonArray(wordsFile.readText(Charsets.UTF_8))
                                 }
-                                tmpWordsFile.writeText("[${byStart.values.joinToString(",")}]", Charsets.UTF_8)
+                                ingestJsonArray("[${wordRows.joinToString(",")}]")
+                                val sorted = mergedWords.values.sortedWith(
+                                    compareBy<org.json.JSONObject>({ it.optLong("startMs", 0L) }, { it.optLong("endMs", 0L) })
+                                )
+                                val outArr = org.json.JSONArray()
+                                sorted.forEach { outArr.put(it) }
+                                tmpWordsFile.writeText(outArr.toString(), Charsets.UTF_8)
                                 if (!tmpWordsFile.renameTo(wordsFile)) {
                                     tmpWordsFile.copyTo(wordsFile, overwrite = true)
                                     tmpWordsFile.delete()

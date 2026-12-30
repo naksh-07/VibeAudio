@@ -294,8 +294,7 @@ class UsbBackupWorker(private val context: Context) {
                     jsonPart = null
                 }
             } catch (e: Throwable) {
-                val expectedJsonBytes = backupJson.toByteArray(Charsets.UTF_8).size.toLong()
-                if (!jsonWriteSucceeded && jsonPart != null && jsonPart.length() != expectedJsonBytes) {
+                if (!jsonWriteSucceeded && jsonPart != null) {
                     runCatching { jsonPart.delete() }
                 }
                 failed += 1

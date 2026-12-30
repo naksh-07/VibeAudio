@@ -451,6 +451,13 @@ class VibeToolsPlugin : Plugin() {
         val bookId = call.getString("bookId") ?: return call.resolve(JSObject().put("ok", false))
         val chapterIndex = call.optIntSafe("chapterIndex", 0)
         WorkManager.getInstance(context).cancelUniqueWork("srt_${bookId}_$chapterIndex")
+        val prefs = context.getSharedPreferences("vibeaudio_overnight_srt", android.content.Context.MODE_PRIVATE)
+        val prefix = "offset_${bookId}_${chapterIndex}_"
+        val edit = prefs.edit()
+        for (k in prefs.all.keys) {
+            if (k.startsWith(prefix)) edit.remove(k)
+        }
+        edit.apply()
         call.resolve(JSObject().put("ok", true))
     }
 

@@ -82,7 +82,7 @@ class OvernightSrtWorker(
 
         try {
             while (!isStopped && offsetMs < targetEndMs && System.nanoTime() < budgetEndNanos) {
-                val chunkSec = ((targetEndMs - offsetMs) / 1000L).toInt().coerceIn(30, 180)
+                val chunkSec = ((targetEndMs - offsetMs + 999L) / 1000L).toInt().coerceIn(1, 180)
                 val done = CompletableDeferred<String>()
                 val cueCount = AtomicInteger(0)
                 worker.start(

@@ -32,6 +32,20 @@ const SENSITIVE_SETTINGS_KEYS = new Set([
   'aiBaseUrl'
 ]);
 
+const ALLOWED_BACKUP_SETTINGS_KEYS = new Set([
+  'themePreference',
+  'blurEnabled',
+  'lockPortrait',
+  'readoutMode',
+  'subtitleOverlayOpen',
+  'syncNudgeMs',
+  'audioEffects',
+  'autoDeleteFinished',
+  'cacheCapGb',
+  'queueBookIds',
+  'readerLinkAudioLang'
+]);
+
 const MAX_ANNOTATION_CHUNK_BYTES = 190 * 1024;
 const MAX_ANNOTATION_ITEMS_PER_CHUNK = 500;
 const utf8Encoder = new TextEncoder();
@@ -132,6 +146,7 @@ export async function saveSyncConfig(config: Partial<SyncConfig>): Promise<void>
 
 async function authedFetch(path: string, init?: RequestInit): Promise<Response> {
   const { apiUrl, passkey } = await getSyncConfig();
+  if (!apiUrl || !isValidHttpsOriginUrl(apiUrl)) throw new Error('Sync API URL not configured');
   if (!passkey) throw new Error('Passkey not configured');
   const headers = new Headers(init?.headers);
   headers.set('Authorization', `Bearer ${passkey}`);
@@ -554,12 +569,12 @@ export async function restorePortableBackup(
           db.sessions.clear(),
           db.syncQueue.clear()
         ];
-        // Only clear optional tables actually present in this backup payload (protects imported ebooks/SRTs on minimal backups)
-        if (Array.isArray(payload.bookRules)) clears.push(db.bookRules.clear());
-        if (Array.isArray(payload.subtitles)) clears.push(db.subtitles.clear());
-        if (Array.isArray(payload.ebooks)) clears.push(db.ebooks.clear());
-        if (Array.isArray(payload.ebookSyncMaps)) clears.push(db.ebookSyncMaps.clear());
-        if (Array.isArray(payload.history)) clears.push(db.history.clear());
+        // Only clear optional tables when backup actually contains non-empty records (protects local ebooks/SRTs from empty exports)
+        if (Array.isArray(payload.bookRules) && payload.bookRules.length > 0) clears.push(db.bookRules.clear());
+        if (Array.isArray(payload.subtitles) && payload.subtitles.length > 0) clears.push(db.subtitles.clear());
+        if (Array.isArray(payload.ebooks) && payload.ebooks.length > 0) clears.push(db.ebooks.clear());
+        if (Array.isArray(payload.ebookSyncMaps) && payload.ebookSyncMaps.length > 0) clears.push(db.ebookSyncMaps.clear());
+        if (Array.isArray(payload.history) && payload.history.length > 0) clears.push(db.history.clear());
         await Promise.all(clears);
       }
       if (progRows.length) {
@@ -663,9 +678,23 @@ export async function restorePortableBackup(
       }
       if (payload.settings && typeof payload.settings === 'object') {
         for (const [key, value] of Object.entries(payload.settings)) {
-          // CRITICAL: Never overwrite credentials/tokens/server URLs from an imported backup!
-          if (SENSITIVE_SETTINGS_KEYS.has(key)) continue;
+          // Strict allowlist: never import credentials, server URLs, or unknown keys from untrusted JSON
+          if (SENSITIVE_SETTINGS_KEYS.has(key) || !ALLOWED_BACKUP_SETTINGS_KEYS.has(key)) continue;
           await db.settings.put({ key, value });
+        }
+      }
+      if (mode === 'replace' && progRows.length > 0) {
+        const passkeyRow = await db.settings.get('syncPasskey');
+        if (typeof passkeyRow?.value === 'string' && passkeyRow.value.trim()) {
+          await db.syncQueue.bulkPut(
+            progRows.map((row) => ({
+              id: `progress:${row.bookId}`,
+              kind: 'progress' as const,
+              bookId: row.bookId,
+              payload: row,
+              updatedAt: row.updatedAt
+            }))
+          );
         }
       }
     }

@@ -428,7 +428,7 @@ export function AudioStudioSheet() {
               value={effects.autoRewindMaxSec}
               onChange={(e) => setEffects({ autoRewindMaxSec: Number(e.target.value) })}
               aria-label="Maximum auto-rewind seconds"
-              className="w-full accent-[var(--accent)]"
+              className="va-range"
             />
           </div>
 
@@ -447,7 +447,7 @@ export function AudioStudioSheet() {
                   value={rules.skipIntroSec}
                   onChange={(e) => setBookRules(currentBook.bookId, { skipIntroSec: Number(e.target.value) })}
                   aria-label="Skip intro seconds"
-                  className="w-full accent-[var(--accent)]"
+                  className="va-range"
                 />
               </div>
 
@@ -464,7 +464,7 @@ export function AudioStudioSheet() {
                   value={rules.skipOutroSec}
                   onChange={(e) => setBookRules(currentBook.bookId, { skipOutroSec: Number(e.target.value) })}
                   aria-label="Skip outro seconds"
-                  className="w-full accent-[var(--accent)]"
+                  className="va-range"
                 />
               </div>
 
@@ -476,7 +476,7 @@ export function AudioStudioSheet() {
                       key={rm}
                       type="button"
                       onClick={() => setBookRules(currentBook.bookId, { repeatMode: rm })}
-                      className={`h-8 flex-1 rounded-full text-[11.5px] font-semibold capitalize ${
+                      className={`min-h-[40px] flex-1 rounded-full text-[11.5px] font-semibold capitalize ${
                         rules.repeatMode === rm
                           ? 'bg-[var(--surface-elevated)] text-[var(--ink-primary)] shadow-sm'
                           : 'text-[var(--ink-secondary)]'

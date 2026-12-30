@@ -38,11 +38,11 @@ class NeuralDenoiserEngine(private val downloader: ModelPackDownloader) {
     private var scratch16kR = FloatArray(0)
     private var scratchOutL = FloatArray(0)
     private var scratchOutR = FloatArray(0)
-    // 50% Hann-window Overlap-Add state @ 16 kHz (512-sample frame / 256-sample hop = zero boundary clicks)
+    // Periodic Hann window (divisor = olaFrameSize, NOT olaFrameSize - 1) guarantees exact COLA sum == 1.0
     private val olaFrameSize = 512
     private val olaHopSize = 256
     private val hannWindow = FloatArray(olaFrameSize) { i ->
-        (0.5 * (1.0 - cos(2.0 * PI * i / (olaFrameSize - 1)))).toFloat()
+        (0.5 * (1.0 - cos(2.0 * PI * i / olaFrameSize))).toFloat()
     }
     private var prevTailL = FloatArray(olaHopSize)
     private var prevTailR = FloatArray(olaHopSize)
@@ -252,12 +252,25 @@ class NeuralDenoiserEngine(private val downloader: ModelPackDownloader) {
             } else if (den.isEmpty()) {
                 return samples
             } else {
-                out16k = den
+                // Never resample mismatched length back onto samples.size (prevents pitch/tempo warp)
+                if (isLeft) olaInitL = false else olaInitR = false
+                out16k = FloatArray(n)
+                val copyOffset = if (isInit && den.size >= olaHopSize + n) olaHopSize else 0
+                val copyLen = minOf(n, (den.size - copyOffset).coerceAtLeast(0))
+                if (copyLen > 0) System.arraycopy(den, copyOffset, out16k, 0, copyLen)
             }
         } else {
+            // Short chunk (< olaHopSize): reset OLA state so next normal chunk won't crossfade stale tail
+            if (isLeft) olaInitL = false else olaInitR = false
             val out = instance.run(input16k, 16_000)
             if (out.samples.isEmpty()) return samples
-            out16k = out.samples
+            out16k = if (out.samples.size == n) {
+                out.samples
+            } else {
+                FloatArray(n).also { dstShort ->
+                    System.arraycopy(out.samples, 0, dstShort, 0, minOf(n, out.samples.size))
+                }
+            }
         }
 
         if (out16k.size == samples.size) return out16k

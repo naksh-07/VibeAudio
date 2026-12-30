@@ -223,15 +223,19 @@ export default function ImmersionReaderView() {
       }
     };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setShowAa(false);
+      if (e.key === 'Escape') {
+        e.stopImmediatePropagation();
+        e.preventDefault();
+        setShowAa(false);
+      }
     };
     document.addEventListener('mousedown', onDown);
     document.addEventListener('touchstart', onDown);
-    document.addEventListener('keydown', onKey);
+    document.addEventListener('keydown', onKey, true);
     return () => {
       document.removeEventListener('mousedown', onDown);
       document.removeEventListener('touchstart', onDown);
-      document.removeEventListener('keydown', onKey);
+      document.removeEventListener('keydown', onKey, true);
     };
   }, [showAa]);
 
@@ -499,6 +503,7 @@ export default function ImmersionReaderView() {
         return next;
       });
       setLang(doc.lang);
+      setViewMode(doc.lang);
       setUserScrolledAway(false);
       if (scrollRef.current) scrollRef.current.scrollTop = 0;
       showToast(

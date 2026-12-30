@@ -124,11 +124,37 @@ Following Pass 5 (27-shot Poco F5 UX/simulation audit) and Gemini Neon's full st
 
 ### Verified Telemetry Progression (Poco F5 `4b973050`, Android 15 SDK 35)
 
-| Metric | Pass 5 (`7d12c68`) | Pass 6 (`72b4027`, Sprint 1) | Pass 7 (Sprint 2) |
-| --- | --- | --- | --- |
-| Live Reader `Janky frames` | `11.62%` (`51/439`) | `2.04%` (`3/147`) | **`0.00%` (`0/145`)** |
-| Frame Render (`p50 / p95 / p99`) | `10 ms` p50 | `10 / 14 / 19 ms` | **`7 / 10 / 11 ms`** |
-| Memory (`TOTAL PSS` / Native / GFX) | `208.3 / 35.4 / 64.3 MB` | — | **`191.5 / 28.3 / 55.3 MB`** |
-| APK Size (`Debug` / `R8 Release`) | `75.87 MB` / unminified | `75.87 MB` / unminified | **`75.87 MB` / `62.72 MB` (`-17.3%`)** |
-| Automated Tests (`web+core` / `sync-api`) | `43 + 7 = 50` | `46 + 7 = 53` | **`53 + 8 = 61` (`10/10` files)** |
-| Crashes / `resampler` / Thread Errors | `0 / 0 / 0` | `0 / 0 / 0` | **`0 / 0 / 0`** |
+| Metric | Pass 5 (`7d12c68`) | Pass 6 (`72b4027`, Sprint 1) | Pass 7 (`1484aeb`, Sprint 2) | Pass 8 (Sprint 3) |
+| --- | --- | --- | --- | --- |
+| Live Reader `Janky frames` | `11.62%` (`51/439`) | `2.04%` (`3/147`) | **`0.00%` (`0/145`)** | `5.76%` *(during concurrent Whisper `OvernightSrtWorker`)* |
+| Frame Render (`p50 / p95 / p99`) | `10 ms` p50 | `10 / 14 / 19 ms` | **`7 / 10 / 11 ms`** | Cold launch `1646 ms` (`WaitTime 1686 ms`) |
+| Memory (`TOTAL PSS` / Native / GFX) | `208.3 / 35.4 / 64.3 MB` | — | **`191.5 / 28.3 / 55.3 MB`** | Cold idle **`207.3 / 35.3 / 64.8 MB`** *(Java `18.6 MB`)* |
+| APK Size (`Debug` / `R8 Release`) | `75.87 MB` / unminified | `75.87 MB` / unminified | `75.87 MB` / `62.72 MB` (`-17.3%`) | **`75.87 MB` / `62.90 MB`** *(extra R8 keep rules)* |
+| Automated Tests (`web+core` / `sync-api`) | `43 + 7 = 50` | `46 + 7 = 53` | `53 + 8 = 61` (`10/10` files) | **`56 + 8 = 64` (`11/11` files)** |
+| Crashes / `resampler` / Thread Errors | `0 / 0 / 0` | `0 / 0 / 0` | **`0 / 0 / 0`** | **`0 / 0 / 0`** |
+
+---
+
+## Sprint 3 (Batches A → D) — Round-2 Audit Remediation (`REG-*` / `BUG-*`), R8 Hardening & Pass 8
+
+Following Gemini Neon's Round-2 read-only audit against `1484aeb`, every real finding was verified against source and remediated across four batches (**false positive excluded:** `BUG-01` claimed `ModelPackCatalog.kt:146` had a 63-char SHA-256, whereas all **14** catalog hashes were verified as exact 64-char hex):
+
+- **Batch A (P0 Crash & Sync/Backup Safety):**
+  - `VibeAudioProcessor.kt` (`REG-01`, `REG-02`): Allocates `extraFrameBytes` when `useSmart || hasResidualSmart` and flushes residual `smartFramePos > 0` **before** reading `inputBuffer` (and before fast-path return), eliminating the `BufferOverflowException` crash and reversed audio chronology on mid-frame Smart Speed toggles. Resets denoiser state when `monoEnabled` or channel count changes.
+  - `packages/sync-api/src/index.ts` (`REG-07`, `REG-08`): Clamps inside `maxIsoTimestamp()` to `Date.now() + MAX_FUTURE_SKEW_MS`, moves failed-auth `429` rate limiting into the `/v1/*` bearer-auth middleware (`v1authfail:${clientIp}`), caps `rateBuckets` at `MAX_RATE_BUCKETS = 5000` with oldest-key eviction, and trusts `X-Forwarded-For` only when `env.ENV === 'dev'`.
+  - `sync-client.ts` & `BackupPreviewCard.tsx` (`REG-09`, `REG-10`): `authedFetch()` fails closed when `!apiUrl || !isValidHttpsOriginUrl(apiUrl)` (prevents leaking `Bearer <passkey>` to relative `/v1/...`). `restorePortableBackup(mode='replace')` clears optional tables (`bookRules`, `subtitles`, `ebooks`, `ebookSyncMaps`, `history`) **only when `length > 0`**, enqueues restored progress rows into `db.syncQueue` when signed in, and switches settings restore to an explicit `ALLOWED_BACKUP_SETTINGS_KEYS` allowlist.
+- **Batch B (DSP, Media3, Android Auto, Widgets, ABS & Store Races):**
+  - `NeuralDenoiserProcessor.kt` (`REG-02`): Periodic Hann divisor (`olaFrameSize = 512`) for exact COLA, OLA reset on `n < olaHopSize`, and safe copy/trim (never warp-resampling) on `den.size != padded.size`.
+  - `Media3AudioService.kt` (`BUG-05`, `BUG-06`): Fixes unclipped M4B Chapter 0 boundary detection (`currentOffsetMs > 0L || (p.duration > 0L && p.duration > chapterDur + 1000L)`) and adds `unbounded: Boolean = false` to `readAutoLibraryItems()` for Android Auto full-catalog lookups/search.
+  - `VibeAudioWidgets.kt` (`BUG-07`): Enforces `isPublicHttpsCoverUrl()` (HTTPS-only + `InetAddress` public-IP check) and `pruneWidgetCovers()` LRU cap (`20` files).
+  - `PowerToolsSheet.tsx` & `StudioControls.tsx` (`BUG-02`, `BUG-08`, `REG-14`): Computes whole-book Audiobookshelf progress (`isLastChapter && curSec >= durSec * 0.96`), disables `Allow local LAN HTTP` toggle on Android with HTTPS guidance (`VibeToggle` `disabled` prop), surfaces the Tasker **`token`** extra hint, and reads `positionMs`/`durationMs` lazily via `useVibeStore.getState()`.
+  - `useVibeStore.ts` (`REG-12`, `REG-13`, `BUG-03`, `BUG-04`, `BUG-09`–`BUG-11`): Splits `reloadFromDb({ preservePlayback })` so SAF rescans preserve live playback/timers (and destructive reloads clear missing `currentBook`, restore `activeAudioLang`, and clear AI buffers); honors `saved.activeAudioLang` in `openBook()`; adds `syncInFlight` mutex + functional `set((st) => ...)` merges in `syncWithCloud()`; guards `probeChapterDurations` with `openSeq`; rolls back native audio state in `setEffects()`; writes `source: 'ai'` subtitles directly without `importSrtText` round-trip; merges `rescanSafFolders()` against fresh state; cleans phantom Dexie offline rows when disk file is already absent.
+- **Batch C (Workers, Parsers, Perf & UX):**
+  - `OvernightSrtWorker.kt` & `VibeToolsPlugin.kt` (`REG-04`): Computes `chunkSec = ((targetEndMs - offsetMs + 999L) / 1000L).toInt().coerceIn(1, 180)` and clears persisted `offset_${bookId}_${chapterIndex}_*` keys on cancel.
+  - `LookaheadAsrWorker.kt` (`REG-03`): Replaces regex word-merge with `org.json.JSONArray`/`JSONObject`, composite key `"$sMs:$eMs:$word"`, and atomic `.tmp` rename.
+  - `UsbBackupWorker.kt` (`REG-06`), `SafLibraryPlugin.kt` (`BUG-13`), `SubtitlesAiSheet.tsx` (`BUG-14`): Unconditional `.va_part` cleanup on failed swap; per-file `MediaMetadataRetriever` with `400`-chapter cap; `indexedWatermarkRef` skipping redundant Ask Book SQLite re-indexing.
+  - `kruti-dev.ts` (`REG-11`), `web-audio-engine.ts` (`BUG-12`), `App.tsx` (`REG-14`), `AudioStudioSheet.tsx` & `SleepGesturesSheet.tsx` (`REG-15`), `DriveModeView.tsx` (`REG-16`), `ImmersionReaderView.tsx` (`BUG-15`), `BookmarkQuoteSheet.tsx` & `CharactersSheet.tsx` (`BUG-16`): Fixes `"Plan A"` capture group, clamps silence-skipper jumps to `trackEndSec`, unmounts hidden `HomeView`, applies `.va-range` to remaining 4 sliders + `min-h-[40px]` repeat pills, attaches WakeLock `'release'` listener, isolates `Aa` popover `Escape` + switches `viewMode` on import, adds cleanup refs on 4s confirm timers + explicit `"Confirm"` label in `BookmarkQuoteSheet`.
+- **Batch D (R8 Hardening & Regression Tests):**
+  - `proguard-rules.pro` & `apps/android/app/build.gradle` (`REG-05`): Adds keep rules for `kotlin.Metadata`, `MainDispatcherFactory`, `CoroutineExceptionHandler`, and `okhttp3.**`, plus optional env-driven `signingConfigs.release` (`VIBEAUDIO_KEYSTORE_PATH`).
+  - New regression tests: `apps/web/src/domain/sprint3-regressions.test.ts` (3 tests: `REG-09`, `REG-10`, `REG-11`) and extended `packages/sync-api/src/index.test.ts` (year-2099 annotation clamp `REG-07`, `/v1/progress` brute-force `429` `REG-08`).
+- **Pass 8 Live Highlights:** Rapid Smart Speed toggle (`Off → Gentle → Normal → Fast → Off`) ran with **0 crashes** / **0 `BufferOverflowException`** / **0 `Creating a resampler`**. Charging device also exercised **`OvernightSrtWorker`** live as an Android 15 `SystemForegroundService` **`dataSync`** (`foregroundId=4207`, `types=0x00000001`, **0 crashes**; temporary Whisper arena spiked `Native Heap` to `605 MB` and Reader `gfxinfo` to `5.76%` during concurrent transcription, returning to `207.3 MB` PSS / `35.3 MB` Native Heap on cold idle). *Note:* `05b_https_only_form.png` missed the `+ Add` button tap, so the Android HTTPS-only form note (`BUG-02`) was verified by TypeScript/build rather than screenshot.

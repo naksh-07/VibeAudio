@@ -62,6 +62,7 @@ export function SubtitlesAiSheet() {
   const fileRef = useRef<HTMLInputElement>(null);
   const promptInputRef = useRef<HTMLInputElement>(null);
   const ragSeqRef = useRef(0);
+  const indexedWatermarkRef = useRef<Map<string, string>>(new Map());
 
   const key = currentBook ? `${currentBook.bookId}:${currentChapterIndex}` : '';
   const track = key ? subtitleMap[key] : undefined;
@@ -211,7 +212,10 @@ export function SubtitlesAiSheet() {
         for (const [k, trackObj] of chapterEntries) {
           const chIdx = Number(k.slice(prefix.length));
           if (Number.isFinite(chIdx) && chIdx >= 0 && chIdx <= reqChapterIdx) {
+            const wm = `${trackObj.updatedAt}:${trackObj.cues.length}`;
+            if (indexedWatermarkRef.current.get(k) === wm) continue;
             await vibeAiAdapter.indexBookCues(reqBookId, chIdx, trackObj.cues);
+            indexedWatermarkRef.current.set(k, wm);
           }
         }
         const res = await vibeAiAdapter.querySpoilerFreeRag({

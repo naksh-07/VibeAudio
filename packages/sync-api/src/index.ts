@@ -34,10 +34,16 @@ const UTC_ISO_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?Z$/;
 // Isolate-local sliding-window rate limiter (pair with Cloudflare Rate Limiting binding in prod for multi-POP limits)
 const rateBuckets = new Map<string, { count: number; resetAt: number }>();
 
+const MAX_RATE_BUCKETS = 5000;
+
 function checkRateLimit(key: string, maxRequests: number, windowMs: number, nowMs = Date.now()): { ok: boolean; retryAfterSec: number } {
-  if (rateBuckets.size > 4096) {
+  if (rateBuckets.size >= MAX_RATE_BUCKETS) {
     for (const [k, v] of rateBuckets) {
       if (v.resetAt <= nowMs) rateBuckets.delete(k);
+    }
+    if (rateBuckets.size >= MAX_RATE_BUCKETS) {
+      const oldestKey = rateBuckets.keys().next().value;
+      if (oldestKey !== undefined) rateBuckets.delete(oldestKey);
     }
   }
   const cur = rateBuckets.get(key);
@@ -66,14 +72,18 @@ function normalizeUtcIso(raw: string | null | undefined): string | null {
 }
 
 function maxIsoTimestamp(...candidates: Array<string | null | undefined>): string {
+  const ceiling = Date.now() + MAX_FUTURE_SKEW_MS;
   let bestMs = -Infinity;
   let bestIso = '';
   for (const raw of candidates) {
     if (!raw) continue;
     const ms = Date.parse(raw);
-    if (Number.isFinite(ms) && ms > bestMs) {
-      bestMs = ms;
-      bestIso = new Date(ms).toISOString();
+    if (Number.isFinite(ms)) {
+      const clamped = Math.min(ms, ceiling);
+      if (clamped > bestMs) {
+        bestMs = clamped;
+        bestIso = new Date(clamped).toISOString();
+      }
     }
   }
   return bestIso || new Date(0).toISOString();
@@ -238,20 +248,17 @@ app.get('/health', (c) => {
   return c.json({ ok: true, service: 'vibeaudio-sync-api', version: '2.2.0' });
 });
 
-/** Edge-cached public metadata enrichment (Audnexus by ASIN + OpenLibrary search fallback, 24h TTL). */
-app.use('/v1/auth/*', async (c, next) => {
-  const ip = c.req.header('CF-Connecting-IP') || c.req.header('X-Forwarded-For')?.split(',')[0]?.trim() || 'unknown';
-  const rl = checkRateLimit(`auth:${ip}`, 20, 60_000);
-  if (!rl.ok) {
-    c.header('Retry-After', String(rl.retryAfterSec));
-    return c.json({ error: 'Too many authentication attempts' }, 429);
-  }
-  await next();
-});
+function clientIp(c: { req: { header: (name: string) => string | undefined }; env: Env }): string {
+  return (
+    c.req.header('CF-Connecting-IP') ||
+    (c.env.ENV === 'dev' ? c.req.header('X-Forwarded-For')?.split(',')[0]?.trim() : undefined) ||
+    'unknown'
+  );
+}
 
+/** Edge-cached public metadata enrichment (Audnexus by ASIN + OpenLibrary search fallback, 24h TTL). */
 app.use('/api/metadata/*', async (c, next) => {
-  const ip = c.req.header('CF-Connecting-IP') || c.req.header('X-Forwarded-For')?.split(',')[0]?.trim() || 'unknown';
-  const rl = checkRateLimit(`meta:${ip}`, 60, 60_000);
+  const rl = checkRateLimit(`meta:${clientIp(c)}`, 60, 60_000);
   if (!rl.ok) {
     c.header('Retry-After', String(rl.retryAfterSec));
     return c.json({ error: 'Metadata rate limit exceeded' }, 429);
@@ -361,18 +368,27 @@ app.get('/api/metadata/search', async (c) => {
   return res;
 });
 
-// Require valid Bearer Personal Sync Passkey on all /v1/* endpoints
+// Require valid Bearer Personal Sync Passkey on all /v1/* endpoints (rate-limit failed attempts across ALL /v1/*)
 app.use('/v1/*', async (c, next) => {
   const configured = c.env.SYNC_PASSKEY?.trim();
   if (!configured) {
     return c.json({ error: 'Sync passkey is not configured on Worker' }, 503);
   }
+  const ipKey = `v1authfail:${clientIp(c)}`;
+  const failBucket = rateBuckets.get(ipKey);
+  if (failBucket && failBucket.resetAt > Date.now() && failBucket.count >= 20) {
+    const retryAfterSec = Math.max(1, Math.ceil((failBucket.resetAt - Date.now()) / 1000));
+    c.header('Retry-After', String(retryAfterSec));
+    return c.json({ error: 'Too many authentication attempts' }, 429);
+  }
   const authHeader = c.req.header('Authorization') || '';
   if (!authHeader.toLowerCase().startsWith('bearer ')) {
+    checkRateLimit(ipKey, 20, 60_000);
     return c.json({ error: 'Unauthorized' }, 401);
   }
   const candidate = authHeader.slice(7).trim();
   if (!candidate || !(await timingSafeEqualText(candidate, configured))) {
+    checkRateLimit(ipKey, 20, 60_000);
     return c.json({ error: 'Unauthorized' }, 401);
   }
   c.set('userId', c.env.DEFAULT_OWNER_ID?.trim() || 'owner_suraj');

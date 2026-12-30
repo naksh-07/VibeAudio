@@ -91,7 +91,7 @@ npm run v2:build
 npm run v2:android:sync
 ```
 
-> **Android Build Note:** After running `npm run v2:android:sync`, open `apps/android/` in Android Studio or run `./gradlew :app:assembleDebug :app:assembleRelease` inside `apps/android/`. Release builds now ship **R8 minified + resource-shrunk** (`62.72 MB` vs `75.87 MB` debug APK for `arm64-v8a`, `com.vibeaudio.app`, `v4.2.0`). Optional cloud sync API URL is configured via `VITE_SYNC_API_URL` (see [`.env.example`](./.env.example)).
+> **Android Build Note:** After running `npm run v2:android:sync`, open `apps/android/` in Android Studio or run `./gradlew :app:assembleDebug :app:assembleRelease` inside `apps/android/`. Release builds ship **R8 minified + resource-shrunk** (`62.90 MB` vs `75.87 MB` debug APK for `arm64-v8a`, `com.vibeaudio.app`, `v4.2.0`) with optional env-driven signing (`VIBEAUDIO_KEYSTORE_*`). Automated Vitest coverage currently stands at **64/64 tests (`11/11` files)** across `packages/core`, `apps/web`, and `packages/sync-api`. Optional cloud sync API URL is configured via `VITE_SYNC_API_URL` (see [`.env.example`](./.env.example)).
 
 ---
 

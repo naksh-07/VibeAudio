@@ -88,8 +88,6 @@ export function PowerToolsSheet({ mode }: { mode: 'opus' | 'integrations' | 'bac
     effects,
     currentBook,
     currentChapterIndex,
-    positionMs,
-    durationMs,
     offlineMap,
     safFolders,
     setEffects,
@@ -105,8 +103,6 @@ export function PowerToolsSheet({ mode }: { mode: 'opus' | 'integrations' | 'bac
       effects: s.effects,
       currentBook: s.currentBook,
       currentChapterIndex: s.currentChapterIndex,
-      positionMs: s.positionMs,
-      durationMs: s.durationMs,
       offlineMap: s.offlineMap,
       safFolders: s.safFolders,
       setEffects: s.setEffects,
@@ -512,13 +508,23 @@ export function PowerToolsSheet({ mode }: { mode: 'opus' | 'integrations' | 'bac
       try {
         const itemId = currentBook.bookId.slice(prefix.length);
         const tokens = await getSetting<Record<string, string>>('serverTokens', {});
-        const durSec = Math.max(1, (durationMs || 1) / 1000);
-        const curSec = Math.max(0, positionMs / 1000);
+        const liveState = useVibeStore.getState();
+        const chs = currentBook.chapters;
+        const hasAllDurs = chs.length > 0 && chs.every((c) => (c.durationMs ?? 0) > 0);
+        const totalMs = hasAllDurs
+          ? chs.reduce((sum, c) => sum + (c.durationMs ?? 0), 0)
+          : Math.max(liveState.durationMs || 1, (chs[currentChapterIndex]?.durationMs ?? 0));
+        const elapsedMs = hasAllDurs
+          ? chs.slice(0, currentChapterIndex).reduce((sum, c) => sum + (c.durationMs ?? 0), 0) + liveState.positionMs
+          : liveState.positionMs;
+        const durSec = Math.max(1, totalMs / 1000);
+        const curSec = Math.max(0, Math.min(durSec, elapsedMs / 1000));
+        const isLastChapter = currentChapterIndex >= Math.max(0, chs.length - 1);
         const ok = await absPushProgress(srv, tokens[srv.id] || '', itemId, {
           duration: durSec,
           currentTime: curSec,
           progress: Math.min(1, curSec / durSec),
-          isFinished: curSec >= durSec * 0.96
+          isFinished: isLastChapter && curSec >= durSec * 0.96
         });
         showToast(ok ? 'Progress pushed to Audiobookshelf' : 'ABS progress push failed');
       } catch (e) {
@@ -683,9 +689,21 @@ export function PowerToolsSheet({ mode }: { mode: 'opus' | 'integrations' | 'bac
                   className="h-10 rounded-full bg-[var(--surface-elevated)] px-3.5 text-[12px] text-[var(--ink-primary)] focus:outline-none"
                 />
               </div>
-              <div className="flex items-center justify-between pt-1">
-                <span className="text-[11.5px] font-medium text-[var(--ink-secondary)]">Allow local LAN HTTP</span>
-                <VibeToggle checked={srvAllowLan} onChange={setSrvAllowLan} label="Allow local LAN HTTP" />
+              <div className="flex items-center justify-between gap-2 pt-1">
+                <div>
+                  <span className="text-[11.5px] font-medium text-[var(--ink-secondary)]">Allow local LAN HTTP</span>
+                  {isAndroidNative() && (
+                    <p className="text-[10.5px] text-[var(--warning)]">
+                      Android requires HTTPS (use Tailscale / Cloudflare Tunnel).
+                    </p>
+                  )}
+                </div>
+                <VibeToggle
+                  checked={isAndroidNative() ? false : srvAllowLan}
+                  disabled={isAndroidNative()}
+                  onChange={setSrvAllowLan}
+                  label="Allow local LAN HTTP"
+                />
               </div>
               <button
                 type="button"
@@ -1020,7 +1038,7 @@ export function PowerToolsSheet({ mode }: { mode: 'opus' | 'integrations' | 'bac
             </div>
           )}
           <p className="text-[11.5px] text-[var(--ink-secondary)]">
-            Target service: <span className="font-mono-num">com.vibeaudio.app/.Media3AudioService</span> (Android 8+: send as foreground service when app is idle).
+            Target service: <span className="font-mono-num">com.vibeaudio.app/.Media3AudioService</span> (Android 8+: send as foreground service when app is idle). Pass string extra <span className="font-mono-num font-semibold text-[var(--ink-primary)]">token</span> matching your configured Tasker token.
           </p>
           <div className="mt-1 flex flex-col gap-1.5">
             {TASKER_INTENTS.map((act) => (

@@ -167,7 +167,7 @@ interface VibeStoreState {
   syncStatus: 'local' | 'synced' | 'pending' | 'error';
 
   init(): Promise<void>;
-  reloadFromDb(): Promise<void>;
+  reloadFromDb(opts?: { preservePlayback?: boolean }): Promise<void>;
   setTab(tab: AppTab): void;
   openLibrary(intent?: { source?: 'local' | 'all' | 'cloud'; status?: 'all' | 'new' | 'started' | 'finished'; focusSearch?: number }): void;
   consumeLibraryIntent(): void;
@@ -265,6 +265,7 @@ let langSwitchSeq = 0;
 let webOutroSkippedKey = '';
 let syncAuthBlocked = false;
 let lastSyncAttemptMs = 0;
+let syncInFlight: Promise<void> | null = null;
 const aiCuesBuffer = new Map<string, SubtitleCue[]>();
 const aiLastFlushMs = new Map<string, number>();
 let lastObservedSkippedSilenceMs = 0;
@@ -321,6 +322,8 @@ function resetModuleRuntime() {
   webOutroSkippedKey = '';
   syncAuthBlocked = false;
   lastSyncAttemptMs = 0;
+  aiCuesBuffer.clear();
+  aiLastFlushMs.clear();
 }
 
 async function rehydrateLocalBookBlobs(books: AudiobookItem[]): Promise<AudiobookItem[]> {
@@ -948,7 +951,10 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
         void (async () => {
           if (isAndroidNative()) {
             const del = await VibeDownloader.deleteChapterFile({ bookId: finishedBookId, chapterIndex: finishedChIdx }).catch(() => ({ deleted: false }));
-            if (!del?.deleted) return;
+            // Also clean phantom Dexie row if native file is already gone (missing on disk)
+            if (del && del.deleted === false && (del as { reason?: string }).reason && !(del as { reason?: string }).reason!.toLowerCase().includes('not found')) {
+              return;
+            }
           }
           await db.offlineChapters.delete([finishedBookId, finishedChIdx]).catch(() => {});
           set((st) => {
@@ -1218,7 +1224,17 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
         const nowMs = Date.now();
         if (nowMs - (aiLastFlushMs.get(key) ?? 0) >= 5000) {
           aiLastFlushMs.set(key, nowMs);
-          get().importSrtText(ev.bookId, ev.chapterIndex, formatSrt(merged), lang, true).catch(() => {});
+          const aiTrack: SubtitleTrackRecord = {
+            key,
+            bookId: ev.bookId,
+            chapterIndex: ev.chapterIndex,
+            lang,
+            source: 'ai',
+            cues: merged,
+            updatedAt: new Date().toISOString()
+          };
+          db.subtitles.put(aiTrack).catch(() => {});
+          set((st) => ({ subtitleMap: { ...st.subtitleMap, [key]: aiTrack } }));
         }
       });
     }
@@ -1265,11 +1281,14 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
     return initPromise;
   },
 
-  async reloadFromDb() {
-    // Stop active playback before resetting module runtime so native Media3 never plays a stale track behind restored UI
-    await engine.pause().catch(() => {});
-    set({ isPlaying: false });
-    resetModuleRuntime();
+  async reloadFromDb(opts) {
+    const preservePlayback = Boolean(opts?.preservePlayback);
+    // Stop active playback ONLY on destructive reloads (backup restore), never during background SAF rescans
+    if (!preservePlayback) {
+      await engine.pause().catch(() => {});
+      set({ isPlaying: false });
+      resetModuleRuntime();
+    }
     const [
       themePref,
       blurEnabled,
@@ -1353,8 +1372,23 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
     const targetBookId = lastBookId && (!prevCur || !allKnown.some((b) => b.bookId === prevCur.bookId))
       ? lastBookId
       : prevCur?.bookId || lastBookId;
-    const matchedBook = targetBookId ? allKnown.find((b) => b.bookId === targetBookId) || null : null;
-    const savedLastProg = matchedBook ? progressMap[matchedBook.bookId] : undefined;
+    const rawMatchedBook = targetBookId ? allKnown.find((b) => b.bookId === targetBookId) || null : null;
+    const savedLastProg = rawMatchedBook ? progressMap[rawMatchedBook.bookId] : undefined;
+    // Restore bilingual audio track selection matching saved activeAudioLang
+    const matchedBook = rawMatchedBook && savedLastProg?.activeAudioLang === 'en' && rawMatchedBook.chaptersEn?.length
+      ? {
+          ...rawMatchedBook,
+          chapters: rawMatchedBook.chaptersEn,
+          chaptersHi: rawMatchedBook.chaptersHi ?? rawMatchedBook.chapters,
+          totalChapters: rawMatchedBook.chaptersEn.length
+        }
+      : rawMatchedBook && savedLastProg?.activeAudioLang === 'hi' && rawMatchedBook.chaptersHi?.length
+        ? {
+            ...rawMatchedBook,
+            chapters: rawMatchedBook.chaptersHi,
+            totalChapters: rawMatchedBook.chaptersHi.length
+          }
+        : rawMatchedBook;
     const rawChapterIndex = matchedBook ? (savedLastProg?.chapterIndex ?? 0) : get().currentChapterIndex;
     const nextChapterIndex = matchedBook
       ? (matchedBook.chapters.length > 0 ? Math.max(0, Math.min(matchedBook.chapters.length - 1, Math.floor(rawChapterIndex))) : 0)
@@ -1384,15 +1418,29 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
       subtitleMap,
       historyStack: savedHistory,
       offlineMap,
-      ...(matchedBook
-        ? {
-            currentBook: matchedBook,
-            currentChapterIndex: nextChapterIndex,
-            positionMs: nextPositionMs,
-            durationMs: nextDurationMs,
-            playbackSpeed: nextPlaybackSpeed
-          }
-        : {})
+      ...(preservePlayback
+        ? {}
+        : matchedBook
+          ? {
+              currentBook: matchedBook,
+              currentChapterIndex: nextChapterIndex,
+              positionMs: nextPositionMs,
+              durationMs: nextDurationMs,
+              playbackSpeed: nextPlaybackSpeed,
+              liveAiCues: [],
+              aiRunning: false,
+              aiStatusText: ''
+            }
+          : {
+              currentBook: null,
+              currentChapterIndex: 0,
+              positionMs: 0,
+              durationMs: 0,
+              playerOpen: false,
+              liveAiCues: [],
+              aiRunning: false,
+              aiStatusText: ''
+            })
     });
     await engine.applyEffects(mergedEffects);
   },
@@ -1648,6 +1696,21 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
     }
 
     const saved = get().progressMap[resolvedBook.bookId];
+    // Respect saved bilingual activeAudioLang when re-opening from Home/Library (unless caller already swapped explicitly)
+    if (chapterIndex === undefined && saved?.activeAudioLang === 'en' && resolvedBook.chaptersEn?.length) {
+      resolvedBook = {
+        ...resolvedBook,
+        chapters: resolvedBook.chaptersEn,
+        chaptersHi: resolvedBook.chaptersHi ?? resolvedBook.chapters,
+        totalChapters: resolvedBook.chaptersEn.length
+      };
+    } else if (chapterIndex === undefined && saved?.activeAudioLang === 'hi' && resolvedBook.chaptersHi?.length) {
+      resolvedBook = {
+        ...resolvedBook,
+        chapters: resolvedBook.chaptersHi,
+        totalChapters: resolvedBook.chaptersHi.length
+      };
+    }
     const targetIdx = Math.min(
       resolvedBook.chapters.length - 1,
       Math.max(0, chapterIndex ?? saved?.chapterIndex ?? 0)
@@ -1709,7 +1772,7 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
       const targetBookId = resolvedBook.bookId;
       SafLibrary.probeChapterDurations({ uris: resolvedBook.chapters.map((c) => c.url) })
         .then(({ durationsMs }) => {
-          if (!Array.isArray(durationsMs) || durationsMs.length === 0) return;
+          if (openSeq !== seq || !Array.isArray(durationsMs) || durationsMs.length === 0) return;
           const patched = resolvedBook.chapters.map((c, idx) =>
             durationsMs[idx] > 0 ? { ...c, durationMs: durationsMs[idx] } : c
           );
@@ -2062,8 +2125,10 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
     if (typeof partial.denoiseMode === 'string' && isAndroidNative()) {
       const res = await vibeAiAdapter.setDenoiseMode(next.denoiseMode);
       if (!res.ok && next.denoiseMode !== 'off') {
-        set((st) => ({ effects: { ...st.effects, denoiseMode: 'off' } }));
-        await setSetting('audioEffects', { ...get().effects, denoiseMode: 'off' });
+        const reverted: AudioEffectsConfig = { ...get().effects, denoiseMode: 'off' };
+        set({ effects: reverted });
+        await setSetting('audioEffects', reverted);
+        await engine.applyEffects(reverted).catch(() => {});
         get().showToast(res.reason || 'Download GTCRN Denoiser in Model Packs first');
       }
     }
@@ -2722,7 +2787,7 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
       const nowIso = new Date().toISOString();
       await db.localBooks.bulkPut(books.map((b) => ({ ...b, cachedAt: nowIso })));
       if (migratedCount > 0) {
-        await get().reloadFromDb();
+        await get().reloadFromDb({ preservePlayback: true });
       }
       set((s) => ({
         safFolders: [record, ...s.safFolders.filter((f) => f.uri !== record.uri)],
@@ -2796,8 +2861,12 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
       const merged = Array.from(updatedMap.values());
       const nowIso = new Date().toISOString();
       await db.localBooks.bulkPut(merged.map((b) => ({ ...dehydrateLocalBook(b), cachedAt: nowIso })));
-      if (migrated > 0) await get().reloadFromDb();
-      set({ localBooks: merged });
+      if (migrated > 0) await get().reloadFromDb({ preservePlayback: true });
+      set((st) => {
+        const freshMap = new Map(st.localBooks.filter((b) => !deletedIds.includes(b.bookId)).map((b) => [b.bookId, b]));
+        for (const b of merged) freshMap.set(b.bookId, b);
+        return { localBooks: Array.from(freshMap.values()) };
+      });
       pushAutoLibrarySnapshot(get());
       get().showToast(migrated > 0 ? `Rescanned ${scannedCount} books (${migrated} matched by fingerprint)` : `Rescanned ${scannedCount} local books`);
     }
@@ -2945,92 +3014,109 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
   },
 
   async syncWithCloud(force = false) {
-    const cfg = await getSyncConfig();
-    if (!cfg.passkey) {
-      set({ syncStatus: 'local' });
-      return;
-    }
-    const now = Date.now();
-    if (!force && syncAuthBlocked && now - lastSyncAttemptMs < 60_000) return;
-    lastSyncAttemptMs = now;
-    try {
-      const qRes = await flushSyncQueue();
-      if (qRes.authFailed) {
-        syncAuthBlocked = true;
-        set({ syncStatus: 'error' });
+    if (syncInFlight) return syncInFlight;
+    const run = async () => {
+      const cfg = await getSyncConfig();
+      if (!cfg.passkey) {
+        set({ syncStatus: 'local' });
         return;
       }
-      if (!qRes.transientError) {
-        syncAuthBlocked = false;
-      }
-      const cloud = await pullProgressFromCloud();
-      const localMap = { ...get().progressMap };
-      let changed = false;
-      for (const remote of cloud) {
-        const cur = localMap[remote.bookId];
-        if (!cur || compareProgressFreshness(remote, cur) > 0) {
-          const merged = cur ? mergeProgress(cur, remote) : remote;
-          localMap[remote.bookId] = merged;
-          await db.progress.put(merged);
-          changed = true;
+      const now = Date.now();
+      if (!force && syncAuthBlocked && now - lastSyncAttemptMs < 60_000) return;
+      lastSyncAttemptMs = now;
+      try {
+        const qRes = await flushSyncQueue();
+        if (qRes.authFailed) {
+          syncAuthBlocked = true;
+          set({ syncStatus: 'error' });
+          return;
         }
-      }
-      if (changed) set({ progressMap: localMap });
+        if (!qRes.transientError) {
+          syncAuthBlocked = false;
+        }
+        const cloud = await pullProgressFromCloud();
+        if (cloud.length > 0) {
+          const mergedWrites: BookProgress[] = [];
+          set((st) => {
+            const nextMap = { ...st.progressMap };
+            let changed = false;
+            for (const remote of cloud) {
+              const cur = nextMap[remote.bookId];
+              if (!cur || compareProgressFreshness(remote, cur) > 0) {
+                const merged = cur ? mergeProgress(cur, remote) : remote;
+                nextMap[remote.bookId] = merged;
+                mergedWrites.push(merged);
+                changed = true;
+              }
+            }
+            return changed ? { progressMap: nextMap } : {};
+          });
+          if (mergedWrites.length > 0) await db.progress.bulkPut(mergedWrites);
+        }
 
-      // Sync listening sessions both directions
-      const localSessions = get().sessions;
-      const pushSessionsOk = localSessions.length > 0 ? await pushSessionsToCloud(localSessions) : true;
-      const remoteSessions = await pullSessionsFromCloud();
-      if (remoteSessions.length > 0) {
-        const sessMap = new Map(localSessions.map((s) => [s.id, s]));
-        for (const rs of remoteSessions) {
-          const cur = sessMap.get(rs.id);
-          if (!cur || rs.listenedMs > cur.listenedMs) {
-            sessMap.set(rs.id, rs);
-            await db.sessions.put(rs);
+        // Sync listening sessions both directions using functional merge against live state
+        const localSessionsSnap = get().sessions;
+        const pushSessionsOk = localSessionsSnap.length > 0 ? await pushSessionsToCloud(localSessionsSnap) : true;
+        const remoteSessions = await pullSessionsFromCloud();
+        if (remoteSessions.length > 0) {
+          const sessWrites: ListeningSession[] = [];
+          set((st) => {
+            const sessMap = new Map(st.sessions.map((s) => [s.id, s]));
+            let changed = false;
+            for (const rs of remoteSessions) {
+              const cur = sessMap.get(rs.id);
+              if (!cur || rs.listenedMs > cur.listenedMs) {
+                sessMap.set(rs.id, rs);
+                sessWrites.push(rs);
+                changed = true;
+              }
+            }
+            return changed ? { sessions: Array.from(sessMap.values()) } : {};
+          });
+          if (sessWrites.length > 0) await db.sessions.bulkPut(sessWrites);
+        }
+
+        // Pull annotations for active book with LWW + tombstone protection (no resurrection!)
+        const activeBookId = get().currentBook?.bookId;
+        let annotationsOk = true;
+        if (activeBookId) {
+          const anns = await pullAnnotationsFromCloud(activeBookId).catch(() => null);
+          if (anns) {
+            if (anns.bookmarks.length) {
+              for (const bm of anns.bookmarks) {
+                const cur = await db.bookmarks.get(bm.id);
+                if (shouldApplyAnnotationRow(cur, bm)) await db.bookmarks.put(bm);
+              }
+            }
+            if (anns.characters.length) {
+              for (const ch of anns.characters) {
+                const cur = await db.characters.get(ch.id);
+                if (shouldApplyAnnotationRow(cur, ch)) await db.characters.put(ch);
+              }
+            }
+            const allBms = (await db.bookmarks.where('bookId').equals(activeBookId).toArray()).filter((b) => !b.deletedAt);
+            const allChs = (await db.characters.where('bookId').equals(activeBookId).toArray()).filter((c) => !c.deletedAt);
+            set((st) => ({
+              bookmarksMap: { ...st.bookmarksMap, [activeBookId]: allBms },
+              charactersMap: { ...st.charactersMap, [activeBookId]: allChs }
+            }));
+          } else {
+            annotationsOk = false;
           }
         }
-        set({ sessions: Array.from(sessMap.values()) });
-      }
 
-      // Pull annotations for active book with LWW + tombstone protection (no resurrection!)
-      const activeBookId = get().currentBook?.bookId;
-      let annotationsOk = true;
-      if (activeBookId) {
-        const anns = await pullAnnotationsFromCloud(activeBookId).catch(() => null);
-        if (anns) {
-          if (anns.bookmarks.length) {
-            for (const bm of anns.bookmarks) {
-              const cur = await db.bookmarks.get(bm.id);
-              if (shouldApplyAnnotationRow(cur, bm)) await db.bookmarks.put(bm);
-            }
-          }
-          if (anns.characters.length) {
-            for (const ch of anns.characters) {
-              const cur = await db.characters.get(ch.id);
-              if (shouldApplyAnnotationRow(cur, ch)) await db.characters.put(ch);
-            }
-          }
-          const allBms = (await db.bookmarks.where('bookId').equals(activeBookId).toArray()).filter((b) => !b.deletedAt);
-          const allChs = (await db.characters.where('bookId').equals(activeBookId).toArray()).filter((c) => !c.deletedAt);
-          set((st) => ({
-            bookmarksMap: { ...st.bookmarksMap, [activeBookId]: allBms },
-            charactersMap: { ...st.charactersMap, [activeBookId]: allChs }
-          }));
+        if (!qRes.transientError && pushSessionsOk && annotationsOk) {
+          set({ syncStatus: 'synced' });
         } else {
-          annotationsOk = false;
+          const pending = await db.syncQueue.count();
+          set({ syncStatus: pending > 0 ? 'pending' : 'error' });
         }
-      }
-
-      if (!qRes.transientError && pushSessionsOk && annotationsOk) {
-        set({ syncStatus: 'synced' });
-      } else {
+      } catch {
         const pending = await db.syncQueue.count();
         set({ syncStatus: pending > 0 ? 'pending' : 'error' });
       }
-    } catch {
-      const pending = await db.syncQueue.count();
-      set({ syncStatus: pending > 0 ? 'pending' : 'error' });
-    }
+    };
+    syncInFlight = run().finally(() => { syncInFlight = null; });
+    return syncInFlight;
   }
 }));

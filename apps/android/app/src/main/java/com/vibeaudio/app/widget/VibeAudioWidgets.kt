@@ -145,6 +145,28 @@ object VibeWidgetUpdater {
         return File(dir, "$hash.img")
     }
 
+    private fun pruneWidgetCovers(dir: File) {
+        val files = dir.listFiles()?.filter { it.isFile && !it.name.endsWith(".tmp") }
+            ?.sortedByDescending { it.lastModified() } ?: return
+        files.drop(20).forEach { runCatching { it.delete() } }
+    }
+
+    private fun isPublicHttpsCoverUrl(raw: String): Boolean {
+        return try {
+            val u = URL(raw)
+            if (!u.protocol.equals("https", ignoreCase = true)) return false
+            val host = u.host.trim()
+            if (host.isEmpty() || host.equals("localhost", ignoreCase = true)) return false
+            val addrs = java.net.InetAddress.getAllByName(host)
+            addrs.isNotEmpty() && addrs.none { addr ->
+                addr.isAnyLocalAddress || addr.isLoopbackAddress || addr.isSiteLocalAddress ||
+                    addr.isLinkLocalAddress || addr.isMulticastAddress
+            }
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
     private fun scheduleCoverFetch(context: Context, coverUrl: String, dest: File) {
         if (!inFlightCovers.add(coverUrl)) return
         val appCtx = context.applicationContext
@@ -152,6 +174,8 @@ object VibeWidgetUpdater {
             val tmp = File(dest.parentFile, "${dest.name}.tmp")
             var conn: HttpURLConnection? = null
             try {
+                if (!isPublicHttpsCoverUrl(coverUrl)) return@execute
+                pruneWidgetCovers(dest.parentFile ?: return@execute)
                 conn = (URL(coverUrl).openConnection() as HttpURLConnection).apply {
                     connectTimeout = 4000
                     readTimeout = 5000
