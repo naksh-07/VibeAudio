@@ -188,6 +188,19 @@ class LookaheadAsrWorker(
         }
     }
 
+    private fun hasRepetitionLoop(text: String): Boolean {
+        val words = text.lowercase(Locale.ROOT).split(Regex("\\s+")).filter { it.isNotBlank() }
+        if (words.size < 9) return false
+        val counts = HashMap<String, Int>()
+        for (i in 0..words.size - 3) {
+            val gram = "${words[i]} ${words[i + 1]} ${words[i + 2]}"
+            val next = (counts[gram] ?: 0) + 1
+            if (next >= 3) return true
+            counts[gram] = next
+        }
+        return false
+    }
+
     private fun mergeCues(existing: List<RagCueRow>, added: List<RagCueRow>): List<RagCueRow> {
         return (existing + added)
             .sortedBy { it.startMs }
@@ -197,7 +210,13 @@ class LookaheadAsrWorker(
                     val overlapMs = minOf(prev.endMs, row.endMs) - maxOf(prev.startMs, row.startMs)
                     val shorterDur = minOf(prev.endMs - prev.startMs, row.endMs - row.startMs).coerceAtLeast(1L)
                     if (kotlin.math.abs(prev.startMs - row.startMs) < 1200L || overlapMs > shorterDur / 2L) {
-                        acc[acc.lastIndex] = if (row.text.length >= prev.text.length) row else prev
+                        val rowLoop = hasRepetitionLoop(row.text)
+                        val prevLoop = hasRepetitionLoop(prev.text)
+                        acc[acc.lastIndex] = when {
+                            prevLoop && !rowLoop -> row
+                            !prevLoop && rowLoop -> prev
+                            else -> if (row.text.length >= prev.text.length) row else prev
+                        }
                         return@fold acc
                     }
                 }
@@ -258,10 +277,12 @@ class LookaheadAsrWorker(
                 var chunkStartMs = decodeStartMs
                 val chunkSamplesMax = PcmLookaheadDecoder.TARGET_SAMPLE_RATE * 10 // 10s fallback window
 
-                // 512-sample Silero VAD residual buffer so zero samples are ever dropped across chunks
+                // 512-sample Silero VAD residual buffer with gap re-anchoring to prevent monotonic drift
                 val vadResidual = FloatArray(512)
                 var vadResidualLen = 0
                 var vadOriginMs: Long? = null
+                var expectedNextChunkMs: Long? = null
+                val wordRows = mutableListOf<String>()
 
                 fun transcribeAndEmit(samples: FloatArray, segStartMs: Long, segEndMs: Long) {
                     if (samples.size < PcmLookaheadDecoder.TARGET_SAMPLE_RATE / 3) return
@@ -269,12 +290,26 @@ class LookaheadAsrWorker(
                     try {
                         stream.acceptWaveform(samples, PcmLookaheadDecoder.TARGET_SAMPLE_RATE)
                         rec.decode(stream)
-                        val text = rec.getResult(stream).text.trim()
-                        if (text.isNotEmpty()) {
+                        val result = rec.getResult(stream)
+                        val text = result.text.trim()
+                        if (text.isNotEmpty() && !hasRepetitionLoop(text)) {
                             val relStart = (segStartMs - safeOffsetMs).coerceAtLeast(0L)
                             val relEnd = (segEndMs - safeOffsetMs).coerceAtLeast(relStart + 500L)
                             val row = RagCueRow(chapterIndex, relStart, relEnd, text)
                             collected.add(row)
+                            // Preserve optional token/word timestamps sidecar when model emits them (e.g., CTC models)
+                            val tokens = result.tokens
+                            val times = result.timestamps
+                            if (tokens.isNotEmpty() && tokens.size == times.size) {
+                                val arr = org.json.JSONArray()
+                                for (i in tokens.indices) {
+                                    val wStart = relStart + (times[i] * 1000f).toLong().coerceAtLeast(0L)
+                                    val nextT = if (i + 1 < times.size) times[i + 1] else ((segEndMs - segStartMs) / 1000f)
+                                    val wEnd = (relStart + (nextT * 1000f).toLong()).coerceAtLeast(wStart + 40L)
+                                    arr.put(org.json.JSONObject().put("t", tokens[i]).put("s", wStart).put("e", wEnd))
+                                }
+                                wordRows.add(org.json.JSONObject().put("startMs", relStart).put("endMs", relEnd).put("tokens", arr).toString())
+                            }
                             onCue(cueIdx++, row.startMs, row.endMs, row.text)
                         }
                     } finally {
@@ -310,7 +345,19 @@ class LookaheadAsrWorker(
                     ) { samples, cStart ->
                         if (!isActive || !isRunning || runGeneration.get() != myGen || downloader.isBatteryLowAndUnplugged()) return@decodeSegment false
                         if (activeVad != null) {
-                            if (vadOriginMs == null) vadOriginMs = cStart
+                            val chunkDurMs = (samples.size * 1000L) / PcmLookaheadDecoder.TARGET_SAMPLE_RATE
+                            val exp = expectedNextChunkMs
+                            // Re-anchor VAD origin whenever decoder skips a gap/corrupt frame (>100ms drift)
+                            if (vadOriginMs == null || (exp != null && kotlin.math.abs(cStart - exp) > 100L)) {
+                                if (vadOriginMs != null) {
+                                    activeVad.flush()
+                                    drainVadSegments(vadOriginMs ?: decodeStartMs)
+                                    activeVad.reset()
+                                    vadResidualLen = 0
+                                }
+                                vadOriginMs = cStart
+                            }
+                            expectedNextChunkMs = cStart + chunkDurMs
                             val baseMs = vadOriginMs ?: decodeStartMs
                             var offset = 0
                             while (offset < samples.size) {
@@ -374,6 +421,12 @@ class LookaheadAsrWorker(
                             tmpFile.delete()
                         }
                         ragIndex.indexChapterCues(bookId, chapterIndex, merged)
+                        if (wordRows.isNotEmpty()) {
+                            runCatching {
+                                val wordsFile = File(targetFile.parentFile, "${targetFile.nameWithoutExtension}.words.json")
+                                wordsFile.writeText("[${wordRows.joinToString(",")}]", Charsets.UTF_8)
+                            }
+                        }
                     }
                     if (runGeneration.get() == myGen) {
                         when (outcome) {

@@ -569,7 +569,7 @@ class SafLibraryPlugin : Plugin() {
             .digest("$folderUri|$folderTitle".toByteArray(Charsets.UTF_8))
             .take(4)
             .joinToString("") { "%02x".format(it) }
-        val bookId = "local_${slug}_${titleHash}_${sorted.size}"
+        val bookId = "local_${slug}_${titleHash}"
 
         val folderCover = allSiblings.firstOrNull { it.isFile && coverNameRegex.containsMatchIn(it.name ?: "") }
         if (folderCover != null) coverUri = folderCover.uri.toString()
@@ -646,6 +646,40 @@ class SafLibraryPlugin : Plugin() {
             put("companionDocs", companionDocs)
             put("totalChapters", sorted.size)
             put("chapters", chapters)
+        }
+    }
+
+    @PluginMethod
+    fun probeChapterDurations(call: PluginCall) {
+        val urisArr = call.getArray("uris") ?: return call.resolve(JSObject().put("durationsMs", JSArray()))
+        ioScope.launch {
+            val out = JSArray()
+            val retriever = MediaMetadataRetriever()
+            try {
+                val cap = minOf(urisArr.length(), 150)
+                for (i in 0 until cap) {
+                    val raw = urisArr.optString(i, "")
+                    var dur = 0L
+                    if (raw.startsWith("content://") && SafeUriResolver.isUnderPersistedSafTree(context, Uri.parse(raw), requireWrite = false)) {
+                        runCatching {
+                            retriever.setDataSource(context, Uri.parse(raw))
+                            dur = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+                        }
+                    } else if (raw.startsWith("file://")) {
+                        val safe = SafeUriResolver.resolveAllowedLocalFile(context, raw)
+                        if (safe != null) {
+                            runCatching {
+                                retriever.setDataSource(safe.absolutePath)
+                                dur = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+                            }
+                        }
+                    }
+                    out.put(dur.coerceAtLeast(0L))
+                }
+            } finally {
+                runCatching { retriever.release() }
+            }
+            call.resolve(JSObject().put("durationsMs", out))
         }
     }
 

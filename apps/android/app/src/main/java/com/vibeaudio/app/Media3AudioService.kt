@@ -71,6 +71,12 @@ class Media3AudioService : MediaLibraryService() {
     val audioProcessor = VibeAudioProcessor()
     private var serviceShakeDetector: ShakeDetector? = null
 
+    fun setSmartSpeedLevel(level: String) {
+        audioProcessor.smartSpeedLevel = level
+    }
+
+    fun getTotalSkippedSilenceMs(): Long = audioProcessor.getTotalSkippedSilenceMs()
+
     private val mainHandler = Handler(Looper.getMainLooper())
     private val historyRing = ArrayDeque<HistoryRecord>(50)
 
@@ -748,6 +754,8 @@ class Media3AudioService : MediaLibraryService() {
         if (requiredToken.isNotEmpty()) {
             return java.security.MessageDigest.isEqual(providedBytes, requiredToken.toByteArray(Charsets.UTF_8))
         }
+        val requireTokenForAll = prefs.getBoolean("tasker_require_token", false)
+        if (requireTokenForAll) return false
         // Fail closed for destructive ACTION_EXIT when no tasker_token is configured
         return action != ACTION_EXIT
     }

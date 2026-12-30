@@ -9,6 +9,8 @@ import java.io.File
 import java.util.concurrent.locks.ReentrantReadWriteLock
 import kotlin.concurrent.read
 import kotlin.concurrent.write
+import kotlin.math.PI
+import kotlin.math.cos
 import kotlin.math.floor
 
 /**
@@ -36,12 +38,30 @@ class NeuralDenoiserEngine(private val downloader: ModelPackDownloader) {
     private var scratch16kR = FloatArray(0)
     private var scratchOutL = FloatArray(0)
     private var scratchOutR = FloatArray(0)
+    // 50% Hann-window Overlap-Add state @ 16 kHz (512-sample frame / 256-sample hop = zero boundary clicks)
+    private val olaFrameSize = 512
+    private val olaHopSize = 256
+    private val hannWindow = FloatArray(olaFrameSize) { i ->
+        (0.5 * (1.0 - cos(2.0 * PI * i / (olaFrameSize - 1)))).toFloat()
+    }
+    private var prevTailL = FloatArray(olaHopSize)
+    private var prevTailR = FloatArray(olaHopSize)
+    private var prevDryTailL = FloatArray(olaHopSize)
+    private var prevDryTailR = FloatArray(olaHopSize)
+    private var olaInitL = false
+    private var olaInitR = false
 
     fun resetFilterState() = lock.write {
         lpfInitL = false
         lpfInitR = false
         lpfPrevL = 0f
         lpfPrevR = 0f
+        prevTailL.fill(0f)
+        prevTailR.fill(0f)
+        prevDryTailL.fill(0f)
+        prevDryTailR.fill(0f)
+        olaInitL = false
+        olaInitR = false
     }
 
     fun isReady(targetMode: String = "light"): Boolean = when (targetMode) {
@@ -186,9 +206,50 @@ class NeuralDenoiserEngine(private val downloader: ModelPackDownloader) {
 
     private fun runSingle(instance: OfflineSpeechDenoiser, samples: FloatArray, sampleRate: Int, isLeft: Boolean): FloatArray {
         val input16k = prepare16k(samples, sampleRate, isLeft)
-        val out = instance.run(input16k, 16_000)
-        if (out.samples.isEmpty()) return samples
-        if (out.samples.size == samples.size) return out.samples
+        val n = input16k.size
+        val out16k: FloatArray
+        if (n >= olaHopSize) {
+            // 50% crossfade overlap-add with prior chunk tail to eliminate chunk-boundary clicks/pumping
+            val prevWet = if (isLeft) prevTailL else prevTailR
+            val prevDry = if (isLeft) prevDryTailL else prevDryTailR
+            val isInit = if (isLeft) olaInitL else olaInitR
+            val padded = if (isInit) {
+                FloatArray(olaHopSize + n).also {
+                    System.arraycopy(prevDry, 0, it, 0, olaHopSize)
+                    System.arraycopy(input16k, 0, it, olaHopSize, n)
+                }
+            } else {
+                input16k
+            }
+            val den = instance.run(padded, 16_000).samples
+            if (den.size == padded.size) {
+                val offset = if (isInit) olaHopSize else 0
+                val blended = FloatArray(n)
+                val fadeLen = if (isInit) minOf(olaHopSize, n) else 0
+                for (i in 0 until fadeLen) {
+                    // Half-cosine crossfade between previous chunk tail and current chunk head
+                    val w = (0.5 * (1.0 - cos(PI * i / fadeLen.coerceAtLeast(1)))).toFloat()
+                    blended[i] = prevWet[i] * (1f - w) + den[offset + i] * w
+                }
+                for (i in fadeLen until n) {
+                    blended[i] = den[offset + i]
+                }
+                System.arraycopy(den, den.size - olaHopSize, prevWet, 0, olaHopSize)
+                System.arraycopy(input16k, n - olaHopSize, prevDry, 0, olaHopSize)
+                if (isLeft) olaInitL = true else olaInitR = true
+                out16k = blended
+            } else if (den.isEmpty()) {
+                return samples
+            } else {
+                out16k = den
+            }
+        } else {
+            val out = instance.run(input16k, 16_000)
+            if (out.samples.isEmpty()) return samples
+            out16k = out.samples
+        }
+
+        if (out16k.size == samples.size) return out16k
         val dst = if (isLeft) {
             if (scratchOutL.size < samples.size) scratchOutL = FloatArray(samples.size)
             scratchOutL
@@ -196,7 +257,7 @@ class NeuralDenoiserEngine(private val downloader: ModelPackDownloader) {
             if (scratchOutR.size < samples.size) scratchOutR = FloatArray(samples.size)
             scratchOutR
         }
-        resampleInto(out.samples, out.samples.size, dst, samples.size)
+        resampleInto(out16k, out16k.size, dst, samples.size)
         return dst
     }
 

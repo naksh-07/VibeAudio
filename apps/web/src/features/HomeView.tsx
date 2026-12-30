@@ -1,4 +1,4 @@
-import { formatDurationCompact, formatProgressReadout, formatShortChapterLabel } from '@vibeaudio/core';
+import { computeConsecutiveStreak, formatDurationCompact, formatProgressReadout, formatShortChapterLabel } from '@vibeaudio/core';
 import {
   ArrowDown,
   ArrowUp,
@@ -80,7 +80,7 @@ export function HomeView() {
     (sum, s) => sum + (s.savedBySpeedMs ?? 0) + (s.savedBySilenceMs ?? 0),
     0
   );
-  const uniqueDays = new Set(sessions.filter((s) => s.listenedMs > 60_000).map((s) => s.dayIso)).size;
+  const streakDays = computeConsecutiveStreak(sessions);
   const queueBooks = queueBookIds
     .map((id) => allBooks.find((b) => b.bookId === id))
     .filter((b): b is NonNullable<typeof b> => Boolean(b));
@@ -128,11 +128,11 @@ export function HomeView() {
         </header>
 
         {/* Streak & time-saved pills rendered independently so "0d streak" never shows */}
-        {(uniqueDays > 0 || totalSavedMs >= 60_000) && (
+        {(streakDays > 0 || totalSavedMs >= 60_000) && (
           <div className="relative z-10 mt-2.5 flex flex-wrap gap-2">
-            {uniqueDays > 0 && (
+            {streakDays > 0 && (
               <span className="font-mono-num inline-flex items-center gap-1.5 rounded-full bg-[var(--accent-soft)] px-3 py-1 text-[11px] font-bold text-[var(--accent)]">
-                {uniqueDays}d streak
+                {streakDays}d streak
               </span>
             )}
             {totalSavedMs >= 60_000 && (
@@ -192,6 +192,12 @@ export function HomeView() {
                       mode: readoutMode,
                       positionMs: heroPosMs,
                       durationMs: heroDurMs,
+                      ...(heroBook.chapters.length > 0 && heroBook.chapters.every((c) => (c.durationMs ?? 0) > 0)
+                        ? {
+                            bookTotalMs: heroBook.chapters.reduce((sum, c) => sum + (c.durationMs ?? 0), 0),
+                            bookElapsedMs: heroBook.chapters.slice(0, heroChIdx).reduce((sum, c) => sum + (c.durationMs ?? 0), 0) + heroPosMs
+                          }
+                        : {}),
                       chapterIndex: heroChIdx,
                       totalChapters: heroTotalCh,
                       playbackSpeed: heroSpeed

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { computePageMatchTimestamp, formatTimecode } from '@vibeaudio/core';
 import { BookOpen, Check, Download, Loader2, Trash2 } from 'lucide-react';
-import { isAndroidNative } from '../../adapters/capacitor-native-adapter.ts';
+import { isAndroidNative, SafLibrary } from '../../adapters/capacitor-native-adapter.ts';
 import { VibeToggle, WaveformBars } from '../../components/StudioControls.tsx';
 import { useVibeStore } from '../../stores/useVibeStore.ts';
 
@@ -31,9 +31,13 @@ export function ChaptersDocsSheet() {
     progressMap,
     openBook,
     downloadChapter,
+    cancelOfflineChapter,
     deleteFinishedFiles,
     switchAudioLanguage,
+    importSrtText,
+    openSheet,
     setReaderOpen,
+    showToast,
     closeSheet
   } = useVibeStore();
 
@@ -195,13 +199,16 @@ export function ChaptersDocsSheet() {
                     {dl ? (
                       <Check className="mr-2 h-4 w-4 shrink-0 text-[var(--success)]" aria-label="Downloaded" />
                     ) : dlActive ? (
-                      <span
-                        aria-label={`Downloading ${offState?.progressPercent ?? 0}%`}
-                        className="inline-flex h-10 min-w-[48px] shrink-0 items-center justify-center gap-1 rounded-full bg-[var(--accent-soft)] px-2 text-[10.5px] font-bold text-[var(--accent)]"
+                      <button
+                        type="button"
+                        onClick={() => cancelOfflineChapter(currentBook.bookId, c.index)}
+                        aria-label={`Cancel download (${offState?.progressPercent ?? 0}%)`}
+                        title="Tap to cancel download"
+                        className="inline-flex h-10 min-w-[56px] shrink-0 items-center justify-center gap-1 rounded-full bg-[var(--accent-soft)] px-2 text-[10.5px] font-bold text-[var(--accent)] active:scale-95"
                       >
                         <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" />
-                        <span className="font-mono-num">{offState?.progressPercent ? `${offState.progressPercent}%` : '…'}</span>
-                      </span>
+                        <span className="font-mono-num">{offState?.progressPercent ? `${offState.progressPercent}%` : '×'}</span>
+                      </button>
                     ) : currentBook.sourceKind === 'cloud' && isAndroidNative() ? (
                       <button
                         type="button"
@@ -379,13 +386,49 @@ export function ChaptersDocsSheet() {
               </button>
             </div>
             {(currentBook.companionDocs ?? []).length > 0 ? (
-              <ul className="flex flex-col gap-1 text-[12px] text-[var(--ink-secondary)]">
+              <div className="flex flex-col gap-1.5">
                 {currentBook.companionDocs!.map((d) => (
-                  <li key={d.uri} className="truncate font-medium">
-                    • {d.name} ({d.type.toUpperCase()})
-                  </li>
+                  <button
+                    key={d.uri}
+                    type="button"
+                    onClick={async () => {
+                      const ext = (d.type || '').toLowerCase();
+                      if (ext === 'srt' || ext === 'vtt') {
+                        if (isAndroidNative() && currentBook.localFolderUri) {
+                          try {
+                            const res = await SafLibrary.readTextSidecar({
+                              folderUri: currentBook.localFolderUri,
+                              filename: d.name
+                            });
+                            if (res?.content) {
+                              await importSrtText(currentBook.bookId, currentChapterIndex, res.content, 'auto');
+                              openSheet('subai', 'transcript');
+                              return;
+                            }
+                          } catch {
+                            showToast(`Could not read ${d.name}`);
+                            return;
+                          }
+                        }
+                        openSheet('subai', 'transcript');
+                      } else if (ext === 'epub' || ext === 'pdf' || ext === 'txt' || ext === 'json') {
+                        closeSheet();
+                        setReaderOpen(true);
+                      } else if (d.name.toLowerCase() === 'info.txt' && currentBook.description) {
+                        showToast(currentBook.description.slice(0, 120));
+                      } else {
+                        showToast(`${d.name} (${ext.toUpperCase()})`);
+                      }
+                    }}
+                    className="flex min-h-[38px] items-center justify-between rounded-[12px] bg-[var(--surface-sunken)] px-3 py-1.5 text-left text-[12px] font-medium text-[var(--ink-primary)] active:scale-[0.99]"
+                  >
+                    <span className="truncate">{d.name}</span>
+                    <span className="ml-2 shrink-0 rounded-full bg-[var(--accent-soft)] px-2 py-0.5 text-[10px] font-bold text-[var(--accent)]">
+                      {d.type.toUpperCase()}
+                    </span>
+                  </button>
                 ))}
-              </ul>
+              </div>
             ) : (
               <p className="text-[12px] text-[var(--ink-tertiary)]">
                 Import any .epub, .pdf (Hindi Kruti Dev auto-fixed!), or pre-built .ebook.json inside the Reader.

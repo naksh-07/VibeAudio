@@ -16,7 +16,7 @@ import {
   Wrench
 } from 'lucide-react';
 import { VibeToggle } from '../components/StudioControls.tsx';
-import { isAndroidNative } from '../adapters/capacitor-native-adapter.ts';
+import { isAndroidNative, VibeDownloader } from '../adapters/capacitor-native-adapter.ts';
 import {
   buildPortableBackup,
   DEFAULT_SYNC_API_URL,
@@ -57,8 +57,18 @@ export function StatsSettingsView() {
   const [apiUrl, setApiUrl] = useState(DEFAULT_SYNC_API_URL);
   const [verifying, setVerifying] = useState(false);
   const [selectedDay, setSelectedDay] = useState<{ iso: string; minutes: number } | null>(null);
+  const [offlineStats, setOfflineStats] = useState<{ usedBytes: number; fileCount: number } | null>(null);
   const importRef = useRef<HTMLInputElement>(null);
   const syncFormDirtyRef = useRef(false);
+
+  useEffect(() => {
+    if (!isAndroidNative()) return;
+    let alive = true;
+    VibeDownloader.getStorageStats()
+      .then((res) => { if (alive && typeof res?.usedBytes === 'number') setOfflineStats(res); })
+      .catch(() => {});
+    return () => { alive = false; };
+  }, [localBooks.length]);
 
   useEffect(() => {
     let mounted = true;
@@ -348,6 +358,9 @@ export function StatsSettingsView() {
         </div>
         <p className="font-mono-num text-[11px] text-[var(--ink-tertiary)]">
           {safFolders.length} mounted folder{safFolders.length === 1 ? '' : 's'} · {localBooks.length} local books
+          {offlineStats
+            ? ` · ${(offlineStats.usedBytes / (1024 * 1024)).toFixed(offlineStats.usedBytes >= 1024 * 1024 * 100 ? 0 : 1)} MB offline (${offlineStats.fileCount})`
+            : ''}
         </p>
         <div className="flex items-center justify-between border-t border-[var(--hairline)] pt-2.5">
           <span className="text-[12.5px] font-medium text-[var(--ink-primary)]">Auto-delete finished chapters</span>

@@ -46,6 +46,7 @@ import {
   createLocalLibraryAdapter,
   isAndroidNative,
   NativeMedia3AudioEngine,
+  SafLibrary,
   vibeAiAdapter,
   VibeDownloader
 } from '../adapters/capacitor-native-adapter.ts';
@@ -124,6 +125,8 @@ interface VibeStoreState {
   controlsLocked: boolean;
   readoutMode: ProgressReadoutMode;
   subtitleOverlayOpen: boolean;
+  syncNudgeMs: number;
+  audioRoute: 'bt_a2dp' | 'bt_le' | 'wired' | 'speaker';
   lastAutoRewindFeedback: AutoRewindFeedback | null;
   liveAiCues: SubtitleCue[];
   aiRunning: boolean;
@@ -180,6 +183,8 @@ interface VibeStoreState {
   setControlsLocked(locked: boolean): void;
   cycleReadoutMode(): void;
   setSubtitleOverlayOpen(open: boolean): void;
+  setSyncNudgeMs(ms: number): void;
+  setFastSyncPolling(enabled: boolean): void;
   showToast(msg: string, action?: ToastAction): void;
   clearToast(): void;
 
@@ -258,6 +263,8 @@ let webOutroSkippedKey = '';
 let syncAuthBlocked = false;
 let lastSyncAttemptMs = 0;
 const aiCuesBuffer = new Map<string, SubtitleCue[]>();
+const aiLastFlushMs = new Map<string, number>();
+let lastObservedSkippedSilenceMs = 0;
 let aiUnsubCues: (() => void) | null = null;
 let aiUnsubStatus: (() => void) | null = null;
 let userEditedMetaMap: Record<string, string[]> = {};
@@ -537,6 +544,8 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
   controlsLocked: false,
   readoutMode: 'chapter_left',
   subtitleOverlayOpen: false,
+  syncNudgeMs: 0,
+  audioRoute: 'speaker',
   lastAutoRewindFeedback: null,
   liveAiCues: [],
   aiRunning: false,
@@ -585,6 +594,8 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
       blurEnabled,
       lockPortrait,
       readoutMode,
+      subtitleOverlayOpenSaved,
+      syncNudgeMsSaved,
       savedEffects,
       autoDel,
       capGb,
@@ -607,6 +618,8 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
       getSetting<boolean>('blurEnabled', true),
       getSetting<boolean>('lockPortrait', true),
       getSetting<ProgressReadoutMode>('readoutMode', 'chapter_left'),
+      getSetting<boolean>('subtitleOverlayOpen', false),
+      getSetting<number>('syncNudgeMs', 0),
       getSetting<AudioEffectsConfig>('audioEffects', DEFAULT_AUDIO_EFFECTS),
       getSetting<boolean>('autoDeleteFinished', false),
       getSetting<number>('cacheCapGb', 4),
@@ -703,6 +716,8 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
       blurEnabled,
       lockPortrait,
       readoutMode,
+      subtitleOverlayOpen: Boolean(subtitleOverlayOpenSaved),
+      syncNudgeMs: Number.isFinite(syncNudgeMsSaved) ? Math.max(-1500, Math.min(1500, Math.round(syncNudgeMsSaved))) : 0,
       effects: mergedEffects,
       autoDeleteFinished: autoDel,
       cacheCapGb: capGb,
@@ -776,10 +791,21 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
           const dayIso = todayIso();
           const sid = `${state.currentBook.bookId}:${dayIso}`;
           const existing = state.sessions.find((s) => s.id === sid);
+          let measuredSilenceDelta: number | undefined;
+          if (isAndroidNative() && typeof snap.skippedSilenceMs === 'number' && Number.isFinite(snap.skippedSilenceMs)) {
+            const rawTotal = Math.max(0, snap.skippedSilenceMs);
+            if (rawTotal >= lastObservedSkippedSilenceMs) {
+              measuredSilenceDelta = rawTotal - lastObservedSkippedSilenceMs;
+            } else {
+              measuredSilenceDelta = rawTotal;
+            }
+            lastObservedSkippedSilenceMs = rawTotal;
+          }
           const { savedBySpeedMs, savedBySilenceMs } = computeTimeSavedMs(
             add,
             state.playbackSpeed,
-            state.effects.skipSilence
+            state.effects.skipSilence,
+            measuredSilenceDelta
           );
           const nextSess: ListeningSession = {
             id: sid,
@@ -823,7 +849,8 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
         isPlaying: snap.isPlaying,
         isBuffering: snap.isBuffering,
         positionMs: snap.positionMs,
-        durationMs: nextDur
+        durationMs: nextDur,
+        ...(snap.audioRoute && snap.audioRoute !== state.audioRoute ? { audioRoute: snap.audioRoute } : {})
       });
 
       // Persist progress periodically (~5s), guarded by trackMatches so old ticks never stamp onto a new book
@@ -1179,15 +1206,28 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
         if (isCurrent) {
           set({ liveAiCues: merged });
         }
-        get().importSrtText(ev.bookId, ev.chapterIndex, formatSrt(merged), lang, true).catch(() => {});
+        const nowMs = Date.now();
+        if (nowMs - (aiLastFlushMs.get(key) ?? 0) >= 5000) {
+          aiLastFlushMs.set(key, nowMs);
+          get().importSrtText(ev.bookId, ev.chapterIndex, formatSrt(merged), lang, true).catch(() => {});
+        }
       });
     }
     if (!aiUnsubStatus) {
       aiUnsubStatus = vibeAiAdapter.onSubtitleStatus((ev) => {
         const st = get();
         const isCurrent = st.currentBook?.bookId === ev.bookId && st.currentChapterIndex === ev.chapterIndex;
+        const key = `${ev.bookId}:${ev.chapterIndex}`;
+        if (ev.status === 'done' || ev.status === 'error' || ev.status === 'paused') {
+          const pending = aiCuesBuffer.get(key);
+          if (pending && pending.length > 0) {
+            const lang = st.subtitleMap[key]?.lang || 'auto';
+            get().importSrtText(ev.bookId, ev.chapterIndex, formatSrt(pending), lang, true).catch(() => {});
+          }
+          aiLastFlushMs.delete(key);
+          aiCuesBuffer.delete(key);
+        }
         if (ev.status === 'done') {
-          const key = `${ev.bookId}:${ev.chapterIndex}`;
           const cuesToIndex = isCurrent && st.liveAiCues.length > 0
             ? st.liveAiCues
             : (st.subtitleMap[key]?.cues ?? []);
@@ -1196,9 +1236,6 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
           }
         }
         if (isCurrent) {
-          if (ev.status === 'done' || ev.status === 'error' || ev.status === 'paused') {
-            aiCuesBuffer.delete(`${ev.bookId}:${ev.chapterIndex}`);
-          }
           set({
             aiStatusText: ev.message,
             ...(ev.status === 'done' || ev.status === 'error' || ev.status === 'paused' ? { aiRunning: false } : {})
@@ -1226,6 +1263,8 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
       blurEnabled,
       lockPortrait,
       readoutMode,
+      subtitleOverlayOpenSaved,
+      syncNudgeMsSaved,
       savedEffects,
       autoDel,
       capGb,
@@ -1246,6 +1285,8 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
       getSetting<boolean>('blurEnabled', true),
       getSetting<boolean>('lockPortrait', true),
       getSetting<ProgressReadoutMode>('readoutMode', 'chapter_left'),
+      getSetting<boolean>('subtitleOverlayOpen', false),
+      getSetting<number>('syncNudgeMs', 0),
       getSetting<AudioEffectsConfig>('audioEffects', DEFAULT_AUDIO_EFFECTS),
       getSetting<boolean>('autoDeleteFinished', false),
       getSetting<number>('cacheCapGb', 4),
@@ -1312,6 +1353,8 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
       blurEnabled,
       lockPortrait,
       readoutMode,
+      subtitleOverlayOpen: Boolean(subtitleOverlayOpenSaved),
+      syncNudgeMs: Number.isFinite(syncNudgeMsSaved) ? Math.max(-1500, Math.min(1500, Math.round(syncNudgeMsSaved))) : 0,
       effects: mergedEffects,
       autoDeleteFinished: autoDel,
       cacheCapGb: capGb,
@@ -1431,6 +1474,17 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
 
   setSubtitleOverlayOpen(open) {
     set({ subtitleOverlayOpen: open });
+    setSetting('subtitleOverlayOpen', open).catch(() => {});
+  },
+
+  setSyncNudgeMs(ms) {
+    const clamped = Number.isFinite(ms) ? Math.max(-1500, Math.min(1500, Math.round(ms))) : 0;
+    set({ syncNudgeMs: clamped });
+    setSetting('syncNudgeMs', clamped).catch(() => {});
+  },
+
+  setFastSyncPolling(enabled) {
+    engine.setFastSyncPolling?.(enabled).catch(() => {});
   },
 
   showToast(msg, action) {
@@ -1621,6 +1675,31 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
       vibeAiAdapter.stopLookaheadSubtitles().catch(() => {});
     }
 
+    // Lazily probe remaining chapter durations for multi-file local SAF books so book_left / Page Match stay exact
+    if (
+      isAndroidNative() &&
+      resolvedBook.sourceKind === 'local' &&
+      resolvedBook.chapters.length > 1 &&
+      resolvedBook.chapters.some((c) => !(c.durationMs && c.durationMs > 0)) &&
+      resolvedBook.chapters.every((c) => c.url.startsWith('content://') || c.url.startsWith('file://'))
+    ) {
+      const targetBookId = resolvedBook.bookId;
+      SafLibrary.probeChapterDurations({ uris: resolvedBook.chapters.map((c) => c.url) })
+        .then(({ durationsMs }) => {
+          if (!Array.isArray(durationsMs) || durationsMs.length === 0) return;
+          const patched = resolvedBook.chapters.map((c, idx) =>
+            durationsMs[idx] > 0 ? { ...c, durationMs: durationsMs[idx] } : c
+          );
+          const updatedBook: AudiobookItem = { ...resolvedBook, chapters: patched };
+          db.localBooks.put({ ...dehydrateLocalBook(updatedBook), cachedAt: new Date().toISOString() }).catch(() => {});
+          set((st) => ({
+            localBooks: st.localBooks.map((b) => (b.bookId === targetBookId ? updatedBook : b)),
+            ...(st.currentBook?.bookId === targetBookId ? { currentBook: updatedBook } : {})
+          }));
+        })
+        .catch(() => {});
+    }
+
     set({
       currentBook: resolvedBook,
       currentChapterIndex: targetIdx,
@@ -1699,6 +1778,9 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
     const matchedIdx = targetList.findIndex((c) => matchChapterNumber(c.name) === chNum);
     const nextIdx = matchedIdx >= 0 ? matchedIdx : Math.min(s.currentChapterIndex, targetList.length - 1);
     const nextDur = targetList[nextIdx]?.durationMs ?? 0;
+    const prevDur = s.durationMs > 0 ? s.durationMs : (book.chapters[s.currentChapterIndex]?.durationMs ?? 0);
+    const ratio = prevDur > 0 && s.positionMs > 0 ? Math.max(0, Math.min(0.98, s.positionMs / prevDur)) : 0;
+    const mappedStartMs = nextDur > 0 && ratio > 0 ? Math.round(ratio * nextDur) : 0;
     const swapped: AudiobookItem = {
       ...book,
       chapters: targetList,
@@ -1712,7 +1794,7 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
           ...prevProg,
           activeAudioLang: lang,
           chapterIndex: nextIdx,
-          positionMs: 0,
+          positionMs: mappedStartMs,
           durationMs: nextDur,
           totalChapters: targetList.length,
           updatedAt: new Date().toISOString()
@@ -1722,19 +1804,19 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
           sourceKind: book.sourceKind,
           fileFingerprint: book.fileFingerprint,
           chapterIndex: nextIdx,
-          positionMs: 0,
+          positionMs: mappedStartMs,
           durationMs: nextDur,
           totalChapters: targetList.length,
           manualStatus: null,
           activeAudioLang: lang,
-          status: deriveBookStatus({ chapterIndex: nextIdx, positionMs: 0, durationMs: nextDur, totalChapters: targetList.length }),
+          status: deriveBookStatus({ chapterIndex: nextIdx, positionMs: mappedStartMs, durationMs: nextDur, totalChapters: targetList.length }),
           playbackSpeed: s.playbackSpeed,
           updatedAt: new Date().toISOString()
         };
     await db.progress.put(updatedProg);
     set((st) => ({ progressMap: { ...st.progressMap, [book.bookId]: updatedProg } }));
     const seqBeforeOpen = openSeq;
-    await s.openBook(swapped, nextIdx, s.isPlaying, 0);
+    await s.openBook(swapped, nextIdx, s.isPlaying, mappedStartMs);
     if (
       langSwitchSeq === mySeq &&
       openSeq === seqBeforeOpen + 1 &&

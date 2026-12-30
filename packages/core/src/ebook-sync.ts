@@ -10,6 +10,12 @@ export type EbookLang = 'en' | 'hi';
 export type EbookFormat = 'epub' | 'pdf' | 'json';
 export type SyncTier = 'exact_smil' | 'exact_aligned' | 'live_fuzzy' | 'estimated';
 
+export interface EbookWord {
+  text: string;
+  startMs: number;
+  endMs: number;
+}
+
 export interface EbookSentence {
   id: string;
   chapterNum: number;
@@ -17,6 +23,39 @@ export interface EbookSentence {
   pageNum?: number;
   startMs?: number;
   endMs?: number;
+  words?: EbookWord[];
+}
+
+export interface SyncAnchor {
+  posMs: number;
+  index: number;
+  score: number;
+}
+
+export interface SyncAnchorState {
+  anchors: SyncAnchor[];
+  lastIndex: number;
+  lastScore: number;
+  lastAnchorPosMs: number;
+  pendingBackIdx: number;
+  pendingBackHits: number;
+}
+
+export interface ChapterSyncIndex {
+  timedSorted: Array<{ idx: number; startMs: number; endMs: number }>;
+  cumWeights: number[];
+  totalWeight: number;
+}
+
+export function createSyncAnchorState(): SyncAnchorState {
+  return {
+    anchors: [],
+    lastIndex: 0,
+    lastScore: 0,
+    lastAnchorPosMs: -1,
+    pendingBackIdx: -1,
+    pendingBackHits: 0
+  };
 }
 
 export interface EbookChapter {
@@ -138,44 +177,142 @@ export function splitIntoSentences(rawText: string, chapterNum: number, pageNum?
   }));
 }
 
-function tokenize(text: string): Set<string> {
-  const cleaned = text
+/** Normalizes Devanagari nukta, chandrabindu/anusvara, and combining quirks for robust fuzzy matching. */
+export function normalizeTextForMatch(text: string): string {
+  return text
     .toLowerCase()
+    .normalize('NFC')
+    .replace(/\u093C/g, '') // drop nukta so क़/क, ज़/ज, फ़/फ match
+    .replace(/\u0901/g, '\u0902') // chandrabindu -> anusvara
+    .replace(/\u0945|\u0949/g, '\u0947') // candra e/o smoothing
     .replace(/[^\p{L}\p{M}\p{N}\s]/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function tokenize(text: string): Set<string> {
+  const cleaned = normalizeTextForMatch(text)
     .split(/\s+/)
     .filter((t) => t.length >= 2);
   return new Set(cleaned);
 }
 
-/** Unicode-safe Jaccard similarity matcher inside a sliding sentence window around `centerIdx`. */
+function charTrigrams(text: string): Set<string> {
+  const compact = normalizeTextForMatch(text).replace(/\s+/g, ' ');
+  const out = new Set<string>();
+  if (compact.length < 3) {
+    if (compact.length > 0) out.add(compact);
+    return out;
+  }
+  for (let i = 0; i <= compact.length - 3; i += 1) {
+    out.add(compact.slice(i, i + 3));
+  }
+  return out;
+}
+
+function computeBlendedSimilarity(qTokens: Set<string>, qGrams: Set<string>, candText: string): number {
+  const sTokens = tokenize(candText);
+  if (sTokens.size === 0) return 0;
+  let tokOverlap = 0;
+  for (const tok of qTokens) {
+    if (sTokens.has(tok)) tokOverlap += 1;
+  }
+  const tokUnion = qTokens.size + sTokens.size - tokOverlap;
+  const tokJaccard = tokUnion > 0 ? tokOverlap / tokUnion : 0;
+
+  if (qGrams.size === 0) return tokJaccard;
+  const sGrams = charTrigrams(candText);
+  let gramOverlap = 0;
+  for (const g of qGrams) {
+    if (sGrams.has(g)) gramOverlap += 1;
+  }
+  const gramDice = (2 * gramOverlap) / Math.max(1, qGrams.size + sGrams.size);
+  return 0.65 * tokJaccard + 0.35 * gramDice;
+}
+
+/** Precomputes sorted timed subset & character/punctuation-weighted cumulative durations once per chapter. */
+export function buildChapterSyncIndex(sentences: EbookSentence[]): ChapterSyncIndex {
+  const timedSorted: Array<{ idx: number; startMs: number; endMs: number }> = [];
+  const cumWeights: number[] = new Array(sentences.length);
+  let running = 0;
+
+  for (let i = 0; i < sentences.length; i += 1) {
+    const s = sentences[i];
+    if (typeof s.startMs === 'number' && Number.isFinite(s.startMs) && typeof s.endMs === 'number' && Number.isFinite(s.endMs)) {
+      timedSorted.push({ idx: i, startMs: s.startMs, endMs: s.endMs });
+    }
+    const text = s.text || '';
+    const commas = (text.match(/[,;:]/g) || []).length;
+    const dashes = (text.match(/[—–-]{1,2}/g) || []).length;
+    const stops = (text.match(/[.!?।]/g) || []).length;
+    const weight = Math.max(8, text.length) + commas * 6 + dashes * 8 + stops * 14;
+    running += weight;
+    cumWeights[i] = running;
+  }
+  timedSorted.sort((a, b) => a.startMs - b.startMs);
+  return { timedSorted, cumWeights, totalWeight: running };
+}
+
+/** Finds the sentence index matching a `[0..1)` ratio weighted by sentence length & punctuation pauses. */
+export function estimateIndexWeighted(index: ChapterSyncIndex, ratio: number): number {
+  const n = index.cumWeights.length;
+  if (n === 0) return 0;
+  const target = Math.max(0, Math.min(0.99999, ratio)) * index.totalWeight;
+  let lo = 0;
+  let hi = n - 1;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (index.cumWeights[mid] < target) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+}
+
+/** Finds the active word index within a sentence when word-level timestamps exist. */
+export function findActiveWordIndex(sentence: EbookSentence | undefined, positionMs: number): number {
+  const words = sentence?.words;
+  if (!words || words.length === 0) return -1;
+  const safePos = Number.isFinite(positionMs) ? Math.max(0, positionMs) : 0;
+  let lo = 0;
+  let hi = words.length - 1;
+  let hit = -1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    if (words[mid].startMs <= safePos) {
+      hit = mid;
+      lo = mid + 1;
+    } else {
+      hi = mid - 1;
+    }
+  }
+  if (hit >= 0 && safePos <= words[hit].endMs + 250) return hit;
+  return hit;
+}
+
+/** Unicode-safe blended token Jaccard + char 3-gram similarity matcher inside a sliding sentence window. */
 export function fuzzyMatchSentenceInWindow(
   sentences: EbookSentence[],
   cueText: string,
   centerIdx: number,
-  radius = 12
+  radius = 12,
+  minScore = 0.28
 ): { index: number; score: number } | null {
   const qTokens = tokenize(cueText);
   if (qTokens.size < 2 || sentences.length === 0) return null;
+  const qGrams = charTrigrams(cueText);
   const lo = Math.max(0, centerIdx - radius);
   const hi = Math.min(sentences.length - 1, centerIdx + radius);
   let bestIdx = -1;
   let bestScore = 0;
 
   for (let i = lo; i <= hi; i += 1) {
-    const sTokens = tokenize(sentences[i].text);
-    if (sTokens.size === 0) continue;
-    let overlap = 0;
-    for (const tok of qTokens) {
-      if (sTokens.has(tok)) overlap += 1;
-    }
-    const union = qTokens.size + sTokens.size - overlap;
-    const score = union > 0 ? overlap / union : 0;
+    const score = computeBlendedSimilarity(qTokens, qGrams, sentences[i].text);
     if (score > bestScore) {
       bestScore = score;
       bestIdx = i;
     }
   }
-  return bestIdx >= 0 && bestScore >= 0.3 ? { index: bestIdx, score: bestScore } : null;
+  return bestIdx >= 0 && bestScore >= minScore ? { index: bestIdx, score: bestScore } : null;
 }
 
 export interface ActiveSentenceResult {
@@ -183,13 +320,13 @@ export interface ActiveSentenceResult {
   tier: SyncTier;
 }
 
-/** Applies a `.sync.json` alignment map onto chapter sentences immutably. */
+/** Applies a `.sync.json` alignment map onto chapter sentences immutably (supports optional word timestamps). */
 export function applySyncMapToChapter(
   sentences: EbookSentence[],
-  alignment?: EbookAlignmentEntry[]
+  alignment?: Array<{ sentenceId: string; startMs: number; endMs: number; words?: EbookWord[] }>
 ): EbookSentence[] {
   if (!alignment || alignment.length === 0) return sentences;
-  const byId = new Map<string, EbookAlignmentEntry>();
+  const byId = new Map<string, { sentenceId: string; startMs: number; endMs: number; words?: EbookWord[] }>();
   for (const a of alignment) {
     if (
       typeof a.startMs === 'number' &&
@@ -204,32 +341,71 @@ export function applySyncMapToChapter(
   }
   return sentences.map((s) => {
     const match = byId.get(s.id);
-    return match ? { ...s, startMs: match.startMs, endMs: match.endMs } : s;
+    if (!match) return s;
+    const cleanWords = Array.isArray(match.words)
+      ? match.words.filter((w) => w && typeof w.text === 'string' && Number.isFinite(w.startMs) && Number.isFinite(w.endMs) && w.endMs >= w.startMs)
+      : undefined;
+    return {
+      ...s,
+      startMs: match.startMs,
+      endMs: match.endMs,
+      ...(cleanWords && cleanWords.length > 0 ? { words: cleanWords } : {})
+    };
   });
 }
 
-/** Finds the active sentence index & sync tier for the current ExoPlayer `positionMs`. */
+function interpolateFromAnchors(
+  anchors: SyncAnchor[],
+  safePos: number,
+  sentencesLen: number
+): number | null {
+  if (anchors.length === 0) return null;
+  if (anchors.length === 1) {
+    const a = anchors[0];
+    // Trust single anchor only within ±12s so seeking far away still re-estimates
+    return Math.abs(safePos - a.posMs) <= 12_000 ? a.index : null;
+  }
+  // Find bracketing anchors or extrapolate lightly up to 15s from latest
+  let before: SyncAnchor | null = null;
+  let after: SyncAnchor | null = null;
+  for (const a of anchors) {
+    if (a.posMs <= safePos) before = a;
+    else if (!after) after = a;
+  }
+  if (before && after && after.posMs > before.posMs) {
+    const t = (safePos - before.posMs) / (after.posMs - before.posMs);
+    return Math.max(0, Math.min(sentencesLen - 1, Math.round(before.index + t * (after.index - before.index))));
+  }
+  if (before && safePos - before.posMs <= 15_000) {
+    const prev = anchors.filter((a) => a.posMs < before!.posMs).slice(-1)[0];
+    if (prev && before.posMs > prev.posMs && before.index >= prev.index) {
+      const rate = (before.index - prev.index) / (before.posMs - prev.posMs);
+      const est = before.index + Math.round(rate * (safePos - before.posMs));
+      return Math.max(0, Math.min(sentencesLen - 1, Math.min(before.index + 3, est)));
+    }
+    return before.index;
+  }
+  return null;
+}
+
+/** Finds the active sentence index & sync tier for the current `positionMs` with optional memoized index & anchor hysteresis. */
 export function findActiveSentence(
   sentences: EbookSentence[],
   positionMs: number,
   durationMs: number,
   liveCueText?: string,
-  syncSource?: 'smil' | 'forced_align' | 'imported'
+  syncSource?: 'smil' | 'forced_align' | 'imported',
+  cachedIndex?: ChapterSyncIndex,
+  anchorState?: SyncAnchorState
 ): ActiveSentenceResult {
   if (sentences.length === 0) return { index: 0, tier: 'estimated' };
   const safePos = Number.isFinite(positionMs) ? Math.max(0, positionMs) : 0;
   const safeDur = Number.isFinite(durationMs) && durationMs > 0 ? durationMs : 0;
+  const idxData = cachedIndex ?? buildChapterSyncIndex(sentences);
+  const timed = idxData.timedSorted;
 
-  // Tiers 1 & 2: binary search strictly over the sorted timed subset (handles mixed timed/untimed chapters cleanly)
-  const timed: Array<{ idx: number; startMs: number; endMs: number }> = [];
-  for (let i = 0; i < sentences.length; i += 1) {
-    const s = sentences[i];
-    if (typeof s.startMs === 'number' && Number.isFinite(s.startMs) && typeof s.endMs === 'number' && Number.isFinite(s.endMs)) {
-      timed.push({ idx: i, startMs: s.startMs, endMs: s.endMs });
-    }
-  }
+  // Tiers 1 & 2: binary search strictly over the pre-sorted timed subset
   if (timed.length > 0) {
-    timed.sort((a, b) => a.startMs - b.startMs);
     let lo = 0;
     let hi = timed.length - 1;
     let candidate = -1;
@@ -259,15 +435,61 @@ export function findActiveSentence(
     }
   }
 
-  // Tier 4 baseline index (proportional by chapter progress)
+  // Tier 4 baseline index (character & punctuation weighted!)
   const ratio = safeDur > 0 ? Math.max(0, Math.min(0.9999, safePos / safeDur)) : 0;
-  const estIdx = Math.min(sentences.length - 1, Math.floor(ratio * sentences.length));
+  const weightedEst = estimateIndexWeighted(idxData, ratio);
+  const anchoredEst = anchorState ? interpolateFromAnchors(anchorState.anchors, safePos, sentences.length) : null;
+  const baseIdx = anchoredEst ?? weightedEst;
 
-  // Tier 3: live ASR / .srt fuzzy window snap
+  // Tier 3: live ASR / .srt fuzzy matcher with monotonic hysteresis & global fallback scan
   if (liveCueText && liveCueText.trim().length >= 6) {
-    const match = fuzzyMatchSentenceInWindow(sentences, liveCueText, estIdx, 14);
-    if (match) return { index: match.index, tier: 'live_fuzzy' };
+    const staleAnchor = !anchorState || anchorState.lastAnchorPosMs < 0 || Math.abs(safePos - anchorState.lastAnchorPosMs) > 20_000;
+    let match = fuzzyMatchSentenceInWindow(sentences, liveCueText, baseIdx, 18, 0.28);
+    // If unanchored or drifted far (e.g., long intro/credits), scan full chapter with stricter bar
+    if (!match && staleAnchor && sentences.length > 36) {
+      match = fuzzyMatchSentenceInWindow(sentences, liveCueText, Math.floor(sentences.length / 2), sentences.length, 0.44);
+    }
+    if (match) {
+      let chosenIdx = match.index;
+      if (anchorState && anchorState.lastAnchorPosMs >= 0 && Math.abs(safePos - anchorState.lastAnchorPosMs) < 15_000) {
+        // Hysteresis: refuse sudden backward jump unless 2 consecutive hits or clear score margin (+0.15)
+        if (match.index < anchorState.lastIndex) {
+          const marginOk = match.score >= anchorState.lastScore + 0.15;
+          if (anchorState.pendingBackIdx === match.index) {
+            anchorState.pendingBackHits += 1;
+          } else {
+            anchorState.pendingBackIdx = match.index;
+            anchorState.pendingBackHits = 1;
+          }
+          if (!marginOk && anchorState.pendingBackHits < 2) {
+            chosenIdx = anchorState.lastIndex;
+          } else {
+            anchorState.pendingBackIdx = -1;
+            anchorState.pendingBackHits = 0;
+          }
+        } else {
+          anchorState.pendingBackIdx = -1;
+          anchorState.pendingBackHits = 0;
+        }
+      }
+      if (anchorState && chosenIdx === match.index) {
+        anchorState.lastIndex = chosenIdx;
+        anchorState.lastScore = match.score;
+        anchorState.lastAnchorPosMs = safePos;
+        const last = anchorState.anchors[anchorState.anchors.length - 1];
+        if (!last || Math.abs(last.posMs - safePos) >= 1500) {
+          anchorState.anchors.push({ posMs: safePos, index: chosenIdx, score: match.score });
+          if (anchorState.anchors.length > 24) anchorState.anchors.shift();
+        } else if (match.score >= last.score) {
+          anchorState.anchors[anchorState.anchors.length - 1] = { posMs: safePos, index: chosenIdx, score: match.score };
+        }
+      }
+      return { index: chosenIdx, tier: 'live_fuzzy' };
+    }
   }
 
-  return { index: estIdx, tier: 'estimated' };
+  if (anchoredEst !== null) {
+    return { index: anchoredEst, tier: 'live_fuzzy' };
+  }
+  return { index: weightedEst, tier: 'estimated' };
 }

@@ -131,7 +131,7 @@ class OpusBatchWorker(private val context: Context) {
         bitrateKbps: Int,
         keepOriginals: Boolean,
         minBatteryPct: Int,
-        @Suppress("UNUSED_PARAMETER") preserveCovers: Boolean,
+        preserveCovers: Boolean,
         onProgress: (index: Int, total: Int, fileName: String, savedBytes: Long, status: String) -> Unit
     ): OpusBatchResult = withContext(Dispatchers.IO) {
         cancelled.set(false)
@@ -195,6 +195,32 @@ class OpusBatchWorker(private val context: Context) {
 
                 val inBytes = tmpIn.length()
                 val inDur = probeDurationMs(tmpIn.absolutePath)
+
+                // Preserve embedded MP3 cover art as sibling cover.jpg if none exists in folder yet
+                if (preserveCovers) {
+                    runCatching {
+                        val hasCover = parentDir.listFiles().any {
+                            it.isFile && (it.name ?: "").lowercase().let { n ->
+                                n == "cover.jpg" || n == "cover.jpeg" || n == "cover.png" || n == "folder.jpg"
+                            }
+                        }
+                        if (!hasCover) {
+                            val mmr = MediaMetadataRetriever()
+                            try {
+                                mmr.setDataSource(tmpIn.absolutePath)
+                                val art = mmr.embeddedPicture
+                                if (art != null && art.isNotEmpty()) {
+                                    val coverDoc = parentDir.createFile("image/jpeg", "cover.jpg")
+                                    if (coverDoc != null) {
+                                        context.contentResolver.openOutputStream(coverDoc.uri, "w")?.use { it.write(art) }
+                                    }
+                                }
+                            } finally {
+                                runCatching { mmr.release() }
+                            }
+                        }
+                    }
+                }
 
                 // Always use executeWithArgumentsAsync + -vn so cancel() interrupts running FFmpeg sessions
                 val args = arrayOf(

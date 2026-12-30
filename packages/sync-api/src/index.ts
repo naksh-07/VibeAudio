@@ -230,13 +230,18 @@ app.get('/api/metadata/asin/:asin', async (c) => {
   if (!upstream || !upstream.ok) {
     return c.json({ error: 'Metadata not found' }, 404);
   }
-  const rawText = await upstream.text();
-  if (rawText.length > MAX_JSON_BODY_BYTES) {
+  const upstreamLen = Number(upstream.headers.get('Content-Length') || '0');
+  if (Number.isFinite(upstreamLen) && upstreamLen > MAX_JSON_BODY_BYTES) {
+    await upstream.body?.cancel().catch(() => {});
     return c.json({ error: 'Upstream metadata too large' }, 502);
+  }
+  const rawRes = await readStreamTextLimited(upstream.body, MAX_JSON_BODY_BYTES);
+  if (!rawRes.ok) {
+    return c.json({ error: rawRes.tooLarge ? 'Upstream metadata too large' : 'Invalid upstream metadata' }, 502);
   }
   let data: unknown;
   try {
-    data = JSON.parse(rawText);
+    data = JSON.parse(rawRes.text);
   } catch {
     return c.json({ error: 'Invalid upstream metadata' }, 502);
   }

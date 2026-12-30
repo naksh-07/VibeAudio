@@ -7,6 +7,8 @@ import type {
   PerBookRules
 } from '@vibeaudio/core';
 
+export type AudioRouteType = 'bt_a2dp' | 'bt_le' | 'wired' | 'speaker';
+
 export interface PlaybackSnapshot {
   bookId?: string;
   isPlaying: boolean;
@@ -16,6 +18,9 @@ export interface PlaybackSnapshot {
   speed: number;
   chapterIndex: number;
   error: string | null;
+  wallClockMs?: number;
+  audioRoute?: AudioRouteType;
+  skippedSilenceMs?: number;
 }
 
 export interface AudioTrackMeta {
@@ -44,6 +49,7 @@ export interface AudioEngineAdapter {
   applyEffects(config: AudioEffectsConfig): Promise<void>;
   setBookRules?(rules: PerBookRules): Promise<void>;
   setScrubbingMode?(enabled: boolean): Promise<void>;
+  setFastSyncPolling?(enabled: boolean): Promise<void>;
   previewSeek?(deltaMs: number): Promise<void>;
   getSnapshot(): PlaybackSnapshot;
   subscribe(listener: (snap: PlaybackSnapshot) => void): () => void;
@@ -212,6 +218,14 @@ export interface VibeToolsAdapter {
     maxSec?: number;
     startOffsetMs?: number;
   }): Promise<{ ok: boolean; reason?: string }>;
+  getOvernightSrtStatus?(opts: {
+    bookId: string;
+    chapterIndex: number;
+  }): Promise<{ state: string; offsetMs?: number; modelId?: string; lang?: string }>;
+  cancelOvernightSrt?(opts: {
+    bookId: string;
+    chapterIndex: number;
+  }): Promise<{ ok: boolean }>;
   onOpusProgress(listener: (ev: OpusProgressEvent) => void): () => void;
   onUsbBackupProgress(listener: (ev: UsbBackupProgressEvent) => void): () => void;
 }

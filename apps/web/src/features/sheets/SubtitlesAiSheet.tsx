@@ -2,7 +2,9 @@ import { useEffect, useRef, useState } from 'react';
 import { findActiveCueIndex, formatShortChapterLabel, formatTimecode, parseSrt, searchSpoilerFreeCues } from '@vibeaudio/core';
 import { Cpu, ShieldCheck, Sparkles, Square, Upload } from 'lucide-react';
 import { vibeAiAdapter, vibeToolsAdapter } from '../../adapters/capacitor-native-adapter.ts';
+import { askByokSpoilerFreeAi, DEFAULT_BYOK_CONFIG, type ByokAiConfig, type ByokProvider } from '../../adapters/byok-ai.ts';
 import type { RagSearchHit } from '../../adapters/contracts.ts';
+import { getSetting, setSetting } from '../../adapters/local-db.ts';
 import { useVibeStore } from '../../stores/useVibeStore.ts';
 
 export function SubtitlesAiSheet() {
@@ -35,7 +37,11 @@ export function SubtitlesAiSheet() {
   const [ragAnswer, setRagAnswer] = useState<string>('');
   const [ragHits, setRagHits] = useState<RagSearchHit[]>([]);
   const [ragLoading, setRagLoading] = useState(false);
+  const [batchStatus, setBatchStatus] = useState<string>('none');
+  const [showByok, setShowByok] = useState(false);
+  const [byok, setByok] = useState<ByokAiConfig>(DEFAULT_BYOK_CONFIG);
   const fileRef = useRef<HTMLInputElement>(null);
+  const promptInputRef = useRef<HTMLInputElement>(null);
   const ragSeqRef = useRef(0);
 
   const key = currentBook ? `${currentBook.bookId}:${currentChapterIndex}` : '';
@@ -46,6 +52,40 @@ export function SubtitlesAiSheet() {
     ? cues.filter((c) => c.text.toLowerCase().includes(search.trim().toLowerCase()))
     : cues;
   const visibleCues = showAllCues ? filteredCues : filteredCues.slice(0, 120);
+
+  // Load local-only BYOK AI settings once (scrubbed from backups/sync)
+  useEffect(() => {
+    let alive = true;
+    Promise.all([
+      getSetting<ByokProvider>('aiProvider', 'none'),
+      getSetting<string>('aiApiKey', ''),
+      getSetting<string>('aiModel', ''),
+      getSetting<string>('aiBaseUrl', '')
+    ]).then(([provider, apiKey, model, baseUrl]) => {
+      if (!alive) return;
+      setByok({
+        provider: provider === 'gemini' || provider === 'openai' ? provider : 'none',
+        apiKey: apiKey || '',
+        model: model || '',
+        baseUrl: baseUrl || ''
+      });
+    }).catch(() => {});
+    return () => { alive = false; };
+  }, []);
+
+  // Poll WorkManager overnight batch state when viewing Transcript tab on Android
+  useEffect(() => {
+    if (!vibeToolsAdapter.supported || !currentBook || tab !== 'transcript') return;
+    let alive = true;
+    const poll = () => {
+      vibeToolsAdapter.getOvernightSrtStatus?.({ bookId: currentBook.bookId, chapterIndex: currentChapterIndex })
+        .then((r) => { if (alive && r?.state) setBatchStatus(r.state); })
+        .catch(() => {});
+    };
+    poll();
+    const id = window.setInterval(poll, 4000);
+    return () => { alive = false; window.clearInterval(id); };
+  }, [currentBook?.bookId, currentChapterIndex, tab]);
 
   // Reset search & spoiler-guarded RAG state on book or chapter switch
   useEffect(() => {
@@ -129,33 +169,68 @@ export function SubtitlesAiSheet() {
     const reqPosMs = positionMs;
     setRagLoading(true);
     try {
+      let hits: RagSearchHit[] = [];
+      let baseAnswer = '';
       if (vibeAiAdapter.supported) {
-        // Ensure current chapter cues are indexed before searching
-        if (cues.length > 0) {
-          await vibeAiAdapter.indexBookCues(reqBookId, reqChapterIdx, cues);
+        // Index ALL cached chapters for this book so prior chapters are searchable too
+        const prefix = `${reqBookId}:`;
+        const chapterEntries = Object.entries(subtitleMap).filter(([k, t]) => k.startsWith(prefix) && t.cues.length > 0);
+        for (const [k, trackObj] of chapterEntries) {
+          const chIdx = Number(k.slice(prefix.length));
+          if (Number.isFinite(chIdx) && chIdx >= 0 && chIdx <= reqChapterIdx) {
+            await vibeAiAdapter.indexBookCues(reqBookId, chIdx, trackObj.cues);
+          }
         }
         const res = await vibeAiAdapter.querySpoilerFreeRag({
           bookId: reqBookId,
           maxChapterIndex: reqChapterIdx,
           maxPositionMs: reqPosMs,
           query: q,
-          limit: 6
+          limit: byok.provider !== 'none' && byok.apiKey.trim() ? 10 : 6
         });
         if (ragSeqRef.current !== seq) return;
-        setRagAnswer(res.answer);
-        setRagHits(res.hits || []);
+        hits = res.hits || [];
+        baseAnswer = res.answer;
       } else {
-        // Clean browser fallback strictly obeying `endMs <= positionMs` spoiler guard
-        const matched = searchSpoilerFreeCues(cues, reqPosMs, q, 6);
+        // Clean browser fallback strictly obeying `endMs <= positionMs` spoiler guard across loaded chapters
+        const prefix = `${reqBookId}:`;
+        const collected: RagSearchHit[] = [];
+        for (const [k, trackObj] of Object.entries(subtitleMap)) {
+          if (!k.startsWith(prefix)) continue;
+          const chIdx = Number(k.slice(prefix.length));
+          if (!Number.isFinite(chIdx) || chIdx > reqChapterIdx) continue;
+          const cap = chIdx < reqChapterIdx ? Number.MAX_SAFE_INTEGER : reqPosMs;
+          const matched = searchSpoilerFreeCues(trackObj.cues, cap, q, 6);
+          for (const m of matched) {
+            collected.push({ chapterIndex: chIdx, startMs: m.startMs, endMs: m.endMs, text: m.text });
+          }
+        }
         if (ragSeqRef.current !== seq) return;
-        setRagHits(matched.map((m) => ({ chapterIndex: reqChapterIdx, startMs: m.startMs, endMs: m.endMs, text: m.text })));
-        setRagAnswer(
-          cues.length === 0
+        hits = collected.slice(0, byok.provider !== 'none' && byok.apiKey.trim() ? 10 : 6);
+        baseAnswer =
+          Object.keys(subtitleMap).filter((k) => k.startsWith(prefix)).length === 0
             ? 'Import a .srt file first to search spoiler-free.'
-            : matched.length
-              ? `Found ${matched.length} spoiler-free cue${matched.length === 1 ? '' : 's'} up to ${formatTimecode(reqPosMs)}.`
-              : 'No matches found before your current position.'
-        );
+            : hits.length
+              ? `Found ${hits.length} spoiler-free cue${hits.length === 1 ? '' : 's'} up to ${formatTimecode(reqPosMs)}.`
+              : 'No matches found before your current position.';
+      }
+      setRagHits(hits);
+      setRagAnswer(baseAnswer);
+
+      // Optional local-only BYOK Gemini/OpenAI synthesis over ONLY spoiler-guarded excerpts
+      if (byok.provider !== 'none' && byok.apiKey.trim() && hits.length > 0) {
+        const chLabel = formatShortChapterLabel(currentBook.chapters[reqChapterIdx]?.name, reqChapterIdx);
+        const aiRes = await askByokSpoilerFreeAi({
+          config: byok,
+          bookTitle: currentBook.title,
+          chapterLabel: chLabel,
+          positionMs: reqPosMs,
+          question: q,
+          hits
+        });
+        if (ragSeqRef.current !== seq) return;
+        if (aiRes.ok && aiRes.answer) setRagAnswer(aiRes.answer);
+        else if (aiRes.error) setRagAnswer(`${baseAnswer} (${aiRes.error})`);
       }
     } catch {
       if (ragSeqRef.current === seq) showToast('Search failed — try again');
@@ -297,31 +372,50 @@ export function SubtitlesAiSheet() {
               </button>
             </div>
             {vibeToolsAdapter.supported && currentBook && (
-              <button
-                type="button"
-                onClick={async () => {
-                  const localUri = resolvePlayableLocalUri();
-                  if (!localUri) {
-                    showToast('Download this chapter offline or open a local file first');
-                    return;
-                  }
-                  const ch = currentBook.chapters[currentChapterIndex];
-                  const off = offlineMap[`${currentBook.bookId}:${currentChapterIndex}`];
-                  const res = await vibeToolsAdapter.scheduleOvernightSrt({
-                    bookId: currentBook.bookId,
-                    chapterIndex: currentChapterIndex,
-                    fileUri: localUri,
-                    modelId: aiModel,
-                    lang: aiModel === 'indic-conformer-hi' ? 'hi' : 'auto',
-                    maxSec: 900,
-                    startOffsetMs: off?.status === 'downloaded' ? 0 : (ch?.startMs ?? 0)
-                  });
-                  showToast(res.ok ? 'Scheduled 15m chapter batch when charging' : res.reason || 'Schedule failed');
-                }}
-                className="min-h-[44px] w-fit rounded-full bg-[var(--surface-sunken)] px-4 text-[11.5px] font-semibold text-[var(--ink-secondary)]"
-              >
-                Chapter Batch (15m · Charging)
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const localUri = resolvePlayableLocalUri();
+                    if (!localUri) {
+                      showToast('Download this chapter offline or open a local file first');
+                      return;
+                    }
+                    const ch = currentBook.chapters[currentChapterIndex];
+                    const off = offlineMap[`${currentBook.bookId}:${currentChapterIndex}`];
+                    const res = await vibeToolsAdapter.scheduleOvernightSrt({
+                      bookId: currentBook.bookId,
+                      chapterIndex: currentChapterIndex,
+                      fileUri: localUri,
+                      modelId: aiModel,
+                      lang: aiModel === 'indic-conformer-hi' ? 'hi' : 'auto',
+                      maxSec: 900,
+                      startOffsetMs: off?.status === 'downloaded' ? 0 : (ch?.startMs ?? 0)
+                    });
+                    if (res.ok) setBatchStatus('enqueued');
+                    showToast(res.ok ? 'Scheduled 15m chapter batch when charging' : res.reason || 'Schedule failed');
+                  }}
+                  className="min-h-[44px] w-fit rounded-full bg-[var(--surface-sunken)] px-4 text-[11.5px] font-semibold text-[var(--ink-secondary)]"
+                >
+                  Chapter Batch (15m · Charging)
+                </button>
+                {(batchStatus === 'enqueued' || batchStatus === 'running' || batchStatus === 'blocked') && (
+                  <div className="inline-flex items-center gap-2 rounded-full bg-[var(--accent-soft)] px-3 py-1.5 text-[11px] font-semibold text-[var(--accent)]">
+                    <span>Batch: {batchStatus}</span>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        await vibeToolsAdapter.cancelOvernightSrt?.({ bookId: currentBook.bookId, chapterIndex: currentChapterIndex });
+                        setBatchStatus('cancelled');
+                        showToast('Cancelled chapter batch');
+                      }}
+                      className="font-bold underline"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                )}
+              </div>
             )}
             {aiStatusText && <p className="text-[11px] font-medium text-[var(--ink-secondary)]">{aiStatusText}</p>}
           </div>
@@ -407,29 +501,111 @@ export function SubtitlesAiSheet() {
 
       {tab === 'ai' && (
         <div className="flex flex-col gap-3">
-          <div className="inline-flex w-fit items-center gap-1.5 rounded-full bg-[var(--success-soft)] px-3 py-1 text-[11.5px] font-semibold text-[var(--success)]">
-            <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
-            Spoiler-guarded up to {formatShortChapterLabel(currentBook?.chapters[currentChapterIndex]?.name, currentChapterIndex)} · {formatTimecode(positionMs)}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="inline-flex w-fit items-center gap-1.5 rounded-full bg-[var(--success-soft)] px-3 py-1 text-[11.5px] font-semibold text-[var(--success)]">
+              <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
+              Spoiler-guarded up to {formatShortChapterLabel(currentBook?.chapters[currentChapterIndex]?.name, currentChapterIndex)} · {formatTimecode(positionMs)}
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowByok((v) => !v)}
+              className="min-h-[32px] rounded-full bg-[var(--surface-sunken)] px-3 text-[11px] font-semibold text-[var(--ink-secondary)]"
+            >
+              {byok.provider !== 'none' && byok.apiKey ? `AI: ${byok.provider === 'gemini' ? 'Gemini' : 'OpenAI'}` : 'BYOK AI Key'}
+            </button>
           </div>
 
-          <div className="flex flex-wrap gap-1.5">
-            {['Recap last cues', 'Character name', 'Key quote'].map((q) => (
+          {showByok && (
+            <div className="paper-card flex flex-col gap-2 rounded-[16px] p-3 text-[12px]">
+              <p className="text-[11px] text-[var(--ink-secondary)]">
+                Stored strictly on-device (excluded from backups &amp; cloud sync). Only spoiler-guarded excerpts up to your current position are sent.
+              </p>
+              <div className="flex gap-1.5">
+                {(['none', 'gemini', 'openai'] as const).map((p) => (
+                  <button
+                    key={p}
+                    type="button"
+                    onClick={() => setByok((prev) => ({ ...prev, provider: p }))}
+                    className={`min-h-[34px] flex-1 rounded-full text-[11px] font-semibold ${
+                      byok.provider === p ? 'bg-[var(--accent)] text-[var(--accent-ink)]' : 'bg-[var(--surface-sunken)] text-[var(--ink-secondary)]'
+                    }`}
+                  >
+                    {p === 'none' ? 'Offline Only' : p === 'gemini' ? 'Gemini' : 'OpenAI'}
+                  </button>
+                ))}
+              </div>
+              {byok.provider !== 'none' && (
+                <>
+                  <input
+                    type="password"
+                    value={byok.apiKey}
+                    onChange={(e) => setByok((prev) => ({ ...prev, apiKey: e.target.value }))}
+                    placeholder={byok.provider === 'gemini' ? 'Gemini API Key' : 'OpenAI-compatible API Key'}
+                    className="h-10 rounded-full bg-[var(--surface-sunken)] px-3.5 text-[12px] text-[var(--ink-primary)] focus:outline-none"
+                  />
+                  <input
+                    type="text"
+                    value={byok.model}
+                    onChange={(e) => setByok((prev) => ({ ...prev, model: e.target.value }))}
+                    placeholder={byok.provider === 'gemini' ? 'Model (default: gemini-2.5-flash)' : 'Model (default: gpt-4o-mini)'}
+                    className="h-10 rounded-full bg-[var(--surface-sunken)] px-3.5 text-[12px] text-[var(--ink-primary)] focus:outline-none"
+                  />
+                  {byok.provider === 'openai' && (
+                    <input
+                      type="url"
+                      value={byok.baseUrl || ''}
+                      onChange={(e) => setByok((prev) => ({ ...prev, baseUrl: e.target.value }))}
+                      placeholder="HTTPS Base URL (default: api.openai.com/v1)"
+                      className="h-10 rounded-full bg-[var(--surface-sunken)] px-3.5 text-[12px] text-[var(--ink-primary)] focus:outline-none"
+                    />
+                  )}
+                </>
+              )}
               <button
-                key={q}
                 type="button"
-                onClick={() => {
-                  setPrompt(q);
-                  runAskBook(q);
+                onClick={async () => {
+                  await Promise.all([
+                    setSetting('aiProvider', byok.provider),
+                    setSetting('aiApiKey', byok.apiKey.trim()),
+                    setSetting('aiModel', byok.model.trim()),
+                    setSetting('aiBaseUrl', (byok.baseUrl || '').trim())
+                  ]);
+                  setShowByok(false);
+                  showToast(byok.provider === 'none' ? 'Switched to offline-only search' : 'BYOK AI key saved locally');
                 }}
-                className="min-h-[36px] rounded-full bg-[var(--surface-sunken)] px-3 text-[11.5px] font-semibold text-[var(--ink-primary)]"
+                className="h-10 rounded-full bg-[var(--accent)] text-[12px] font-semibold text-[var(--accent-ink)]"
               >
-                {q}
+                Save AI Settings
               </button>
-            ))}
+            </div>
+          )}
+
+          <div className="flex flex-wrap gap-1.5">
+            <button
+              type="button"
+              onClick={() => {
+                setPrompt('Recap last 6 cues');
+                runAskBook('Recap last 6 cues');
+              }}
+              className="min-h-[36px] rounded-full bg-[var(--surface-sunken)] px-3 text-[11.5px] font-semibold text-[var(--ink-primary)]"
+            >
+              Recap last cues
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setPrompt('Who is ');
+                promptInputRef.current?.focus();
+              }}
+              className="min-h-[36px] rounded-full bg-[var(--surface-sunken)] px-3 text-[11.5px] font-semibold text-[var(--ink-primary)]"
+            >
+              Who is …?
+            </button>
           </div>
 
           <div className="flex gap-2">
             <input
+              ref={promptInputRef}
               type="text"
               aria-label="Ask about the book"
               value={prompt}
@@ -437,7 +613,7 @@ export function SubtitlesAiSheet() {
               onKeyDown={(e) => {
                 if (e.key === 'Enter' && prompt.trim()) runAskBook(prompt);
               }}
-              placeholder="Search earlier quotes or names..."
+              placeholder={byok.provider !== 'none' && byok.apiKey ? 'Ask anything spoiler-free (EN/HI/Hinglish)...' : 'Search earlier quotes or names...'}
               className="h-11 min-w-0 flex-1 rounded-full bg-[var(--surface-sunken)] px-4 text-[13px] text-[var(--ink-primary)] focus:outline-none"
             />
             <button
@@ -446,7 +622,7 @@ export function SubtitlesAiSheet() {
               onClick={() => runAskBook(prompt)}
               className="h-11 shrink-0 rounded-full bg-[var(--accent)] px-4 text-[12.5px] font-semibold text-[var(--accent-ink)] disabled:opacity-40"
             >
-              {ragLoading ? '...' : 'Ask'}
+              {ragLoading ? '...' : byok.provider !== 'none' && byok.apiKey ? 'Ask' : 'Search'}
             </button>
           </div>
 
@@ -478,10 +654,12 @@ export function SubtitlesAiSheet() {
             !ragAnswer && (
               <div className="paper-card rounded-[20px] p-4">
                 <p className="font-display text-[17px] font-medium text-[var(--ink-primary)]">
-                  Offline Spoiler-Free Search
+                  {byok.provider !== 'none' && byok.apiKey ? 'Spoiler-Free BYOK AI' : 'Offline Search (No Spoilers)'}
                 </p>
                 <p className="mt-1 text-[12.5px] leading-relaxed text-[var(--ink-secondary)]">
-                  Uses a local offline SQLite index — every query enforces a hard cap at your current chapter &amp; timestamp so future plot points never leak.
+                  {byok.provider !== 'none' && byok.apiKey
+                    ? 'Finds matching transcript moments strictly up to your current position, then asks your configured AI key without sending future chapters.'
+                    : 'Searches your offline SQLite transcript index across all loaded chapters with Hindi/English stopwords and word-boundary matching. Add an optional BYOK Gemini/OpenAI key above for AI answers.'}
                 </p>
               </div>
             )

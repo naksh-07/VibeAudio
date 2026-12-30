@@ -37,7 +37,7 @@ class OvernightSrtWorker(
         if (!downloader.isPackReady(modelId)) return Result.failure()
 
         val prefs = applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val offsetKey = "offset_${bookId}_$chapterIndex"
+        val offsetKey = "offset_${bookId}_${chapterIndex}_${modelId}_${lang}"
         var offsetMs = prefs.getLong(offsetKey, 0L).coerceAtLeast(0L)
         val targetEndMs = maxSec * 1000L
         if (offsetMs >= targetEndMs) {

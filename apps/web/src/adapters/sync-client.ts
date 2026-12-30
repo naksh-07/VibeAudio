@@ -24,7 +24,11 @@ const SENSITIVE_SETTINGS_KEYS = new Set([
   'serverTokens',
   'absToken',
   'webdavPassword',
-  'opdsPassword'
+  'opdsPassword',
+  'aiProvider',
+  'aiApiKey',
+  'aiModel',
+  'aiBaseUrl'
 ]);
 
 const MAX_ANNOTATION_CHUNK_BYTES = 190 * 1024;
@@ -42,7 +46,9 @@ function classifyHost(hostname: string): 'public' | 'private_lan' | 'blocked_spe
     const octs = [Number(v4[1]), Number(v4[2]), Number(v4[3]), Number(v4[4])];
     if (octs.some((o) => !Number.isInteger(o) || o < 0 || o > 255)) return 'blocked_special';
     const [a, b] = octs;
-    if (a === 0 || (a === 169 && b === 254)) return 'blocked_special';
+    if (a === 0 || (a === 169 && b === 254) || (a === 100 && b >= 64 && b <= 127) || a >= 224) {
+      return 'blocked_special';
+    }
     if (a === 10 || a === 127 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168)) {
       return 'private_lan';
     }
@@ -70,13 +76,6 @@ function classifyHost(hostname: string): 'public' | 'private_lan' | 'blocked_spe
     if (/^f[cd][0-9a-f]{2}:/i.test(inner) || /^fe[89ab][0-9a-f]:/i.test(inner)) {
       return 'private_lan';
     }
-  }
-  const v4Check = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(h);
-  if (v4Check) {
-    const a = Number(v4Check[1]);
-    const b = Number(v4Check[2]);
-    if (a === 100 && b >= 64 && b <= 127) return 'blocked_special';
-    if (a >= 224) return 'blocked_special';
   }
   return 'public';
 }

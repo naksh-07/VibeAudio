@@ -86,15 +86,54 @@ export function semitonesToPitchRatio(semitones: number): number {
   return Number(Math.pow(2, clamped / 12).toFixed(4));
 }
 
-/** Estimates time saved via speed multiplier and skip-silence aggressiveness. */
+/** Calculates real consecutive listening streak ending today (or yesterday if today isn't logged yet). */
+export function computeConsecutiveStreak(
+  sessions: Array<{ dayIso: string; listenedMs: number }>,
+  todayIso?: string
+): number {
+  const activeDays = new Set<string>();
+  const byDay = new Map<string, number>();
+  for (const s of sessions) {
+    if (!s?.dayIso || !/^\d{4}-\d{2}-\d{2}$/.test(s.dayIso)) continue;
+    byDay.set(s.dayIso, (byDay.get(s.dayIso) ?? 0) + (Number.isFinite(s.listenedMs) ? Math.max(0, s.listenedMs) : 0));
+  }
+  for (const [day, ms] of byDay.entries()) {
+    if (ms > 60_000) activeDays.add(day);
+  }
+  if (activeDays.size === 0) return 0;
+
+  const toUtcDayMs = (iso: string) => {
+    const [y, m, d] = iso.split('-').map(Number);
+    return Date.UTC(y, m - 1, d);
+  };
+  const fromUtcDayMs = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+  const nowIso = todayIso && /^\d{4}-\d{2}-\d{2}$/.test(todayIso) ? todayIso : new Date().toISOString().slice(0, 10);
+  let cursor = toUtcDayMs(nowIso);
+  if (!activeDays.has(fromUtcDayMs(cursor))) {
+    cursor -= 86_400_000;
+    if (!activeDays.has(fromUtcDayMs(cursor))) return 0;
+  }
+  let streak = 0;
+  while (activeDays.has(fromUtcDayMs(cursor))) {
+    streak += 1;
+    cursor -= 86_400_000;
+  }
+  return streak;
+}
+
+/** Estimates time saved via speed multiplier (and optional measured silence skipped; falls back to 0 when real telemetry is used). */
 export function computeTimeSavedMs(
   listenedRealMs: number,
   speed: number,
-  skipSilence: SkipSilenceLevel
+  skipSilence: SkipSilenceLevel,
+  measuredSkippedSilenceMs?: number
 ): { savedBySpeedMs: number; savedBySilenceMs: number } {
   const safeMs = Number.isFinite(listenedRealMs) ? Math.max(0, listenedRealMs) : 0;
   const safeSpeed = Number.isFinite(speed) && speed > 0 ? Math.max(0.5, Math.min(3.0, speed)) : 1;
   const savedBySpeedMs = safeSpeed > 1 ? Math.round(safeMs * (safeSpeed - 1)) : 0;
+  if (typeof measuredSkippedSilenceMs === 'number' && Number.isFinite(measuredSkippedSilenceMs)) {
+    return { savedBySpeedMs, savedBySilenceMs: Math.max(0, Math.round(measuredSkippedSilenceMs)) };
+  }
   const silenceFactor =
     skipSilence === 'aggressive' ? 0.1 : skipSilence === 'normal' ? 0.06 : skipSilence === 'gentle' ? 0.03 : 0;
   const savedBySilenceMs = Math.round(safeMs * silenceFactor);

@@ -74,6 +74,7 @@ interface Media3PluginInterface {
   }): Promise<void>;
   setBookRules(opts: PerBookRules): Promise<void>;
   setScrubbingMode(opts: { enabled: boolean }): Promise<void>;
+  setFastSyncPolling(opts: { enabled: boolean }): Promise<void>;
   previewSeek(opts: { deltaMs: number }): Promise<void>;
   setKeepScreenOn(opts: { enabled: boolean }): Promise<void>;
   setSleepTimer(opts: { minutes: number; endOfChapter: boolean }): Promise<void>;
@@ -118,6 +119,7 @@ interface SafLibraryPluginInterface {
   writeTextSidecar(opts: { folderUri: string; filename: string; content: string }): Promise<{ ok: boolean }>;
   readTextSidecar(opts: { folderUri: string; filename: string }): Promise<{ content: string | null }>;
   deleteFinishedFiles(opts: { uris: string[]; includeBookmarked: boolean }): Promise<{ deletedCount: number }>;
+  probeChapterDurations(opts: { uris: string[] }): Promise<{ durationsMs: number[] }>;
   listAppEbooks(): Promise<{ files: Array<{ fileName: string; bookId: string; lang: string; title: string; author: string; sizeBytes: number }> }>;
   readAppEbook(opts: { fileName: string }): Promise<{ found: boolean; fileName?: string; content?: string }>;
 }
@@ -233,6 +235,16 @@ interface VibeToolsPluginInterface {
     maxSec?: number;
     startOffsetMs?: number;
   }): Promise<{ ok: boolean; reason?: string }>;
+  getOvernightSrtStatus(opts: {
+    bookId: string;
+    chapterIndex: number;
+  }): Promise<{ state: string; offsetMs?: number; modelId?: string; lang?: string }>;
+  cancelOvernightSrt(opts: {
+    bookId: string;
+    chapterIndex: number;
+  }): Promise<{ ok: boolean }>;
+  getTaskerSecurity(): Promise<{ hasToken: boolean; requireTokenForAll: boolean }>;
+  setTaskerSecurity(opts: { token?: string; requireTokenForAll?: boolean }): Promise<{ ok: boolean }>;
   addListener(
     eventName: 'opusProgress' | 'usbBackupProgress',
     cb: (data: unknown) => void
@@ -422,6 +434,10 @@ export class NativeMedia3AudioEngine implements AudioEngineAdapter {
 
   async setScrubbingMode(enabled: boolean): Promise<void> {
     await Media3Audio.setScrubbingMode({ enabled }).catch(() => {});
+  }
+
+  async setFastSyncPolling(enabled: boolean): Promise<void> {
+    await Media3Audio.setFastSyncPolling({ enabled }).catch(() => {});
   }
 
   async previewSeek(deltaMs: number): Promise<void> {
@@ -861,6 +877,14 @@ export const vibeToolsAdapter: VibeToolsAdapter = {
       ok: false,
       reason: e instanceof Error ? e.message : 'Could not schedule job'
     }));
+  },
+  async getOvernightSrtStatus(opts) {
+    if (!isAndroidNative()) return { state: 'none' };
+    return VibeTools.getOvernightSrtStatus(opts).catch(() => ({ state: 'none' }));
+  },
+  async cancelOvernightSrt(opts) {
+    if (!isAndroidNative()) return { ok: false };
+    return VibeTools.cancelOvernightSrt(opts).catch(() => ({ ok: false }));
   },
   onOpusProgress(listener) {
     opusListeners.add(listener);

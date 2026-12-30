@@ -114,8 +114,15 @@ class RagIndexManager private constructor(context: Context) :
      */
     private fun extractTokens(raw: String): List<String> {
         val stopWords = setOf(
+            // English stopwords
             "the", "and", "for", "with", "that", "this", "what", "who", "was", "were",
-            "are", "is", "in", "on", "of", "to", "a", "an", "did", "does", "about", "find", "me", "last", "recap"
+            "are", "is", "in", "on", "of", "to", "a", "an", "did", "does", "about", "find", "me", "last", "recap",
+            // Hindi Devanagari stopwords
+            "है", "हैं", "था", "थी", "थे", "का", "की", "के", "में", "से", "को", "पर", "और", "यह", "वह",
+            "कि", "तो", "ने", "भी", "ही", "कर", "हो", "गया", "हुआ", "एक", "जो", "या", "ना", "नहीं",
+            // Hinglish Roman stopwords
+            "hai", "hain", "tha", "thi", "the", "ka", "ki", "ke", "mein", "me", "se", "ko", "par", "aur",
+            "yeh", "ye", "woh", "wo", "ki", "to", "toh", "ne", "bhi", "hi", "kar", "ho", "gaya", "ek", "jo", "ya", "nahi"
         )
         return raw.lowercase(Locale.ROOT)
             .replace(Regex("[^\\p{L}\\p{M}\\p{N}\\s]"), " ")
@@ -123,6 +130,19 @@ class RagIndexManager private constructor(context: Context) :
             .filter { it.length >= 2 && it !in stopWords }
             .distinct()
             .take(8)
+    }
+
+    private fun countWholeTokenHits(textLower: String, tokens: List<String>): Int {
+        val words = textLower
+            .replace(Regex("[^\\p{L}\\p{M}\\p{N}\\s]"), " ")
+            .split(Regex("\\s+"))
+            .filter { it.isNotEmpty() }
+            .toSet()
+        var hits = 0
+        for (tok in tokens) {
+            if (tok in words) hits += 1
+        }
+        return hits
     }
 
     /**
@@ -176,6 +196,9 @@ class RagIndexManager private constructor(context: Context) :
         args.add(cappedLimit.toString())
 
         val candidates = mutableListOf<RagHit>()
+        // Over-fetch candidates then enforce Unicode whole-word boundary matching so "ram" never hits "program"
+        val fetchLimit = (cappedLimit * 6).coerceIn(24, 120)
+        args[args.lastIndex] = fetchLimit.toString()
         db.rawQuery(
             """
             SELECT chapter_index, start_ms, end_ms, text, ($scoreExpr) AS match_score
@@ -189,10 +212,16 @@ class RagIndexManager private constructor(context: Context) :
             args.toTypedArray()
         ).use { cur ->
             while (cur.moveToNext()) {
-                candidates.add(RagHit(cur.getInt(0), cur.getLong(1), cur.getLong(2), cur.getString(3), cur.getDouble(4)))
+                val txt = cur.getString(3)
+                val exactHits = countWholeTokenHits(txt.lowercase(Locale.ROOT), tokens)
+                if (exactHits > 0) {
+                    candidates.add(RagHit(cur.getInt(0), cur.getLong(1), cur.getLong(2), txt, exactHits.toDouble()))
+                }
             }
         }
         return candidates
+            .sortedWith(compareByDescending<RagHit> { it.score }.thenBy { it.chapterIndex }.thenBy { it.startMs })
+            .take(cappedLimit)
     }
 
     companion object {

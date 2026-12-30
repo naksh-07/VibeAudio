@@ -110,6 +110,24 @@ export function PowerToolsSheet({ mode }: { mode: 'opus' | 'integrations' | 'bac
   const [minBatteryPct, setMinBatteryPct] = useState(25);
   const [opusRunning, setOpusRunning] = useState(false);
   const [opusProg, setOpusProg] = useState<OpusProgressEvent | null>(null);
+  const [taskerHasToken, setTaskerHasToken] = useState(false);
+  const [taskerRequireAll, setTaskerRequireAll] = useState(false);
+  const [taskerTokenInput, setTaskerTokenInput] = useState('');
+
+  useEffect(() => {
+    if (!isAndroidNative() || mode !== 'integrations') return;
+    let alive = true;
+    import('../../adapters/capacitor-native-adapter.ts').then(({ VibeTools }) => {
+      VibeTools.getTaskerSecurity()
+        .then((r) => {
+          if (!alive) return;
+          setTaskerHasToken(Boolean(r.hasToken));
+          setTaskerRequireAll(Boolean(r.requireTokenForAll));
+        })
+        .catch(() => {});
+    });
+    return () => { alive = false; };
+  }, [mode]);
 
   // ── USB backup state ──
   const [usbSrcUri, setUsbSrcUri] = useState(safFolders[0]?.uri ?? '');
@@ -887,13 +905,52 @@ export function PowerToolsSheet({ mode }: { mode: 'opus' | 'integrations' | 'bac
         </div>
 
         {/* Tasker / MacroDroid Intents */}
-        <div className="paper-card flex flex-col gap-2 rounded-[20px] p-4">
+        <div className="paper-card flex flex-col gap-2.5 rounded-[20px] p-4">
           <div className="flex items-center justify-between">
             <span className="text-[13.5px] font-semibold text-[var(--ink-primary)]">Tasker / MacroDroid Intents</span>
             <span className="rounded-full bg-[var(--success-soft)] px-2.5 py-0.5 text-[11px] font-bold text-[var(--success)]">
-              Active
+              {taskerHasToken ? 'Token Locked' : taskerRequireAll ? 'Blocked' : 'Open'}
             </span>
           </div>
+          {isAndroidNative() && (
+            <div className="flex flex-col gap-2 rounded-[14px] bg-[var(--surface-sunken)] p-3">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11.5px] font-semibold text-[var(--ink-primary)]">Require token for all actions</span>
+                <VibeToggle
+                  checked={taskerRequireAll}
+                  label="Require token for all Tasker actions"
+                  onChange={async (v) => {
+                    const { VibeTools } = await import('../../adapters/capacitor-native-adapter.ts');
+                    await VibeTools.setTaskerSecurity({ requireTokenForAll: v }).catch(() => {});
+                    setTaskerRequireAll(v);
+                    showToast(v ? 'All Tasker actions require token' : 'Non-exit Tasker actions open');
+                  }}
+                />
+              </div>
+              <div className="flex gap-1.5">
+                <input
+                  type="password"
+                  value={taskerTokenInput}
+                  onChange={(e) => setTaskerTokenInput(e.target.value)}
+                  placeholder={taskerHasToken ? 'Enter new token to rotate' : 'Set Tasker token extra'}
+                  className="h-9 min-w-0 flex-1 rounded-full bg-[var(--surface-elevated)] px-3 text-[11.5px] text-[var(--ink-primary)] focus:outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const { VibeTools } = await import('../../adapters/capacitor-native-adapter.ts');
+                    await VibeTools.setTaskerSecurity({ token: taskerTokenInput }).catch(() => {});
+                    setTaskerHasToken(taskerTokenInput.trim().length > 0);
+                    setTaskerTokenInput('');
+                    showToast(taskerTokenInput.trim() ? 'Tasker token saved' : 'Tasker token cleared');
+                  }}
+                  className="h-9 rounded-full bg-[var(--accent)] px-3 text-[11px] font-semibold text-[var(--accent-ink)]"
+                >
+                  Save
+                </button>
+              </div>
+            </div>
+          )}
           <p className="text-[11.5px] text-[var(--ink-secondary)]">
             Target service: <span className="font-mono-num">com.vibeaudio.app/.Media3AudioService</span> (Android 8+: send as foreground service when app is idle).
           </p>

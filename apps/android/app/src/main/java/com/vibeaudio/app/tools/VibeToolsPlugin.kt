@@ -124,6 +124,14 @@ class VibeToolsPlugin : Plugin() {
                 JSObject().put("ok", false).put("reason", "Download this chapter offline or open a local file to export audio clips.")
             )
         }
+        val estSize = if (lowerUri.startsWith("content://")) {
+            runCatching { context.contentResolver.openAssetFileDescriptor(Uri.parse(fileUri), "r")?.use { it.length } ?: 0L }.getOrDefault(0L)
+        } else 0L
+        if (estSize > MAX_CLIP_COPY_BYTES) {
+            return call.resolve(
+                JSObject().put("ok", false).put("reason", "File exceeds 1.5 GB safe clip cache limit.")
+            )
+        }
 
         scope.launch {
             var tempInput: File? = null
@@ -391,7 +399,7 @@ class VibeToolsPlugin : Plugin() {
         // Reset persisted offset when replacing scheduled job so changed model/lang/fileUri starts cleanly
         context.getSharedPreferences("vibeaudio_overnight_srt", android.content.Context.MODE_PRIVATE)
             .edit()
-            .remove("offset_${bookId}_$chapterIndex")
+            .remove("offset_${bookId}_${chapterIndex}_${modelId}_${lang}")
             .apply()
 
         val input = Data.Builder()
@@ -419,6 +427,57 @@ class VibeToolsPlugin : Plugin() {
             .enqueueUniqueWork("srt_${bookId}_$chapterIndex", ExistingWorkPolicy.REPLACE, req)
 
         call.resolve(JSObject().put("ok", true))
+    }
+
+    @PluginMethod
+    fun getOvernightSrtStatus(call: PluginCall) {
+        val bookId = call.getString("bookId") ?: return call.resolve(JSObject().put("state", "none"))
+        val chapterIndex = call.getInt("chapterIndex", 0) ?: 0
+        try {
+            val infos = WorkManager.getInstance(context).getWorkInfosForUniqueWork("srt_${bookId}_$chapterIndex").get()
+            val info = infos.firstOrNull()
+            if (info == null) {
+                return call.resolve(JSObject().put("state", "none"))
+            }
+            call.resolve(JSObject().put("state", info.state.name.lowercase(Locale.ROOT)))
+        } catch (_: Throwable) {
+            call.resolve(JSObject().put("state", "none"))
+        }
+    }
+
+    @PluginMethod
+    fun cancelOvernightSrt(call: PluginCall) {
+        val bookId = call.getString("bookId") ?: return call.resolve(JSObject().put("ok", false))
+        val chapterIndex = call.getInt("chapterIndex", 0) ?: 0
+        WorkManager.getInstance(context).cancelUniqueWork("srt_${bookId}_$chapterIndex")
+        call.resolve(JSObject().put("ok", true))
+    }
+
+    @PluginMethod
+    fun getTaskerSecurity(call: PluginCall) {
+        val prefs = context.getSharedPreferences(com.vibeaudio.app.VibeServiceActions.AUTO_PREFS, android.content.Context.MODE_PRIVATE)
+        call.resolve(JSObject().apply {
+            put("hasToken", prefs.getString("tasker_token", "").orEmpty().trim().isNotEmpty())
+            put("requireTokenForAll", prefs.getBoolean("tasker_require_token", false))
+        })
+    }
+
+    @PluginMethod
+    fun setTaskerSecurity(call: PluginCall) {
+        val token = call.getString("token")
+        val requireAll = call.getBoolean("requireTokenForAll")
+        val prefs = context.getSharedPreferences(com.vibeaudio.app.VibeServiceActions.AUTO_PREFS, android.content.Context.MODE_PRIVATE).edit()
+        if (token != null) {
+            val clean = token.trim()
+            if (clean.isEmpty()) prefs.remove("tasker_token") else prefs.putString("tasker_token", clean)
+        }
+        if (requireAll != null) prefs.putBoolean("tasker_require_token", requireAll)
+        prefs.apply()
+        call.resolve(JSObject().put("ok", true))
+    }
+
+    companion object {
+        private const val MAX_CLIP_COPY_BYTES = 1536L * 1024L * 1024L
     }
 
     override fun handleOnDestroy() {

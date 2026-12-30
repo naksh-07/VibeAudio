@@ -24,6 +24,7 @@ import {
 import { AuroraBackdrop } from '../components/AuroraBackdrop.tsx';
 import { HardcoverJacket } from '../components/HardcoverJacket.tsx';
 import { RulerScrubber } from '../components/RulerScrubber.tsx';
+import { useSyncClock } from '../hooks/useSyncClock.ts';
 import { useVibeStore } from '../stores/useVibeStore.ts';
 
 export function NowPlayingView() {
@@ -40,6 +41,7 @@ export function NowPlayingView() {
     controlsLocked,
     readoutMode,
     subtitleOverlayOpen,
+    syncNudgeMs,
     bookmarksMap,
     bookRulesMap,
     progressMap,
@@ -52,6 +54,9 @@ export function NowPlayingView() {
     openBookDetails,
     setControlsLocked,
     cycleReadoutMode,
+    setSubtitleOverlayOpen,
+    setSyncNudgeMs,
+    setFastSyncPolling,
     switchAudioLanguage,
     togglePlayPause,
     seekTo,
@@ -74,15 +79,28 @@ export function NowPlayingView() {
   const markFired = useRef(false);
   const markActive = useRef(false);
   const markStart = useRef<{ x: number; y: number } | null>(null);
+  const ccTimer = useRef<number | null>(null);
+  const ccFired = useRef(false);
+  const ccActive = useRef(false);
+  const ccStart = useRef<{ x: number; y: number } | null>(null);
   const heroScrollRef = useRef<HTMLDivElement>(null);
   const dragControls = useDragControls();
   const [scrubbing, setScrubbing] = useState(false);
+  const syncPosMs = useSyncClock(subtitleOverlayOpen);
+
+  useEffect(() => {
+    setFastSyncPolling(subtitleOverlayOpen);
+    return () => {
+      setFastSyncPolling(false);
+    };
+  }, [subtitleOverlayOpen, setFastSyncPolling]);
 
   useEffect(() => {
     return () => {
       if (rewTimer.current !== null) window.clearTimeout(rewTimer.current);
       if (fwdTimer.current !== null) window.clearTimeout(fwdTimer.current);
       if (markTimer.current !== null) window.clearTimeout(markTimer.current);
+      if (ccTimer.current !== null) window.clearTimeout(ccTimer.current);
     };
   }, []);
 
@@ -96,7 +114,7 @@ export function NowPlayingView() {
   const subTrack = subtitleMap[`${currentBook.bookId}:${currentChapterIndex}`];
   const cues = subTrack?.cues ?? [];
   const subLangLabel = subTrack?.lang && subTrack.lang !== 'auto' ? `CC · ${subTrack.lang.toUpperCase()}` : 'CC';
-  const activeCue = cues.length > 0 ? findActiveCue(cues, positionMs) : null;
+  const activeCue = cues.length > 0 ? findActiveCue(cues, subtitleOverlayOpen ? syncPosMs : positionMs) : null;
   const savedLang = progressMap[currentBook.bookId]?.activeAudioLang;
   const isAudioEn = savedLang
     ? savedLang === 'en'
@@ -184,6 +202,14 @@ export function NowPlayingView() {
   const rewHandlers = makeHoldHandlers(rewTimer, rewFired, rewActive, rewStart, () => skipBy(-effects.skipBackSec), () => skipBy(-effects.skipBigBackSec));
   const fwdHandlers = makeHoldHandlers(fwdTimer, fwdFired, fwdActive, fwdStart, () => skipBy(effects.skipForwardSec), () => skipBy(effects.skipBigForwardSec));
   const markHandlers = makeHoldHandlers(markTimer, markFired, markActive, markStart, () => { void addBookmark(); }, () => openSheet('mark', 'bookmark'));
+  const ccHandlers = makeHoldHandlers(
+    ccTimer,
+    ccFired,
+    ccActive,
+    ccStart,
+    () => setSubtitleOverlayOpen(!subtitleOverlayOpen),
+    () => openSheet('subai', 'transcript')
+  );
 
   return (
     <motion.div
@@ -308,15 +334,45 @@ export function NowPlayingView() {
 
         {/* Live Subtitle Glass Band (Hindi Devanagari / English / Hinglish) */}
         {subtitleOverlayOpen && (
-          <button
-            type="button"
-            onClick={() => openSheet('subai', 'transcript')}
-            className="liquid-glass mt-3 w-full rounded-[16px] px-4 py-2.5 text-center"
-          >
-            <p className="font-display line-clamp-2 text-[15px] leading-snug font-medium text-[var(--ink-primary)]">
-              {activeCue ? activeCue.text : cues.length > 0 ? 'Listening between cues…' : 'Tap to import an .srt file'}
-            </p>
-          </button>
+          <div className="liquid-glass mt-3 flex w-full flex-col items-center gap-1.5 rounded-[16px] px-3.5 py-2.5">
+            <button
+              type="button"
+              onClick={() => openSheet('subai', 'transcript')}
+              className="w-full text-center"
+            >
+              <p className="font-display line-clamp-2 text-[15px] leading-snug font-medium text-[var(--ink-primary)]">
+                {activeCue ? activeCue.text : cues.length > 0 ? 'Listening between cues…' : 'Tap to load or generate .srt captions'}
+              </p>
+            </button>
+            {cues.length > 0 && (
+              <div className="flex items-center gap-2 text-[10.5px] font-semibold text-[var(--ink-tertiary)]">
+                <button
+                  type="button"
+                  onClick={() => setSyncNudgeMs(syncNudgeMs - 250)}
+                  aria-label="Captions 0.25s earlier"
+                  className="rounded-full bg-[var(--surface-sunken)] px-2 py-0.5 text-[var(--ink-secondary)] active:scale-95"
+                >
+                  −0.25s
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSyncNudgeMs(0)}
+                  className="font-mono-num min-w-[44px] text-center"
+                  title="Tap to reset sync nudge"
+                >
+                  {syncNudgeMs === 0 ? '0.0s' : `${syncNudgeMs > 0 ? '+' : ''}${(syncNudgeMs / 1000).toFixed(2).replace(/0$/, '')}s`}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSyncNudgeMs(syncNudgeMs + 250)}
+                  aria-label="Captions 0.25s later"
+                  className="rounded-full bg-[var(--surface-sunken)] px-2 py-0.5 text-[var(--ink-secondary)] active:scale-95"
+                >
+                  +0.25s
+                </button>
+              </div>
+            )}
+          </div>
         )}
 
         {/* Inline Auto-Rewind Undo Feedback */}
@@ -487,8 +543,12 @@ export function NowPlayingView() {
           </button>
           <button
             type="button"
-            onClick={() => openSheet('subai', 'transcript')}
-            className="flex h-12 flex-col items-center justify-center gap-0.5 rounded-full text-[11px] font-semibold text-[var(--ink-primary)] transition active:bg-[var(--accent-soft)]"
+            {...ccHandlers}
+            aria-pressed={subtitleOverlayOpen}
+            aria-label="Toggle live captions (hold to open transcript)"
+            className={`flex h-12 flex-col items-center justify-center gap-0.5 rounded-full text-[11px] font-semibold transition active:bg-[var(--accent-soft)] ${
+              subtitleOverlayOpen ? 'bg-[var(--accent-soft)] text-[var(--accent)] ring-1 ring-[var(--accent)]/40' : 'text-[var(--ink-primary)]'
+            }`}
           >
             <Captions className="h-4 w-4 shrink-0" />
             <span className="leading-none">{subLangLabel}</span>
@@ -499,7 +559,7 @@ export function NowPlayingView() {
             className="flex h-12 flex-col items-center justify-center gap-0.5 rounded-full text-[11px] font-semibold text-[var(--accent)] transition active:bg-[var(--accent-soft)]"
           >
             <Sparkles className="h-4 w-4 shrink-0" />
-            <span className="leading-none">Ask AI</span>
+            <span className="leading-none">Ask Book</span>
           </button>
           <button
             type="button"

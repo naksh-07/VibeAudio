@@ -403,6 +403,51 @@ export async function importEbookBundle(
     };
   }
 
+  if (lower.endsWith('.txt') || file.type === 'text/plain') {
+    if (file.size > MAX_OUTER_JSON_BYTES) {
+      throw new Error('Text ebook exceeds 15 MB safety cap');
+    }
+    const rawText = (await file.text()).replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
+    const isKruti = looksLikeKrutiDev(rawText.slice(0, 12_000));
+    const hasDev = /[\u0900-\u097F]/.test(rawText.slice(0, 12_000));
+    const lang: EbookLang = preferredLang || (isKruti || hasDev || lower.includes('hindi') ? 'hi' : 'en');
+    const blocks = rawText.split(/\n{2,}/).map((b) => b.trim()).filter(Boolean);
+    const chapters: EbookChapter[] = [];
+    let current: EbookChapter | null = null;
+    for (const block of blocks) {
+      const converted = isKruti ? krutiDevToUnicode(block) : block;
+      const firstLine = converted.split('\n')[0].trim();
+      const chNum = firstLine.length <= 96 ? matchChapterNumber(firstLine) : null;
+      if (chNum !== null && (!current || chNum > current.chapterNum)) {
+        if (current) chapters.push(current);
+        current = { chapterNum: chNum, title: firstLine, sentences: [] };
+        const rest = converted.split('\n').slice(1).join(' ').replace(/\s+/g, ' ').trim();
+        if (rest) current.sentences.push(...splitIntoSentences(rest, current.chapterNum, undefined, `txt_${lang}`));
+        continue;
+      }
+      if (!current) {
+        current = { chapterNum: 1, title: fallbackTitle, sentences: [] };
+      }
+      const flat = converted.replace(/\s+/g, ' ').trim();
+      if (flat) current.sentences.push(...splitIntoSentences(flat, current.chapterNum, undefined, `txt_${lang}`));
+    }
+    if (current) chapters.push(current);
+    return {
+      doc: {
+        id: `${bookId}:${lang}`,
+        bookId,
+        lang,
+        format: 'json',
+        title: fallbackTitle,
+        author: fallbackAuthor,
+        sourceName: isKruti ? `${file.name} (Unicode converted)` : file.name,
+        chapters,
+        updatedAt: new Date().toISOString()
+      },
+      syncMap: null
+    };
+  }
+
   if (lower.endsWith('.pdf')) {
     if (file.size > MAX_OUTER_EBOOK_BYTES) {
       throw new Error('PDF file exceeds 50 MB safety cap');
@@ -452,7 +497,7 @@ export async function importEbookBundle(
     } finally {
       await loadingTask.destroy();
     }
-    const sample = rawPages.slice(0, 8).map((p) => p.text).join(' ');
+    const sample = rawPages.slice(0, 15).map((p) => p.text).join(' ');
     const isKruti = looksLikeKrutiDev(sample);
     const hasDev = /[\u0900-\u097F]/.test(sample);
     const lang: EbookLang = preferredLang || (isKruti || hasDev || lower.includes('hindi') ? 'hi' : 'en');
@@ -547,7 +592,7 @@ export async function importEbookBundle(
     };
   }
 
-  throw new Error('Unsupported ebook format (use .epub, .pdf, or .ebook.json)');
+  throw new Error('Unsupported ebook format (use .epub, .pdf, .txt, or .ebook.json)');
 }
 
 export async function importSyncMapFile(file: File, bookId: string, lang: EbookLang): Promise<EbookSyncMap> {

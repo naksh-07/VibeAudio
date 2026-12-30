@@ -55,6 +55,7 @@ class Media3AudioPlugin : Plugin() {
     private var pendingRules: (() -> Unit)? = null
     private var pendingSleep: (() -> Unit)? = null
     private var currentErrorMsg: String? = null
+    @Volatile private var fastSyncPolling: Boolean = false
 
     private fun flushPendingServiceCommands() {
         if (Media3AudioService.instance == null) return
@@ -216,11 +217,47 @@ class Media3AudioPlugin : Plugin() {
                 }
                 val p = activePlayer()
                 if (p != null && p.isPlaying) emitPlaybackState()
-                mainHandler.postDelayed(this, 750L)
+                val intervalMs = if (fastSyncPolling) 250L else 750L
+                mainHandler.postDelayed(this, intervalMs)
             }
         }
         progressTickRunnable = runnable
-        mainHandler.postDelayed(runnable, 750L)
+        mainHandler.postDelayed(runnable, if (fastSyncPolling) 250L else 750L)
+    }
+
+    @PluginMethod
+    fun setFastSyncPolling(call: PluginCall) {
+        val enabled = call.getBoolean("enabled", false) ?: false
+        fastSyncPolling = enabled
+        mainHandler.post {
+            if (isResumed) {
+                progressTickRunnable?.let { mainHandler.removeCallbacks(it) }
+                progressTickRunnable = null
+                startProgressLoop()
+            }
+            call.resolve(JSObject().put("ok", true))
+        }
+    }
+
+    private fun detectAudioRoute(): String {
+        return try {
+            val am = context.getSystemService(Context.AUDIO_SERVICE) as? android.media.AudioManager ?: return "speaker"
+            val outs = am.getDevices(android.media.AudioManager.GET_DEVICES_OUTPUTS)
+            for (d in outs) {
+                when (d.type) {
+                    android.media.AudioDeviceInfo.TYPE_BLE_HEADSET,
+                    android.media.AudioDeviceInfo.TYPE_BLE_SPEAKER -> return "bt_le"
+                    android.media.AudioDeviceInfo.TYPE_BLUETOOTH_A2DP,
+                    android.media.AudioDeviceInfo.TYPE_BLUETOOTH_SCO -> return "bt_a2dp"
+                    android.media.AudioDeviceInfo.TYPE_WIRED_HEADSET,
+                    android.media.AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
+                    android.media.AudioDeviceInfo.TYPE_USB_HEADSET -> return "wired"
+                }
+            }
+            "speaker"
+        } catch (_: Throwable) {
+            "speaker"
+        }
     }
 
     override fun handleOnPause() {
@@ -258,6 +295,9 @@ class Media3AudioPlugin : Plugin() {
             put("speed", p.playbackParameters.speed.toDouble())
             put("bookId", currentBookId)
             put("chapterIndex", currentChapterIndex)
+            put("wallClockMs", System.currentTimeMillis())
+            put("audioRoute", detectAudioRoute())
+            put("skippedSilenceMs", Media3AudioService.instance?.getTotalSkippedSilenceMs() ?: 0L)
         })
     }
 
@@ -550,7 +590,8 @@ class Media3AudioPlugin : Plugin() {
                     svc.sleepEndHHMM = sleepSchedule.getString("endHHMM") ?: "06:30"
                     svc.sleepOffInAuto = sleepSchedule.optBoolean("offInAuto", false)
                 }
-                svc.player?.skipSilenceEnabled = skipSilence != "off"
+                svc.player?.skipSilenceEnabled = false
+                svc.setSmartSpeedLevel(skipSilence)
             }
         }
         mainHandler.post {

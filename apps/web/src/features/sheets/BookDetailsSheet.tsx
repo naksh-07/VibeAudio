@@ -386,7 +386,11 @@ export function BookDetailsSheet() {
                     });
                     if (res.ok) {
                       await updateBookMetadata(book.bookId, { title, author, narrator, series, description });
-                      showToast('Tags written to audio file');
+                      showToast(
+                        book.chapters.length > 1
+                          ? `Tags written to Track 1 of ${book.chapters.length}`
+                          : 'Tags written to audio file'
+                      );
                       setEditing(false);
                     } else {
                       showToast(res.reason || 'Tag write failed');
