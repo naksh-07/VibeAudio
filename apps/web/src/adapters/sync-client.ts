@@ -15,7 +15,8 @@ import {
 } from '@vibeaudio/core';
 import { db, getSetting, setSetting, type SubtitleTrackRecord } from './local-db.ts';
 
-export const DEFAULT_SYNC_API_URL = 'https://vibeaudio-sync-api.riyasaksena502.workers.dev';
+export const DEFAULT_SYNC_API_URL =
+  ((import.meta as { env?: Record<string, string | undefined> }).env?.VITE_SYNC_API_URL || '').trim();
 
 const SENSITIVE_SETTINGS_KEYS = new Set([
   'syncPasskey',
@@ -35,7 +36,7 @@ const MAX_ANNOTATION_CHUNK_BYTES = 190 * 1024;
 const MAX_ANNOTATION_ITEMS_PER_CHUNK = 500;
 const utf8Encoder = new TextEncoder();
 
-function classifyHost(hostname: string): 'public' | 'private_lan' | 'blocked_special' {
+export function classifyHost(hostname: string): 'public' | 'private_lan' | 'blocked_special' {
   const h = hostname.trim().replace(/\.$/, '').toLowerCase();
   if (!h) return 'blocked_special';
   if (h === 'localhost' || h.endsWith('.local')) return 'private_lan';
@@ -546,18 +547,20 @@ export async function restorePortableBackup(
     [db.progress, db.bookmarks, db.characters, db.sessions, db.bookRules, db.subtitles, db.ebooks, db.ebookSyncMaps, db.history, db.servers, db.syncQueue, db.settings],
     async () => {
       if (mode === 'replace') {
-        await Promise.all([
+        const clears: Promise<unknown>[] = [
           db.progress.clear(),
           db.bookmarks.clear(),
           db.characters.clear(),
           db.sessions.clear(),
-          db.bookRules.clear(),
-          db.subtitles.clear(),
-          db.ebooks.clear(),
-          db.ebookSyncMaps.clear(),
-          db.history.clear(),
           db.syncQueue.clear()
-        ]);
+        ];
+        // Only clear optional tables actually present in this backup payload (protects imported ebooks/SRTs on minimal backups)
+        if (Array.isArray(payload.bookRules)) clears.push(db.bookRules.clear());
+        if (Array.isArray(payload.subtitles)) clears.push(db.subtitles.clear());
+        if (Array.isArray(payload.ebooks)) clears.push(db.ebooks.clear());
+        if (Array.isArray(payload.ebookSyncMaps)) clears.push(db.ebookSyncMaps.clear());
+        if (Array.isArray(payload.history)) clears.push(db.history.clear());
+        await Promise.all(clears);
       }
       if (progRows.length) {
         if (mode === 'merge') {

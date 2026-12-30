@@ -219,7 +219,7 @@ class VibeDownloaderPlugin : Plugin() {
     @PluginMethod
     fun enqueueChapter(call: PluginCall) {
         val bookId = call.getString("bookId") ?: return call.reject("Missing bookId")
-        val chapterIndex = call.getInt("chapterIndex", 0) ?: 0
+        val chapterIndex = call.optIntSafe("chapterIndex", 0)
         val url = call.getString("url") ?: return call.reject("Missing url")
         val requestedName = call.getString("fileName") ?: "${bookId}_${chapterIndex}.mp3"
 
@@ -355,7 +355,7 @@ class VibeDownloaderPlugin : Plugin() {
     @PluginMethod
     fun cancelChapterDownload(call: PluginCall) {
         val bookId = call.getString("bookId") ?: return call.resolve(JSObject().put("ok", false))
-        val chapterIndex = call.getInt("chapterIndex", 0) ?: 0
+        val chapterIndex = call.optIntSafe("chapterIndex", 0)
         val safeBook = sanitizeSegment(bookId, "") ?: return call.resolve(JSObject().put("ok", false))
         val dlKey = "$safeBook:$chapterIndex"
         cancelledKeys.add(dlKey)
@@ -366,7 +366,7 @@ class VibeDownloaderPlugin : Plugin() {
     @PluginMethod
     fun deleteChapterFile(call: PluginCall) {
         val bookId = call.getString("bookId") ?: return call.resolve(JSObject().put("deleted", false))
-        val chapterIndex = call.getInt("chapterIndex", 0) ?: 0
+        val chapterIndex = call.optIntSafe("chapterIndex", 0)
         val dir = resolveSafeBookDir(bookId) ?: return call.resolve(JSObject().put("deleted", false))
         val dlKey = "${dir.name}:$chapterIndex"
         cancelledKeys.add(dlKey)
@@ -423,7 +423,7 @@ class VibeDownloaderPlugin : Plugin() {
         val maxBytes = call.optLongSafe("maxBytes", 4L * 1024L * 1024L * 1024L)
         val rawProtectBook = call.getString("protectBookId", "") ?: ""
         val protectBookDirName = if (rawProtectBook.isNotBlank()) sanitizeSegment(rawProtectBook, "") ?: "" else ""
-        val protectChIdx = call.getInt("protectChapterIndex", -1) ?: -1
+        val protectChIdx = call.optIntSafe("protectChapterIndex", -1)
         scope.launch {
             cacheMutex.withLock {
                 val root = offlineRoot()

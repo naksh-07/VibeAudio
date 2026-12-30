@@ -6,6 +6,7 @@ import {
   type RepeatMode,
   type SkipSilenceLevel
 } from '@vibeaudio/core';
+import { useShallow } from 'zustand/react/shallow';
 import { StudioEqualizer, SpeedRuler, VibeToggle } from '../../components/StudioControls.tsx';
 import { VibeSelect } from '../../components/VibeSelect.tsx';
 import { useVibeStore } from '../../stores/useVibeStore.ts';
@@ -26,7 +27,24 @@ export function AudioStudioSheet() {
     saveCustomEqPreset,
     setBookRules,
     openSheet
-  } = useVibeStore();
+  } = useVibeStore(
+    useShallow((s) => ({
+      sheetSubTab: s.sheetSubTab,
+      currentBook: s.currentBook,
+      positionMs: s.positionMs,
+      durationMs: s.durationMs,
+      playbackSpeed: s.playbackSpeed,
+      effects: s.effects,
+      bookRulesMap: s.bookRulesMap,
+      setSpeed: s.setSpeed,
+      toggleSpeedSwap: s.toggleSpeedSwap,
+      setEffects: s.setEffects,
+      applyEqPreset: s.applyEqPreset,
+      saveCustomEqPreset: s.saveCustomEqPreset,
+      setBookRules: s.setBookRules,
+      openSheet: s.openSheet
+    }))
+  );
 
   const [tab, setTab] = useState<'voice' | 'eq' | 'res'>(
     sheetSubTab === 'eq' ? 'eq' : sheetSubTab === 'res' ? 'res' : 'voice'
@@ -132,7 +150,7 @@ export function AudioStudioSheet() {
                 step={1}
                 value={effects.volumeBoostDb}
                 onChange={(e) => setEffects({ volumeBoostDb: Number(e.target.value) })}
-                className="w-full accent-[var(--accent)]"
+                className="va-range"
                 aria-label="Volume boost dB"
               />
             </div>
@@ -160,7 +178,7 @@ export function AudioStudioSheet() {
                     role="tab"
                     aria-selected={effects.skipSilence === lvl}
                     onClick={() => setEffects({ skipSilence: lvl })}
-                    className={`min-h-[36px] flex-1 rounded-full text-[11.5px] font-semibold capitalize transition ${
+                    className={`min-h-[44px] flex-1 rounded-full text-[11.5px] font-semibold capitalize transition ${
                       effects.skipSilence === lvl
                         ? 'bg-[var(--surface-elevated)] text-[var(--ink-primary)] shadow-sm'
                         : 'text-[var(--ink-secondary)]'
@@ -221,7 +239,7 @@ export function AudioStudioSheet() {
                 <button
                   type="button"
                   onClick={() => openSheet('models')}
-                  className="rounded-full bg-[var(--accent-soft)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--accent)]"
+                  className="min-h-[36px] rounded-full bg-[var(--accent-soft)] px-3.5 text-[11.5px] font-semibold text-[var(--accent)]"
                 >
                   Models
                 </button>

@@ -7,14 +7,17 @@ import androidx.media3.common.util.UnstableApi
 import com.vibeaudio.app.ai.VibeAiPlugin
 import java.nio.ByteBuffer
 import java.util.concurrent.atomic.AtomicLong
+import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sqrt
 
 /**
  * Custom Media3 BaseAudioProcessor for audiobook mastering without OEM audiofx quirks:
- * - Proportional Smart Speed pause compression (`off` | `gentle` | `normal` | `aggressive`) with real `skippedSilenceMs` counter
+ * - Frame-based proportional Smart Speed pause compression (`off` | `gentle` | `normal` | `aggressive`)
+ *   skipping contiguous 20 ms silence frames with raised-cosine splice crossfade (zero sample decimation aliasing/clicks)
  * - Mono downmix (L+R)/2
  * - Smooth L/R stereo balance (-1.0 .. +1.0)
  * - Lock-free XorShift32 ultra-low-level keepalive noise (-72 dBFS) preventing BT A2DP word clipping on mono & stereo
@@ -32,11 +35,20 @@ class VibeAudioProcessor : BaseAudioProcessor() {
     @Volatile private var config: Config = Config()
     private val skippedSilenceSamples = AtomicLong(0L)
     @Volatile private var activeSampleRate: Int = 44_100
+    // 20 ms frame-based Smart Speed state (eliminates per-sample decimation aliasing & clicks)
+    private var smartFrameSize = 882
+    private var smartFadeLen = 264 // ~6 ms raised-cosine crossfade across splice boundaries
+    private var smartFrameL = FloatArray(882)
+    private var smartFrameR = FloatArray(882)
+    private var smartFramePos = 0
     private var smartFrameAccumSq = 0.0
-    private var smartFrameCount = 0
-    private var silenceRunFrames = 0
-    private var keepPauseRatio = 1f
-    private var skipResidue = 0f
+    private var smartSilenceRunFrames = 0
+    private var smartKeepRatio = 1f
+    private var smartSkipAccum = 0f
+    private var smartJustSkipped = false
+    private var smartLastTailL = 0f
+    private var smartLastTailR = 0f
+    private var smartHasTail = false
     private var pinkState: Float = 0f
     private var rngState: Int = 0x5A3C7E19
     private var slowDenoiseStreak: Int = 0
@@ -110,9 +122,47 @@ class VibeAudioProcessor : BaseAudioProcessor() {
         denoiseBypassedUntilNanos = System.nanoTime() + backoffSec * 1_000_000_000L
     }
 
-    private fun shouldKeepSmartSample(absMonoNorm: Float, level: String, sampleRate: Int): Boolean {
-        if (level == "off") return true
-        // Threshold (linear RMS), minimum natural pause before compressing, and fraction of excess pause dropped
+    private fun resetSmartFrameState(sampleRate: Int) {
+        smartFrameSize = (sampleRate / 50).coerceAtLeast(160) // 20 ms contiguous analysis frame
+        smartFadeLen = (sampleRate * 6 / 1000).coerceIn(32, smartFrameSize / 2) // 6 ms cosine crossfade
+        if (smartFrameL.size != smartFrameSize) {
+            smartFrameL = FloatArray(smartFrameSize)
+            smartFrameR = FloatArray(smartFrameSize)
+        }
+        smartFramePos = 0
+        smartFrameAccumSq = 0.0
+        smartSilenceRunFrames = 0
+        smartKeepRatio = 1f
+        smartSkipAccum = 0f
+        smartJustSkipped = false
+        smartLastTailL = 0f
+        smartLastTailR = 0f
+        smartHasTail = false
+    }
+
+    private fun emitSample(out: ByteBuffer, left: Float, right: Float, isStereo: Boolean, addKeepalive: Boolean) {
+        var l = left
+        var r = right
+        if (addKeepalive) {
+            val white = nextNoiseSample()
+            pinkState = 0.92f * pinkState + 0.08f * white
+            l += pinkState
+            r += pinkState
+        }
+        out.putShort(min(32767f, max(-32768f, l)).toInt().toShort())
+        if (isStereo) {
+            out.putShort(min(32767f, max(-32768f, r)).toInt().toShort())
+        }
+    }
+
+    /** Evaluates one complete 20 ms frame: keeps speech/natural pauses or skips whole silence frames with cosine splice. */
+    private fun flushSmartFrame(out: ByteBuffer, level: String, isStereo: Boolean, addKeepalive: Boolean) {
+        val count = smartFramePos
+        if (count <= 0) return
+        val rms = sqrt(smartFrameAccumSq / count)
+        smartFramePos = 0
+        smartFrameAccumSq = 0.0
+
         val threshold: Double
         val minPauseMs: Int
         val dropFraction: Float
@@ -120,49 +170,76 @@ class VibeAudioProcessor : BaseAudioProcessor() {
             "gentle" -> { threshold = 0.0079; minPauseMs = 380; dropFraction = 0.45f }   // ~-42 dBFS
             "normal" -> { threshold = 0.0126; minPauseMs = 280; dropFraction = 0.65f }   // ~-38 dBFS
             "aggressive" -> { threshold = 0.0200; minPauseMs = 200; dropFraction = 0.80f } // ~-34 dBFS
-            else -> return true
+            else -> { threshold = 0.0; minPauseMs = Int.MAX_VALUE; dropFraction = 0f }
         }
-        val windowSamples = (sampleRate / 100).coerceAtLeast(80) // 10 ms RMS analysis window
-        smartFrameAccumSq += (absMonoNorm * absMonoNorm).toDouble()
-        smartFrameCount += 1
-        if (smartFrameCount >= windowSamples) {
-            val rms = sqrt(smartFrameAccumSq / smartFrameCount)
-            smartFrameAccumSq = 0.0
-            smartFrameCount = 0
-            if (rms < threshold) {
-                silenceRunFrames += 1
-                val minFrames = (minPauseMs / 10).coerceAtLeast(10)
-                keepPauseRatio = if (silenceRunFrames > minFrames) {
-                    // Progressive compression: longer pauses compress slightly harder toward dropFraction
-                    val extra = ((silenceRunFrames - minFrames) / 30f).coerceIn(0f, 1f)
-                    1f - (dropFraction * (0.5f + 0.5f * extra))
-                } else {
-                    1f
-                }
+
+        val isFullFrame = count == smartFrameSize
+        val keepFrame: Boolean
+        if (isFullFrame && rms < threshold) {
+            smartSilenceRunFrames += 1
+            val minFrames = (minPauseMs / 20).coerceAtLeast(5)
+            smartKeepRatio = if (smartSilenceRunFrames > minFrames) {
+                val extra = ((smartSilenceRunFrames - minFrames) / 15f).coerceIn(0f, 1f)
+                1f - (dropFraction * (0.5f + 0.5f * extra))
             } else {
-                silenceRunFrames = 0
-                keepPauseRatio = 1f
-                skipResidue = 0f
+                1f
             }
-        }
-        if (keepPauseRatio >= 0.999f) return true
-        skipResidue += keepPauseRatio
-        return if (skipResidue >= 1f) {
-            skipResidue -= 1f
-            true
+            if (smartKeepRatio >= 0.999f) {
+                keepFrame = true
+            } else {
+                smartSkipAccum += smartKeepRatio
+                if (smartSkipAccum >= 1f) {
+                    smartSkipAccum -= 1f
+                    keepFrame = true
+                } else {
+                    keepFrame = false
+                }
+            }
         } else {
-            skippedSilenceSamples.incrementAndGet()
-            false
+            smartSilenceRunFrames = 0
+            smartKeepRatio = 1f
+            smartSkipAccum = 0f
+            keepFrame = true
+        }
+
+        if (!keepFrame) {
+            skippedSilenceSamples.addAndGet(count.toLong())
+            smartJustSkipped = true
+            return
+        }
+
+        val fade = if (smartJustSkipped && smartHasTail) min(smartFadeLen, count) else 0
+        for (i in 0 until count) {
+            var l = smartFrameL[i]
+            var r = smartFrameR[i]
+            if (i < fade) {
+                // Raised-cosine splice from previous kept tail into resumed frame (zero click/step)
+                val w = (0.5 * (1.0 - cos(PI * i / fade.coerceAtLeast(1)))).toFloat()
+                l = smartLastTailL * (1f - w) + l * w
+                r = smartLastTailR * (1f - w) + r * w
+            }
+            emitSample(out, l, r, isStereo, addKeepalive)
+        }
+        smartLastTailL = smartFrameL[count - 1]
+        smartLastTailR = smartFrameR[count - 1]
+        smartHasTail = true
+        smartJustSkipped = false
+    }
+
+    private fun pushSmartSample(out: ByteBuffer, left: Float, right: Float, level: String, isStereo: Boolean, addKeepalive: Boolean) {
+        val norm = (if (isStereo) max(abs(left), abs(right)) else abs(left)) / 32768f
+        smartFrameL[smartFramePos] = left
+        smartFrameR[smartFramePos] = right
+        smartFrameAccumSq += (norm * norm).toDouble()
+        smartFramePos += 1
+        if (smartFramePos >= smartFrameSize) {
+            flushSmartFrame(out, level, isStereo, addKeepalive)
         }
     }
 
     override fun onFlush() {
         pinkState = 0f
-        smartFrameAccumSq = 0.0
-        smartFrameCount = 0
-        silenceRunFrames = 0
-        keepPauseRatio = 1f
-        skipResidue = 0f
+        resetSmartFrameState(activeSampleRate)
         VibeAiPlugin.activeDenoiser?.resetFilterState()
     }
 
@@ -173,12 +250,20 @@ class VibeAudioProcessor : BaseAudioProcessor() {
         activeSampleRate = inputAudioFormat.sampleRate.coerceAtLeast(8_000)
         resetDenoiseBypass()
         pinkState = 0f
-        smartFrameAccumSq = 0.0
-        smartFrameCount = 0
-        silenceRunFrames = 0
-        keepPauseRatio = 1f
-        skipResidue = 0f
+        resetSmartFrameState(activeSampleRate)
         return inputAudioFormat
+    }
+
+    override fun onQueueEndOfStream() {
+        // Flush any partial trailing Smart Speed frame cleanly when stream finishes
+        if (smartFramePos > 0) {
+            val snap = config
+            val channels = inputAudioFormat.channelCount
+            val isStereo = channels == 2
+            val out = replaceOutputBuffer(smartFramePos * (if (isStereo) 4 else 2))
+            flushSmartFrame(out, "off", isStereo, snap.antiBtClipEnabled && snap.isBluetoothActive)
+            out.flip()
+        }
     }
 
     override fun queueInput(inputBuffer: ByteBuffer) {
@@ -199,7 +284,9 @@ class VibeAudioProcessor : BaseAudioProcessor() {
         val useSmart = snap.smartSpeedLevel != "off"
         val applyStereo = channels == 2 && (snap.monoEnabled || abs(snap.balance) > 0.02f)
 
-        val out = replaceOutputBuffer(remaining)
+        val bytesPerFrame = if (channels == 2) 4 else 2
+        val extraFrameBytes = if (useSmart) smartFrameSize * bytesPerFrame else 0
+        val out = replaceOutputBuffer(remaining + extraFrameBytes)
         if (!addKeepalive && !applyStereo && !useDenoise && !useSmart) {
             out.put(inputBuffer)
             out.flip()
@@ -225,30 +312,25 @@ class VibeAudioProcessor : BaseAudioProcessor() {
                     slowDenoiseStreak = 0
                 }
                 for (i in 0 until frameCount) {
-                    var sample = (if (i < cleaned.size) cleaned[i] else pcmF[i]) * 32768f
-                    if (useSmart && !shouldKeepSmartSample(abs(sample) / 32768f, snap.smartSpeedLevel, activeSampleRate)) {
-                        continue
+                    val sample = (if (i < cleaned.size) cleaned[i] else pcmF[i]) * 32768f
+                    if (useSmart) {
+                        pushSmartSample(out, sample, sample, snap.smartSpeedLevel, isStereo = false, addKeepalive = addKeepalive)
+                    } else {
+                        emitSample(out, sample, sample, isStereo = false, addKeepalive = addKeepalive)
                     }
-                    if (addKeepalive) {
-                        val white = nextNoiseSample()
-                        pinkState = 0.92f * pinkState + 0.08f * white
-                        sample += pinkState
-                    }
-                    out.putShort(min(32767f, max(-32768f, sample)).toInt().toShort())
                 }
             } else {
                 while (inputBuffer.remaining() >= 2) {
-                    var sample = inputBuffer.short.toFloat()
-                    if (useSmart && !shouldKeepSmartSample(abs(sample) / 32768f, snap.smartSpeedLevel, activeSampleRate)) {
-                        continue
+                    val sample = inputBuffer.short.toFloat()
+                    if (useSmart) {
+                        pushSmartSample(out, sample, sample, snap.smartSpeedLevel, isStereo = false, addKeepalive = addKeepalive)
+                    } else {
+                        emitSample(out, sample, sample, isStereo = false, addKeepalive = addKeepalive)
                     }
-                    if (addKeepalive) {
-                        val white = nextNoiseSample()
-                        pinkState = 0.92f * pinkState + 0.08f * white
-                        sample += pinkState
-                    }
-                    out.putShort(min(32767f, max(-32768f, sample)).toInt().toShort())
                 }
+            }
+            if (!useSmart && smartFramePos > 0) {
+                flushSmartFrame(out, "off", isStereo = false, addKeepalive = addKeepalive)
             }
             if (inputBuffer.hasRemaining()) out.put(inputBuffer)
             out.flip()
@@ -323,21 +405,15 @@ class VibeAudioProcessor : BaseAudioProcessor() {
                 left *= leftGain
                 right *= rightGain
 
-                if (useSmart && !shouldKeepSmartSample(max(abs(left), abs(right)) / 32768f, snap.smartSpeedLevel, activeSampleRate)) {
-                    idx += 1
-                    continue
+                if (useSmart) {
+                    pushSmartSample(out, left, right, snap.smartSpeedLevel, isStereo = true, addKeepalive = addKeepalive)
+                } else {
+                    emitSample(out, left, right, isStereo = true, addKeepalive = addKeepalive)
                 }
-
-                if (addKeepalive) {
-                    val white = nextNoiseSample()
-                    pinkState = 0.92f * pinkState + 0.08f * white
-                    left += pinkState
-                    right += pinkState
-                }
-
-                out.putShort(min(32767f, max(-32768f, left)).toInt().toShort())
-                out.putShort(min(32767f, max(-32768f, right)).toInt().toShort())
                 idx += 1
+            }
+            if (!useSmart && smartFramePos > 0) {
+                flushSmartFrame(out, "off", isStereo = true, addKeepalive = addKeepalive)
             }
             if (inputBuffer.hasRemaining()) out.put(inputBuffer)
             out.flip()

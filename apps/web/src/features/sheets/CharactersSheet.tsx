@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { formatTimecode } from '@vibeaudio/core';
 import { FileDown, Import, Trash2 } from 'lucide-react';
+import { useShallow } from 'zustand/react/shallow';
 import { VibeSelect } from '../../components/VibeSelect.tsx';
 import { downloadBlob } from '../../domain/download-blob.ts';
 import { useVibeStore } from '../../stores/useVibeStore.ts';
@@ -19,7 +20,22 @@ export function CharactersSheet() {
     openBook,
     closeSheet,
     showToast
-  } = useVibeStore();
+  } = useVibeStore(
+    useShallow((s) => ({
+      currentBook: s.currentBook,
+      currentChapterIndex: s.currentChapterIndex,
+      localBooks: s.localBooks,
+      catalog: s.catalog,
+      charactersMap: s.charactersMap,
+      addCharacter: s.addCharacter,
+      deleteCharacter: s.deleteCharacter,
+      importCharactersFromBook: s.importCharactersFromBook,
+      exportSabpXmlForBook: s.exportSabpXmlForBook,
+      openBook: s.openBook,
+      closeSheet: s.closeSheet,
+      showToast: s.showToast
+    }))
+  );
 
   const [charName, setCharName] = useState('');
   const [charNote, setCharNote] = useState('');

@@ -81,7 +81,7 @@ npm run v2:dev
 # Typecheck web app + Cloudflare sync-api worker
 npm run v2:typecheck
 
-# Run Vitest unit suite (apps/web + packages/core)
+# Run Vitest unit suites (apps/web + packages/core + packages/sync-api)
 npm run v2:test
 
 # Production build of apps/web
@@ -91,7 +91,7 @@ npm run v2:build
 npm run v2:android:sync
 ```
 
-> **Android Build Note:** After running `npm run v2:android:sync`, open `apps/android/` in Android Studio or run `./gradlew assembleDebug` inside `apps/android/` to build the `arm64-v8a` APK (`com.vibeaudio.app`, `v4.2.0`).
+> **Android Build Note:** After running `npm run v2:android:sync`, open `apps/android/` in Android Studio or run `./gradlew :app:assembleDebug :app:assembleRelease` inside `apps/android/`. Release builds now ship **R8 minified + resource-shrunk** (`62.72 MB` vs `75.87 MB` debug APK for `arm64-v8a`, `com.vibeaudio.app`, `v4.2.0`). Optional cloud sync API URL is configured via `VITE_SYNC_API_URL` (see [`.env.example`](./.env.example)).
 
 ---
 

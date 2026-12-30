@@ -3,6 +3,7 @@ import { Download, FileDown, Image as ImageIcon, Play, Trash2, Upload, Wand2 } f
 import { isAndroidNative, SafLibrary, vibeToolsAdapter } from '../../adapters/capacitor-native-adapter.ts';
 import { lookupOpenLibraryMetadata, type EnrichedBookPreview } from '../../adapters/metadata-enrichment.ts';
 import { downloadBlob } from '../../domain/download-blob.ts';
+import { useShallow } from 'zustand/react/shallow';
 import { HardcoverJacket } from '../../components/HardcoverJacket.tsx';
 import { useVibeStore } from '../../stores/useVibeStore.ts';
 
@@ -24,7 +25,26 @@ export function BookDetailsSheet() {
     exportSabpXmlForBook,
     importSabpXmlForBook,
     showToast
-  } = useVibeStore();
+  } = useVibeStore(
+    useShallow((s) => ({
+      activeBookDetailId: s.activeBookDetailId,
+      currentBook: s.currentBook,
+      localBooks: s.localBooks,
+      catalog: s.catalog,
+      progressMap: s.progressMap,
+      offlineMap: s.offlineMap,
+      openBook: s.openBook,
+      closeSheet: s.closeSheet,
+      downloadChapter: s.downloadChapter,
+      deleteOfflineBook: s.deleteOfflineBook,
+      updateBookMetadata: s.updateBookMetadata,
+      setManualBookStatus: s.setManualBookStatus,
+      addToQueue: s.addToQueue,
+      exportSabpXmlForBook: s.exportSabpXmlForBook,
+      importSabpXmlForBook: s.importSabpXmlForBook,
+      showToast: s.showToast
+    }))
+  );
 
   const book =
     [...localBooks, ...catalog].find((b) => b.bookId === activeBookDetailId) ?? currentBook;

@@ -32,6 +32,7 @@ import { buildPortableBackup, isValidServerUrl, restorePortableBackup } from '..
 import { BackupPreviewCard, isValidBackupShape } from '../../components/BackupPreviewCard.tsx';
 import { VibeToggle } from '../../components/StudioControls.tsx';
 import { VibeSelect } from '../../components/VibeSelect.tsx';
+import { useShallow } from 'zustand/react/shallow';
 import { useVibeStore } from '../../stores/useVibeStore.ts';
 
 const TASKER_INTENTS = [
@@ -99,7 +100,25 @@ export function PowerToolsSheet({ mode }: { mode: 'opus' | 'integrations' | 'bac
     importSabpXmlForBook,
     reloadFromDb,
     showToast
-  } = useVibeStore();
+  } = useVibeStore(
+    useShallow((s) => ({
+      effects: s.effects,
+      currentBook: s.currentBook,
+      currentChapterIndex: s.currentChapterIndex,
+      positionMs: s.positionMs,
+      durationMs: s.durationMs,
+      offlineMap: s.offlineMap,
+      safFolders: s.safFolders,
+      setEffects: s.setEffects,
+      openBook: s.openBook,
+      persistExternalBook: s.persistExternalBook,
+      closeSheet: s.closeSheet,
+      exportSabpXmlForBook: s.exportSabpXmlForBook,
+      importSabpXmlForBook: s.importSabpXmlForBook,
+      reloadFromDb: s.reloadFromDb,
+      showToast: s.showToast
+    }))
+  );
 
   const jsonRef = useRef<HTMLInputElement>(null);
   const xmlRef = useRef<HTMLInputElement>(null);
@@ -283,7 +302,7 @@ export function PowerToolsSheet({ mode }: { mode: 'opus' | 'integrations' | 'bac
               value={minBatteryPct}
               onChange={(e) => setMinBatteryPct(Number(e.target.value))}
               aria-label="Minimum battery percentage"
-              className="w-full accent-[var(--accent)]"
+              className="va-range"
             />
           </div>
 

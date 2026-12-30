@@ -938,8 +938,12 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
         !finishedHasBookmark &&
         state.offlineMap[`${finishedBookId}:${finishedChIdx}`]?.status === 'downloaded';
 
-      const deleteFinishedOffline = () => {
+      const deleteFinishedOffline = (requireChapterAdvance = false) => {
         if (!shouldAutoDelete || !finishedBookId) return;
+        const cur = get();
+        if (requireChapterAdvance && cur.currentBook?.bookId === finishedBookId && cur.currentChapterIndex === finishedChIdx) {
+          return;
+        }
         const key = `${finishedBookId}:${finishedChIdx}`;
         void (async () => {
           if (isAndroidNative()) {
@@ -969,7 +973,7 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
       }
       if (state.currentChapterIndex + 1 < state.currentBook.chapters.length) {
         state.changeChapter(state.currentChapterIndex + 1, true)
-          .then(() => deleteFinishedOffline())
+          .then(() => deleteFinishedOffline(true))
           .catch(() => {});
       } else if (rules?.repeatMode === 'book') {
         const limit = rules.repeatCount ?? 0;
@@ -988,6 +992,7 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
         } else {
           bookRepeatDone = 0;
           engine.pause().catch(() => {});
+          deleteFinishedOffline(false);
           state.showToast(`Completed ${limit} book repeat${limit === 1 ? '' : 's'}`);
         }
       } else if (state.queueBookIds.length > 0 && rules?.endOfBookAction !== 'library') {
@@ -1261,6 +1266,9 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
   },
 
   async reloadFromDb() {
+    // Stop active playback before resetting module runtime so native Media3 never plays a stale track behind restored UI
+    await engine.pause().catch(() => {});
+    set({ isPlaying: false });
     resetModuleRuntime();
     const [
       themePref,
@@ -1347,7 +1355,10 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
       : prevCur?.bookId || lastBookId;
     const matchedBook = targetBookId ? allKnown.find((b) => b.bookId === targetBookId) || null : null;
     const savedLastProg = matchedBook ? progressMap[matchedBook.bookId] : undefined;
-    const nextChapterIndex = matchedBook ? (savedLastProg?.chapterIndex ?? 0) : get().currentChapterIndex;
+    const rawChapterIndex = matchedBook ? (savedLastProg?.chapterIndex ?? 0) : get().currentChapterIndex;
+    const nextChapterIndex = matchedBook
+      ? (matchedBook.chapters.length > 0 ? Math.max(0, Math.min(matchedBook.chapters.length - 1, Math.floor(rawChapterIndex))) : 0)
+      : rawChapterIndex;
     const nextPositionMs = matchedBook ? (savedLastProg?.positionMs ?? 0) : get().positionMs;
     const nextDurationMs = matchedBook ? (savedLastProg?.durationMs ?? matchedBook.chapters[nextChapterIndex]?.durationMs ?? 0) : get().durationMs;
     const nextPlaybackSpeed = matchedBook ? (savedLastProg?.playbackSpeed ?? get().playbackSpeed) : get().playbackSpeed;

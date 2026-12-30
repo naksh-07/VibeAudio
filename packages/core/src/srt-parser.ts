@@ -156,10 +156,20 @@ export function searchSpoilerFreeCues(
   const focused = allTerms.filter((w) => !OFFLINE_STOPWORDS.has(w));
   const terms = focused.length > 0 ? focused : allTerms;
   if (!terms.length) return eligible.slice(-Math.max(1, limit));
+  const termRegexes = terms.map((t) => {
+    const esc = t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    return new RegExp(`(?<![\\p{L}\\p{M}\\p{N}])${esc}(?![\\p{L}\\p{M}\\p{N}])`, 'iu');
+  });
   return eligible
-    .filter((c) => {
-      const hay = c.text.toLowerCase();
-      return terms.some((t) => hay.includes(t));
+    .map((cue) => {
+      let score = 0;
+      for (const re of termRegexes) {
+        if (re.test(cue.text)) score += 1;
+      }
+      return { cue, score };
     })
-    .slice(0, Math.max(1, limit));
+    .filter((entry) => entry.score > 0)
+    .sort((a, b) => (b.score !== a.score ? b.score - a.score : b.cue.endMs - a.cue.endMs))
+    .slice(0, Math.max(1, limit))
+    .map((entry) => entry.cue);
 }

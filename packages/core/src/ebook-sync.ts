@@ -39,6 +39,8 @@ export interface SyncAnchorState {
   lastAnchorPosMs: number;
   pendingBackIdx: number;
   pendingBackHits: number;
+  lastCueText: string;
+  lastCueAtMs: number;
 }
 
 export interface ChapterSyncIndex {
@@ -54,7 +56,9 @@ export function createSyncAnchorState(): SyncAnchorState {
     lastScore: 0,
     lastAnchorPosMs: -1,
     pendingBackIdx: -1,
-    pendingBackHits: 0
+    pendingBackHits: 0,
+    lastCueText: '',
+    lastCueAtMs: -1
   };
 }
 
@@ -286,7 +290,7 @@ export function findActiveWordIndex(sentence: EbookSentence | undefined, positio
     }
   }
   if (hit >= 0 && safePos <= words[hit].endMs + 250) return hit;
-  return hit;
+  return -1;
 }
 
 /** Unicode-safe blended token Jaccard + char 3-gram similarity matcher inside a sliding sentence window. */
@@ -315,14 +319,16 @@ export function fuzzyMatchSentenceInWindow(
   return bestIdx >= 0 && bestScore >= minScore ? { index: bestIdx, score: bestScore } : null;
 }
 
-const RUNNING_HEADER_PREFIX_RE = /^\d{1,4}\s+[A-Z][A-Za-z'’.\s-]{2,36}(?=[‘“"'])/;
+const RUNNING_HEADER_PREFIX_RE = /^\d{1,4}\s+(?![a-z])(?:[A-Z][A-Za-z'’.-]*\s+){1,5}(?=[‘“"'])/;
+const PROSE_LEAD_WORD_RE = /^\d{1,4}\s+(?:minutes?|hours?|days?|weeks?|months?|years?|seconds?|pages?|chapters?|miles?|feet|yards?|percent|times|people|boys?|girls?|men|women|wizards?|muggles?|owls?)\b/i;
 
 /**
  * Strips stray leading PDF page-number running headers (e.g. `"72 Harry Potter ‘What?’"`)
- * for clean display/weighting without mutating sentence IDs or sync maps.
+ * while preserving narrative prose like `"10 minutes later Harry said, ‘Wait!’"`.
  */
 export function stripRunningHeaderNoise(text: string): string {
   const trimmed = (text || '').trim();
+  if (PROSE_LEAD_WORD_RE.test(trimmed)) return trimmed;
   const stripped = trimmed.replace(RUNNING_HEADER_PREFIX_RE, '').trim();
   return stripped.length >= 2 ? stripped : trimmed;
 }
@@ -513,14 +519,23 @@ export function findActiveSentence(
     if (match) {
       let chosenIdx = match.index;
       if (anchorState && anchorState.lastAnchorPosMs >= 0 && Math.abs(safePos - anchorState.lastAnchorPosMs) < 15_000) {
-        // Hysteresis: refuse sudden backward jump unless 2 consecutive hits or clear score margin (+0.15)
+        // Hysteresis: refuse sudden backward jump unless 2 DISTINCT cues (or >=1s apart) or clear score margin (+0.15)
         if (match.index < anchorState.lastIndex) {
           const marginOk = match.score >= anchorState.lastScore + 0.15;
-          if (anchorState.pendingBackIdx === match.index) {
-            anchorState.pendingBackHits += 1;
-          } else {
-            anchorState.pendingBackIdx = match.index;
-            anchorState.pendingBackHits = 1;
+          const normCue = liveCueText.trim().toLowerCase();
+          const isNewConfirmation =
+            normCue !== anchorState.lastCueText ||
+            anchorState.lastCueAtMs < 0 ||
+            Math.abs(safePos - anchorState.lastCueAtMs) >= 1000;
+          if (isNewConfirmation) {
+            if (anchorState.pendingBackIdx === match.index) {
+              anchorState.pendingBackHits += 1;
+            } else {
+              anchorState.pendingBackIdx = match.index;
+              anchorState.pendingBackHits = 1;
+            }
+            anchorState.lastCueText = normCue;
+            anchorState.lastCueAtMs = safePos;
           }
           if (!marginOk && anchorState.pendingBackHits < 2) {
             chosenIdx = anchorState.lastIndex;
@@ -531,6 +546,8 @@ export function findActiveSentence(
         } else {
           anchorState.pendingBackIdx = -1;
           anchorState.pendingBackHits = 0;
+          anchorState.lastCueText = liveCueText.trim().toLowerCase();
+          anchorState.lastCueAtMs = safePos;
         }
       }
       if (anchorState && chosenIdx === match.index) {

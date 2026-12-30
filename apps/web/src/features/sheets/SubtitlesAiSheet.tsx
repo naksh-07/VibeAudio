@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useShallow } from 'zustand/react/shallow';
 import { findActiveCueIndex, formatShortChapterLabel, formatTimecode, parseSrt, searchSpoilerFreeCues, stripQuestionWords } from '@vibeaudio/core';
 import { Cpu, ShieldCheck, Sparkles, Square, Upload, X } from 'lucide-react';
 import { vibeAiAdapter, vibeToolsAdapter } from '../../adapters/capacitor-native-adapter.ts';
@@ -24,7 +25,25 @@ export function SubtitlesAiSheet() {
     addBookmark,
     openSheet,
     showToast
-  } = useVibeStore();
+  } = useVibeStore(
+    useShallow((s) => ({
+      sheetSubTab: s.sheetSubTab,
+      currentBook: s.currentBook,
+      currentChapterIndex: s.currentChapterIndex,
+      positionMs: s.positionMs,
+      subtitleMap: s.subtitleMap,
+      offlineMap: s.offlineMap,
+      aiRunning: s.aiRunning,
+      aiStatusText: s.aiStatusText,
+      setLiveAiState: s.setLiveAiState,
+      importSrtText: s.importSrtText,
+      openBook: s.openBook,
+      seekTo: s.seekTo,
+      addBookmark: s.addBookmark,
+      openSheet: s.openSheet,
+      showToast: s.showToast
+    }))
+  );
 
   const [tab, setTab] = useState<'transcript' | 'ai'>(sheetSubTab === 'ai' ? 'ai' : 'transcript');
   useEffect(() => {
@@ -48,9 +67,10 @@ export function SubtitlesAiSheet() {
   const track = key ? subtitleMap[key] : undefined;
   const cues = track?.cues ?? [];
   const activeIdx = cues.length ? findActiveCueIndex(cues, positionMs) : -1;
-  const filteredCues = search.trim()
-    ? cues.filter((c) => c.text.toLowerCase().includes(search.trim().toLowerCase()))
-    : cues;
+  const filteredCues = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return q ? cues.filter((c) => c.text.toLowerCase().includes(q)) : cues;
+  }, [cues, search]);
   const visibleCues = showAllCues ? filteredCues : filteredCues.slice(0, 120);
 
   // Load local-only BYOK AI settings once (scrubbed from backups/sync)

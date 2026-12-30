@@ -264,7 +264,11 @@ export function krutiDevToUnicode(raw: string): string {
     .replace(/\b(Fk)\s+(s)\b/g, '$1$2')
     .replace(/\b(g)\s+(S|Sa)\b/g, '$1$2')
     .replace(/\b(dk)\s+(sb)\s+(Z)\b/g, 'dksbZ')
-    .replace(/([a-zA-Z])\s+([kShwqWaZ+¡~])(?=\s|$|[.,])/g, '$1$2');
+    .replace(/([a-zA-Z])\s+([kShwqWaZ+¡~])(?=\s|$|[.,])/g, (m, a: string, b: string) => {
+      // Keep plain English words followed by standalone "A"/"a" (e.g. "Plan A") untouched
+      if ((b === 'a' || b === 'A') && /^[A-Za-z]{2,}$/.test(a)) return m;
+      return `${a}${b}`;
+    });
 
   // Preserve numeric times, decimals & percentages untouched (`12:30`, `10%`, `12.5%`, `3.14`)
   const protectedTokens: string[] = [];
@@ -274,7 +278,7 @@ export function krutiDevToUnicode(raw: string): string {
   });
 
   // High-frequency whole words before single-pass token replacement
-  s = s.replace(/\bgSa\b/g, 'हैं').replace(/\bgS\b/g, 'है').replace(/vkSj/g, 'और').replace(/ugha/g, 'नहीं');
+  s = s.replace(/\bgSa\b/g, 'हैं').replace(/\bgS\b/g, 'है').replace(/\bvkSj\b/g, 'और').replace(/\bugha\b/g, 'नहीं');
 
   // Mark chhoti-i `f` and reph `Z` temporarily (after protecting `Q+Z`)
   s = s.replace(/Q\+Z/g, '\uE003');

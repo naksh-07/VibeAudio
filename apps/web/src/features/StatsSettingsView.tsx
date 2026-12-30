@@ -122,14 +122,14 @@ export function StatsSettingsView() {
   const totalSavedMs = sessions.reduce((acc, s) => acc + (s.savedBySpeedMs ?? 0) + (s.savedBySilenceMs ?? 0), 0);
 
   const weeklyBars = useMemo(() => {
-    const out: Array<{ label: string; minutes: number }> = [];
+    const out: Array<{ iso: string; label: string; minutes: number }> = [];
     for (let i = 6; i >= 0; i -= 1) {
       const d = new Date();
       d.setDate(d.getDate() - i);
       const iso = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-      const label = d.toLocaleDateString(undefined, { weekday: 'narrow' });
+      const label = d.toLocaleDateString(undefined, { weekday: 'short' }).slice(0, 3);
       const totalMs = sessions.filter((s) => s.dayIso === iso).reduce((acc, s) => acc + s.listenedMs, 0);
-      out.push({ label, minutes: Math.round(totalMs / 60000) });
+      out.push({ iso, label, minutes: Math.round(totalMs / 60000) });
     }
     return out;
   }, [sessions]);
@@ -259,18 +259,30 @@ export function StatsSettingsView() {
           <SyncBadge status={syncStatus} />
         </div>
 
-        <div className="flex h-[84px] items-end justify-between gap-2 px-1">
-          {weeklyBars.map((b, i) => (
-            <div key={i} className="flex flex-1 flex-col items-center gap-1.5">
-              <div className="flex h-[64px] w-full items-end">
-                <div
-                  className="w-full rounded-t-[6px] bg-[var(--accent)]/85 transition-[height]"
-                  style={{ height: `${Math.max(5, Math.round((b.minutes / maxMin) * 100))}%` }}
-                />
-              </div>
-              <span className="font-mono-num text-[10px] font-medium text-[var(--ink-tertiary)]">{b.label}</span>
-            </div>
-          ))}
+        <div className="flex h-[104px] items-end justify-between gap-2 px-1">
+          {weeklyBars.map((b) => {
+            const isSel = selectedDay?.iso === b.iso;
+            return (
+              <button
+                key={b.iso}
+                type="button"
+                onClick={() => setSelectedDay({ iso: b.iso, minutes: b.minutes })}
+                aria-label={`${b.iso}: ${b.minutes} minutes listened`}
+                className="flex min-h-[44px] flex-1 flex-col items-center justify-end gap-1 rounded-[8px] pb-0.5 transition active:scale-95"
+              >
+                <span className="font-mono-num text-[10px] font-semibold text-[var(--ink-tertiary)]">
+                  {b.minutes > 0 ? `${b.minutes}m` : ''}
+                </span>
+                <div className="flex h-[60px] w-full items-end">
+                  <div
+                    className={`w-full rounded-t-[6px] transition-[height] ${isSel ? 'bg-[var(--accent)]' : 'bg-[var(--accent)]/80'}`}
+                    style={{ height: `${Math.max(5, Math.round((b.minutes / maxMin) * 100))}%` }}
+                  />
+                </div>
+                <span className="font-mono-num text-[10px] font-medium text-[var(--ink-secondary)]">{b.label}</span>
+              </button>
+            );
+          })}
         </div>
 
         <div className="border-t border-[var(--hairline)] pt-3">
@@ -292,7 +304,7 @@ export function StatsSettingsView() {
                   type="button"
                   onClick={() => setSelectedDay(d)}
                   aria-label={`${d.iso}: ${d.minutes} minutes listened`}
-                  className={`h-5 rounded-[6px] transition ${isSelected ? 'ring-2 ring-[var(--accent)] ring-offset-1 ring-offset-[var(--surface-elevated)]' : ''}`}
+                  className={`h-7 rounded-[7px] transition ${isSelected ? 'ring-2 ring-[var(--accent)] ring-offset-1 ring-offset-[var(--surface-elevated)]' : ''}`}
                   style={{
                     backgroundColor: d.minutes === 0 ? 'var(--surface-sunken)' : 'var(--accent)',
                     opacity: alpha

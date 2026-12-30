@@ -209,7 +209,8 @@ class NeuralDenoiserEngine(private val downloader: ModelPackDownloader) {
         val n = input16k.size
         val out16k: FloatArray
         if (n >= olaHopSize) {
-            // 50% crossfade overlap-add with prior chunk tail to eliminate chunk-boundary clicks/pumping
+            // 50% Hann COLA overlap-add with 1-hop (16 ms) lookahead delay:
+            // blends prevWet ([t-256, t)) with den[0..255] (same [t-256, t) region!) using hannWindow.
             val prevWet = if (isLeft) prevTailL else prevTailR
             val prevDry = if (isLeft) prevDryTailL else prevDryTailR
             val isInit = if (isLeft) olaInitL else olaInitR
@@ -223,20 +224,30 @@ class NeuralDenoiserEngine(private val downloader: ModelPackDownloader) {
             }
             val den = instance.run(padded, 16_000).samples
             if (den.size == padded.size) {
-                val offset = if (isInit) olaHopSize else 0
                 val blended = FloatArray(n)
-                val fadeLen = if (isInit) minOf(olaHopSize, n) else 0
-                for (i in 0 until fadeLen) {
-                    // Half-cosine crossfade between previous chunk tail and current chunk head
-                    val w = (0.5 * (1.0 - cos(PI * i / fadeLen.coerceAtLeast(1)))).toFloat()
-                    blended[i] = prevWet[i] * (1f - w) + den[offset + i] * w
+                if (isInit) {
+                    // den[0..olaHopSize) covers the SAME [t-256, t) window as prevWet
+                    for (i in 0 until olaHopSize) {
+                        val fadeOut = hannWindow[olaHopSize + i]
+                        val fadeIn = hannWindow[i]
+                        blended[i] = prevWet[i] * fadeOut + den[i] * fadeIn
+                    }
+                    // Emit den[olaHopSize..n), holding den[n..n+olaHopSize) as next prevWet
+                    val bodyLen = n - olaHopSize
+                    if (bodyLen > 0) {
+                        System.arraycopy(den, olaHopSize, blended, olaHopSize, bodyLen)
+                    }
+                    System.arraycopy(den, n, prevWet, 0, olaHopSize)
+                } else {
+                    // First chunk preroll: 1-hop silent delay so exact output length matches input
+                    val bodyLen = n - olaHopSize
+                    if (bodyLen > 0) {
+                        System.arraycopy(den, 0, blended, olaHopSize, bodyLen)
+                    }
+                    System.arraycopy(den, n - olaHopSize, prevWet, 0, olaHopSize)
+                    if (isLeft) olaInitL = true else olaInitR = true
                 }
-                for (i in fadeLen until n) {
-                    blended[i] = den[offset + i]
-                }
-                System.arraycopy(den, den.size - olaHopSize, prevWet, 0, olaHopSize)
                 System.arraycopy(input16k, n - olaHopSize, prevDry, 0, olaHopSize)
-                if (isLeft) olaInitL = true else olaInitR = true
                 out16k = blended
             } else if (den.isEmpty()) {
                 return samples

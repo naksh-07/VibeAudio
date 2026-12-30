@@ -28,12 +28,41 @@ const MAX_BATCH_STMTS = 100;
 const MAX_MS_VALUE = 100_000_000_000;
 const MAX_BACKUP_ROWS = 2000;
 const MAX_SESSIONS_LIMIT = 500;
+const MAX_FUTURE_SKEW_MS = 5 * 60_000;
 const UTC_ISO_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?Z$/;
+
+// Isolate-local sliding-window rate limiter (pair with Cloudflare Rate Limiting binding in prod for multi-POP limits)
+const rateBuckets = new Map<string, { count: number; resetAt: number }>();
+
+function checkRateLimit(key: string, maxRequests: number, windowMs: number, nowMs = Date.now()): { ok: boolean; retryAfterSec: number } {
+  if (rateBuckets.size > 4096) {
+    for (const [k, v] of rateBuckets) {
+      if (v.resetAt <= nowMs) rateBuckets.delete(k);
+    }
+  }
+  const cur = rateBuckets.get(key);
+  if (!cur || cur.resetAt <= nowMs) {
+    rateBuckets.set(key, { count: 1, resetAt: nowMs + windowMs });
+    return { ok: true, retryAfterSec: 0 };
+  }
+  cur.count += 1;
+  if (cur.count > maxRequests) {
+    return { ok: false, retryAfterSec: Math.max(1, Math.ceil((cur.resetAt - nowMs) / 1000)) };
+  }
+  return { ok: true, retryAfterSec: 0 };
+}
+
+function clampServerTimestamp(raw: string | null | undefined, nowMs = Date.now()): string {
+  const ms = raw ? Date.parse(raw) : NaN;
+  const ceiling = nowMs + MAX_FUTURE_SKEW_MS;
+  if (!Number.isFinite(ms)) return new Date(nowMs).toISOString();
+  return new Date(Math.min(ms, ceiling)).toISOString();
+}
 
 function normalizeUtcIso(raw: string | null | undefined): string | null {
   if (!raw) return null;
   const ms = Date.parse(raw);
-  return Number.isFinite(ms) ? new Date(ms).toISOString() : null;
+  return Number.isFinite(ms) ? new Date(Math.min(ms, Date.now() + MAX_FUTURE_SKEW_MS)).toISOString() : null;
 }
 
 function maxIsoTimestamp(...candidates: Array<string | null | undefined>): string {
@@ -210,6 +239,26 @@ app.get('/health', (c) => {
 });
 
 /** Edge-cached public metadata enrichment (Audnexus by ASIN + OpenLibrary search fallback, 24h TTL). */
+app.use('/v1/auth/*', async (c, next) => {
+  const ip = c.req.header('CF-Connecting-IP') || c.req.header('X-Forwarded-For')?.split(',')[0]?.trim() || 'unknown';
+  const rl = checkRateLimit(`auth:${ip}`, 20, 60_000);
+  if (!rl.ok) {
+    c.header('Retry-After', String(rl.retryAfterSec));
+    return c.json({ error: 'Too many authentication attempts' }, 429);
+  }
+  await next();
+});
+
+app.use('/api/metadata/*', async (c, next) => {
+  const ip = c.req.header('CF-Connecting-IP') || c.req.header('X-Forwarded-For')?.split(',')[0]?.trim() || 'unknown';
+  const rl = checkRateLimit(`meta:${ip}`, 60, 60_000);
+  if (!rl.ok) {
+    c.header('Retry-After', String(rl.retryAfterSec));
+    return c.json({ error: 'Metadata rate limit exceeded' }, 429);
+  }
+  await next();
+});
+
 app.get('/api/metadata/asin/:asin', async (c) => {
   const asin = c.req.param('asin').trim().toUpperCase();
   if (!/^[A-Z0-9]{10}$/.test(asin)) {
@@ -411,7 +460,7 @@ app.put('/v1/progress/:bookId', async (c) => {
       p.manualStatus ?? null,
       p.activeAudioLang ?? null,
       p.playbackSpeed,
-      normalizeUtcIso(p.updatedAt) ?? new Date(0).toISOString()
+      clampServerTimestamp(p.updatedAt)
     )
     .run();
 
@@ -612,7 +661,7 @@ app.put('/v1/sessions', async (c) => {
          saved_by_silence_ms = MAX(listening_sessions.saved_by_silence_ms, excluded.saved_by_silence_ms),
          updated_at = excluded.updated_at
        WHERE listening_sessions.user_id = excluded.user_id AND listening_sessions.updated_at <= excluded.updated_at`
-    ).bind(s.id, userId, s.bookId, s.dayIso, s.listenedMs, s.savedBySpeedMs, s.savedBySilenceMs, s.updatedAt)
+    ).bind(s.id, userId, s.bookId, s.dayIso, s.listenedMs, s.savedBySpeedMs, s.savedBySilenceMs, clampServerTimestamp(s.updatedAt))
   );
   if (stmts.length) await runBatchChunked(c.env.DB, stmts);
   return c.json({ ok: true, savedSessions: stmts.length });
@@ -680,9 +729,9 @@ const ALLOWED_PROXY_HOSTS = [
   'rawcdn.githack.com',
   'cdn.jsdelivr.net',
   'maniashi.github.io',
-  'github.com',
-  'archive.org',
-  'audio-proxy.namrawanshi96.workers.dev'
+  'raw.githubusercontent.com',
+  'objects.githubusercontent.com',
+  'archive.org'
 ];
 
 function isAllowedProxyHost(hostname: string): boolean {

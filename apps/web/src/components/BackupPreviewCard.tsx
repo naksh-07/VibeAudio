@@ -12,7 +12,7 @@ export function isValidBackupShape(raw: unknown): raw is BackupPayload {
   if (!raw || typeof raw !== 'object') return false;
   const obj = raw as Record<string, unknown>;
   return (
-    typeof obj.schemaVersion === 'number' &&
+    (obj.schemaVersion === 2 || obj.schemaVersion === 3) &&
     (Array.isArray(obj.progress) ||
       Array.isArray(obj.bookmarks) ||
       Array.isArray(obj.characters) ||
@@ -32,6 +32,13 @@ export function BackupPreviewCard({ payload, fileName, onConfirm, onCancel }: Ba
   const bookmarksCount = Array.isArray(payload.bookmarks) ? payload.bookmarks.length : 0;
   const charsCount = Array.isArray(payload.characters) ? payload.characters.length : 0;
   const sessionsCount = Array.isArray(payload.listeningSessions) ? payload.listeningSessions.length : 0;
+  const extraReplaced = [
+    Array.isArray(payload.bookRules) ? 'rules' : null,
+    Array.isArray(payload.subtitles) ? 'subtitles' : null,
+    Array.isArray(payload.ebooks) ? 'ebooks' : null,
+    Array.isArray(payload.ebookSyncMaps) ? 'sync maps' : null,
+    Array.isArray(payload.history) ? 'history' : null
+  ].filter(Boolean) as string[];
 
   return (
     <div className="flex flex-col gap-2.5 rounded-[16px] border border-[var(--hairline)] bg-[var(--surface-sunken)] p-3">
@@ -66,7 +73,7 @@ export function BackupPreviewCard({ payload, fileName, onConfirm, onCancel }: Ba
           role="tab"
           aria-selected={mode === 'merge'}
           onClick={() => setMode('merge')}
-          className={`min-h-[36px] flex-1 rounded-full text-[11.5px] font-semibold transition ${
+          className={`min-h-[44px] flex-1 rounded-full text-[11.5px] font-semibold transition ${
             mode === 'merge' ? 'bg-[var(--accent)] text-[var(--accent-ink)]' : 'text-[var(--ink-secondary)]'
           }`}
         >
@@ -77,7 +84,7 @@ export function BackupPreviewCard({ payload, fileName, onConfirm, onCancel }: Ba
           role="tab"
           aria-selected={mode === 'replace'}
           onClick={() => setMode('replace')}
-          className={`min-h-[36px] flex-1 rounded-full text-[11.5px] font-semibold transition ${
+          className={`min-h-[44px] flex-1 rounded-full text-[11.5px] font-semibold transition ${
             mode === 'replace' ? 'bg-[var(--danger)] text-[var(--danger-ink)]' : 'text-[var(--ink-secondary)]'
           }`}
         >
@@ -87,7 +94,8 @@ export function BackupPreviewCard({ payload, fileName, onConfirm, onCancel }: Ba
 
       {mode === 'replace' && (
         <p className="text-[11px] font-medium text-[var(--danger)]">
-          Replace overwrites your current local progress, bookmarks, characters &amp; sessions.
+          Replace overwrites your current local progress, bookmarks, characters, sessions
+          {extraReplaced.length > 0 ? `, plus ${extraReplaced.join(', ')}.` : '. Absent tables (ebooks/subtitles/rules) are kept safe.'}
         </p>
       )}
 

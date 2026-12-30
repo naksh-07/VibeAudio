@@ -8,6 +8,7 @@ import com.getcapacitor.Plugin
 import com.getcapacitor.PluginCall
 import com.getcapacitor.PluginMethod
 import com.getcapacitor.annotation.CapacitorPlugin
+import com.vibeaudio.app.optIntSafe
 import com.vibeaudio.app.optLongSafe
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -154,7 +155,7 @@ class VibeAiPlugin : Plugin() {
     @PluginMethod
     fun getCachedSrt(call: PluginCall) {
         val bookId = call.getString("bookId") ?: return call.resolve(JSObject().put("found", false))
-        val chIdx = call.getInt("chapterIndex", 0) ?: 0
+        val chIdx = call.optIntSafe("chapterIndex", 0)
         val file = asrWorker.cacheFile(bookId, chIdx)
         if (!file.exists()) return call.resolve(JSObject().put("found", false))
         call.resolve(JSObject().put("found", true).put("srt", file.readText()))
@@ -163,13 +164,13 @@ class VibeAiPlugin : Plugin() {
     @PluginMethod
     fun startLookaheadSubtitles(call: PluginCall) {
         val bookId = call.getString("bookId") ?: return call.resolve(JSObject().put("ok", false).put("reason", "Missing bookId"))
-        val chapterIndex = call.getInt("chapterIndex", 0) ?: 0
+        val chapterIndex = call.optIntSafe("chapterIndex", 0)
         val fileUri = call.getString("fileUri") ?: return call.resolve(JSObject().put("ok", false).put("reason", "Only local or offline-downloaded chapters support on-device AI subtitles."))
         val modelId = call.getString("modelId") ?: "whisper-base-en-hi"
         val lang = call.getString("lang") ?: "auto"
         val startMs = call.optLongSafe("startMs", 0L)
         val chapterOffsetMs = call.optLongSafe("chapterOffsetMs", 0L).coerceAtLeast(0L)
-        val lookaheadSec = call.getInt("lookaheadSec", 60) ?: 60
+        val lookaheadSec = call.optIntSafe("lookaheadSec", 60)
 
         if (fileUri.startsWith("file://")) {
             if (com.vibeaudio.app.SafeUriResolver.resolveAllowedLocalFile(context, fileUri) == null) {
@@ -236,7 +237,7 @@ class VibeAiPlugin : Plugin() {
     @PluginMethod
     fun indexBookCues(call: PluginCall) {
         val bookId = call.getString("bookId") ?: return call.reject("Missing bookId")
-        val chapterIndex = call.getInt("chapterIndex", 0) ?: 0
+        val chapterIndex = call.optIntSafe("chapterIndex", 0)
         val rawCues = call.getArray("cues") ?: return call.resolve(JSObject().put("indexed", 0))
         val rows = mutableListOf<RagCueRow>()
         for (i in 0 until rawCues.length()) {
@@ -263,10 +264,10 @@ class VibeAiPlugin : Plugin() {
     @PluginMethod
     fun querySpoilerFreeRag(call: PluginCall) {
         val bookId = call.getString("bookId") ?: return call.reject("Missing bookId")
-        val maxChapter = call.getInt("maxChapterIndex", 0) ?: 0
+        val maxChapter = call.optIntSafe("maxChapterIndex", 0)
         val maxPosMs = call.optLongSafe("maxPositionMs", 0L)
         val query = call.getString("query") ?: ""
-        val limit = call.getInt("limit", 6) ?: 6
+        val limit = call.optIntSafe("limit", 6)
 
         scope.launch {
             try {

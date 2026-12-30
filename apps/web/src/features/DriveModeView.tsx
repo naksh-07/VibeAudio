@@ -1,6 +1,8 @@
+import { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
 import { formatProgressReadout, formatShortChapterLabel } from '@vibeaudio/core';
 import { Bookmark, Pause, Play, RotateCcw, RotateCw, Undo2, X } from 'lucide-react';
+import { isAndroidNative } from '../adapters/capacitor-native-adapter.ts';
 import { AuroraBackdrop } from '../components/AuroraBackdrop.tsx';
 import { useVibeStore } from '../stores/useVibeStore.ts';
 
@@ -22,6 +24,40 @@ export function DriveModeView() {
   const skipBy = useVibeStore((s) => s.skipBy);
   const addBookmark = useVibeStore((s) => s.addBookmark);
   const undoLastJump = useVibeStore((s) => s.undoLastJump);
+  const [webWakeActive, setWebWakeActive] = useState(false);
+
+  // Request Screen Wake Lock on Web/PWA (Android uses FLAG_KEEP_SCREEN_ON natively)
+  useEffect(() => {
+    if (isAndroidNative()) {
+      setWebWakeActive(true);
+      return;
+    }
+    const nav = navigator as Navigator & {
+      wakeLock?: { request(type: 'screen'): Promise<{ release(): Promise<void> }> };
+    };
+    if (!nav.wakeLock) return;
+    let sentinel: { release(): Promise<void> } | null = null;
+    let active = true;
+    const acquire = async () => {
+      try {
+        sentinel = await nav.wakeLock!.request('screen');
+        if (active) setWebWakeActive(true);
+        else await sentinel.release().catch(() => {});
+      } catch {
+        if (active) setWebWakeActive(false);
+      }
+    };
+    void acquire();
+    const onVis = () => {
+      if (document.visibilityState === 'visible') void acquire();
+    };
+    document.addEventListener('visibilitychange', onVis);
+    return () => {
+      active = false;
+      document.removeEventListener('visibilitychange', onVis);
+      sentinel?.release().catch(() => {});
+    };
+  }, []);
 
   if (!currentBook) return null;
 
@@ -69,7 +105,7 @@ export function DriveModeView() {
 
       <header className="relative z-10 shrink-0 text-center">
         <p className="inline-flex items-center gap-1.5 text-[11px] font-bold tracking-[0.16em] text-[#E89B54] uppercase">
-          <span className="h-2 w-2 rounded-full bg-[#E89B54]" /> Drive Mode · Screen Awake
+          <span className="h-2 w-2 rounded-full bg-[#E89B54]" /> Drive Mode{webWakeActive ? ' · Screen Awake' : ''}
         </p>
         <h1 className="font-display mt-1 line-clamp-1 text-[clamp(22px,6vw,28px)] leading-[1.24] font-semibold">{currentBook.title}</h1>
         <button

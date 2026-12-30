@@ -208,8 +208,8 @@ class UsbBackupWorker(private val context: Context) {
                         copiedBytes += fileBytes
                         onProgress(copied, skipped, name, copiedBytes)
                     } catch (e: Throwable) {
-                        // Preserve .va_part only when fully copied; remove incomplete/corrupt partials
-                        if (partDoc != null && partDoc.length() != srcLen) {
+                        // Always clean up failed .va_part files (including 0-byte failures)
+                        if (partDoc != null) {
                             runCatching { partDoc.delete() }
                         }
                         failed += 1

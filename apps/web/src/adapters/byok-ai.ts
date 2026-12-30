@@ -1,5 +1,6 @@
 import { formatTimecode } from '@vibeaudio/core';
 import type { RagSearchHit } from './contracts.ts';
+import { classifyHost } from './sync-client.ts';
 
 export type ByokProvider = 'none' | 'gemini' | 'openai';
 
@@ -19,7 +20,7 @@ export const DEFAULT_BYOK_CONFIG: ByokAiConfig = {
 function isSafeHttpsEndpoint(raw: string): boolean {
   try {
     const u = new URL(raw);
-    return u.protocol === 'https:';
+    return u.protocol === 'https:' && classifyHost(u.hostname) === 'public';
   } catch {
     return false;
   }
@@ -67,11 +68,11 @@ export async function askByokSpoilerFreeAi(opts: {
   try {
     if (config.provider === 'gemini') {
       const model = (config.model.trim() || 'gemini-2.5-flash').replace(/[^a-zA-Z0-9._-]/g, '');
-      const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(key)}`;
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
       const res = await fetch(url, {
         method: 'POST',
         signal: controller.signal,
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
         body: JSON.stringify({
           systemInstruction: { parts: [{ text: systemPrompt }] },
           contents: [{ role: 'user', parts: [{ text: userPrompt }] }],

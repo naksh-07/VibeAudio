@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useShallow } from 'zustand/react/shallow';
 import { computePageMatchTimestamp, formatTimecode } from '@vibeaudio/core';
 import { BookOpen, Check, Download, Loader2, Trash2 } from 'lucide-react';
 import { isAndroidNative, SafLibrary } from '../../adapters/capacitor-native-adapter.ts';
@@ -39,7 +40,29 @@ export function ChaptersDocsSheet() {
     setReaderOpen,
     showToast,
     closeSheet
-  } = useVibeStore();
+  } = useVibeStore(
+    useShallow((s) => ({
+      sheetSubTab: s.sheetSubTab,
+      currentBook: s.currentBook,
+      currentChapterIndex: s.currentChapterIndex,
+      isPlaying: s.isPlaying,
+      durationMs: s.durationMs,
+      offlineMap: s.offlineMap,
+      bookmarksMap: s.bookmarksMap,
+      bookRulesMap: s.bookRulesMap,
+      progressMap: s.progressMap,
+      openBook: s.openBook,
+      downloadChapter: s.downloadChapter,
+      cancelOfflineChapter: s.cancelOfflineChapter,
+      deleteFinishedFiles: s.deleteFinishedFiles,
+      switchAudioLanguage: s.switchAudioLanguage,
+      importSrtText: s.importSrtText,
+      openSheet: s.openSheet,
+      setReaderOpen: s.setReaderOpen,
+      showToast: s.showToast,
+      closeSheet: s.closeSheet
+    }))
+  );
 
   const [tab, setTab] = useState<'chapters' | 'files' | 'match'>(
     sheetSubTab === 'files' ? 'files' : sheetSubTab === 'match' ? 'match' : 'chapters'

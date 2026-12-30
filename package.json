@@ -8,7 +8,7 @@
     "test:all": "node tools/run-tests.mjs",
     "v2:dev": "npm --prefix apps/web run dev",
     "v2:build": "npm --prefix apps/web run build",
-    "v2:test": "npm --prefix apps/web run test:unit",
+    "v2:test": "npm --prefix apps/web run test:unit && npm --prefix packages/sync-api run test",
     "v2:typecheck": "npm --prefix apps/web run typecheck && npm --prefix packages/sync-api run typecheck",
     "v2:android:sync": "node tools/sync-android-assets.mjs"
   },

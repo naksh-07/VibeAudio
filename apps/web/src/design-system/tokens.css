@@ -196,6 +196,44 @@ input[type='search']::-webkit-search-results-decoration {
   outline: none;
 }
 
+.va-range {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 40px;
+  background: transparent;
+  cursor: pointer;
+}
+.va-range::-webkit-slider-runnable-track {
+  height: 5px;
+  border-radius: 999px;
+  background: var(--surface-sunken);
+}
+.va-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 22px;
+  height: 22px;
+  margin-top: -8.5px;
+  border-radius: 999px;
+  background: var(--accent);
+  border: 2px solid var(--surface-elevated);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
+}
+.va-range::-moz-range-track {
+  height: 5px;
+  border-radius: 999px;
+  background: var(--surface-sunken);
+}
+.va-range::-moz-range-thumb {
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  background: var(--accent);
+  border: 2px solid var(--surface-elevated);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
+}
+
 /* Wrapped in @layer components so Tailwind v4 positioning utilities ALWAYS win */
 @layer components {
   .font-display {

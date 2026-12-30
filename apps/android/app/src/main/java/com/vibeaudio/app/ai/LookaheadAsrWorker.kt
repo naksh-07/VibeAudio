@@ -260,7 +260,10 @@ class LookaheadAsrWorker(
             // Always join the previous worker before touching native sherpa-onnx handles!
             prevJob?.cancelAndJoin()
             asrMutex.withLock {
-                if (!isActive || !isRunning || runGeneration.get() != myGen) return@withLock
+                if (!isActive || !isRunning || runGeneration.get() != myGen) {
+                    onStatus("cancelled", "Transcription cancelled.")
+                    return@withLock
+                }
                 onStatus("running", "Loading $modelId (4 CPU threads)...")
                 val rec = ensureRecognizer(modelId, lang)
                 if (rec == null) {
@@ -424,7 +427,53 @@ class LookaheadAsrWorker(
                         if (wordRows.isNotEmpty()) {
                             runCatching {
                                 val wordsFile = File(targetFile.parentFile, "${targetFile.nameWithoutExtension}.words.json")
-                                wordsFile.writeText("[${wordRows.joinToString(",")}]", Charsets.UTF_8)
+                                val tmpWordsFile = File(targetFile.parentFile, "${targetFile.nameWithoutExtension}.words.json.tmp")
+                                val byStart = sortedMapOf<Long, String>()
+                                val startRe = Regex("\"startMs\"\\s*:\\s*(\\d+)")
+                                if (wordsFile.exists()) {
+                                    val existing = wordsFile.readText(Charsets.UTF_8).trim()
+                                    if (existing.startsWith("[") && existing.endsWith("]")) {
+                                        // Parse top-level JSON objects safely without splitting inside text
+                                        var depth = 0
+                                        var objStart = -1
+                                        var inStr = false
+                                        var esc = false
+                                        for (ci in existing.indices) {
+                                            val ch = existing[ci]
+                                            if (inStr) {
+                                                if (esc) esc = false
+                                                else if (ch == '\\') esc = true
+                                                else if (ch == '"') inStr = false
+                                            } else {
+                                                when (ch) {
+                                                    '"' -> inStr = true
+                                                    '{' -> {
+                                                        if (depth == 0) objStart = ci
+                                                        depth += 1
+                                                    }
+                                                    '}' -> {
+                                                        depth -= 1
+                                                        if (depth == 0 && objStart >= 0) {
+                                                            val obj = existing.substring(objStart, ci + 1)
+                                                            val sMs = startRe.find(obj)?.groupValues?.get(1)?.toLongOrNull()
+                                                            if (sMs != null) byStart[sMs] = obj
+                                                            objStart = -1
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                                for (rowJson in wordRows) {
+                                    val sMs = startRe.find(rowJson)?.groupValues?.get(1)?.toLongOrNull() ?: continue
+                                    byStart[sMs] = rowJson
+                                }
+                                tmpWordsFile.writeText("[${byStart.values.joinToString(",")}]", Charsets.UTF_8)
+                                if (!tmpWordsFile.renameTo(wordsFile)) {
+                                    tmpWordsFile.copyTo(wordsFile, overwrite = true)
+                                    tmpWordsFile.delete()
+                                }
                             }
                         }
                     }
@@ -444,7 +493,9 @@ class LookaheadAsrWorker(
                             PcmLookaheadDecoder.DecodeOutcome.BAD_SOURCE -> {
                                 onStatus("error", "Unreadable audio source.")
                             }
-                            PcmLookaheadDecoder.DecodeOutcome.CANCELLED -> Unit
+                            PcmLookaheadDecoder.DecodeOutcome.CANCELLED -> {
+                                onStatus("cancelled", "Transcription cancelled.")
+                            }
                         }
                     }
                 } catch (ce: kotlinx.coroutines.CancellationException) {

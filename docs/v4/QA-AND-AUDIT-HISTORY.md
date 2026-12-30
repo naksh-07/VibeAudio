@@ -109,3 +109,26 @@
   - `apps/android/app/src/test/java/com/getcapacitor/myapp/ExampleUnitTest.java`
   - `apps/android/app/src/androidTest/java/com/getcapacitor/myapp/ExampleInstrumentedTest.java` (updated to assert `com.vibeaudio.app`)
 - **Legacy v1 Node test suite:** Root `tests/*.test.mjs` covers the archived v1 `frontend/`/`backend/` codebase (tracked separately from v4; `docs/qa/VibeAudio-v4-DeepADB-Audit-Report.md` noted one pre-existing timer assertion failure in legacy `tests/player-lifecycle-token.test.mjs`).
+
+---
+
+## Sprint 1 (`72b4027`) & Sprint 2 (`VA-01` → `VA-26`) — Full Audit Remediation & Pass 7 Live Verification
+
+Following Pass 5 (27-shot Poco F5 UX/simulation audit) and Gemini Neon's full static audit across `feat/v4-final-reader`:
+
+### Key Engineering Fixes
+- **Audio DSP & Neural Denoiser (`VA-01`, `VA-02`):** Replaced per-sample Smart Speed decimation in `VibeAudioProcessor.kt` with **20 ms contiguous silence frame skipping + 6 ms raised-cosine splice crossfade** (`onQueueEndOfStream()` flush). Fixed `NeuralDenoiserProcessor.kt` **Hann COLA overlap-add** alignment to crossfade `prevWet[i]` with `den[i]` over the exact same `[t-256, t)` window (1-hop 16 ms lookahead delay).
+- **Security Hardening (`VA-03`, `VA-08`, `VA-11`, `VA-12`):** Flipped `tasker_require_token` default to **`true` (fail closed)** in `Media3AudioService.kt` & `VibeToolsPlugin.kt` (widgets keep working via `internal_widget_secret`). Added `clampServerTimestamp()` (`now + 5m` ceiling) and `429` sliding-window rate limiting to `packages/sync-api/src/index.ts`; replaced `github.com` / personal worker proxy entry with `raw.githubusercontent.com` / `objects.githubusercontent.com`. Moved Gemini BYOK key from URL query to `x-goog-api-key` header and enforced `classifyHost()` on OpenAI `baseUrl`. Moved `DEFAULT_SYNC_API_URL` to `VITE_SYNC_API_URL` (`.env.example`).
+- **Native Share, Workers & Release R8 (`VA-06`, `VA-07`, `VA-09`, `VA-15`, `VA-18`, `VA-22`):** Added `saveAndShareFile()` (`FileProvider` + `ClipData.newRawUri`, `mainHandler.post` chooser launch, `pruneExportsDir()` `24h` / max `5` files). Guaranteed `onStatus("cancelled")`, `isStopped` check, `withTimeoutOrNull`, and `SystemForegroundService dataSync` manifest merge in `OvernightSrtWorker.kt` / `LookaheadAsrWorker.kt`, plus atomic `.words.json` merging. Cached per-folder cover checks in `OpusBatchWorker.kt` and cleaned failed 0-byte `.va_part` files in `UsbBackupWorker.kt`. Migrated all **16** remaining `call.getInt` calls to `optIntSafe`. Enabled **`minifyEnabled true` + `shrinkResources true`** for `release` with full keep rules in `proguard-rules.pro`.
+- **State, Backup, Parsers & Performance (`VA-04`, `VA-05`, `VA-10`, `VA-13`–`VA-17`, `VA-19`–`VA-26`):** Added `BackupPreviewCard.tsx` (`schemaVersion: 2 | 3`, selective table clearing on `replace`, dynamic warning). `reloadFromDb()` pauses active engine and clamps `chapterIndex`. Converted **10** unparameterized `useVibeStore()` views/sheets to `useShallow` selectors (`syncPosMs` footer in `ImmersionReaderView`, `useMemo` on `filteredCues`). Hardened `stripRunningHeaderNoise`, deduplicated `findActiveSentence` hysteresis, ranked Unicode word-boundary `searchSpoilerFreeCues`, guarded `krutiDevToUnicode`, fixed `findActiveWordIndex` tail, `autoDeleteFinished` final-chapter handling, Web `navigator.wakeLock` in `DriveModeView`, custom `.va-range` sliders, `Thu..Wed` chart labels with minute counts + `h-7` heatmap, raised sub-44px controls, and wired `packages/sync-api` Vitest script into root `v2:test`.
+
+### Verified Telemetry Progression (Poco F5 `4b973050`, Android 15 SDK 35)
+
+| Metric | Pass 5 (`7d12c68`) | Pass 6 (`72b4027`, Sprint 1) | Pass 7 (Sprint 2) |
+| --- | --- | --- | --- |
+| Live Reader `Janky frames` | `11.62%` (`51/439`) | `2.04%` (`3/147`) | **`0.00%` (`0/145`)** |
+| Frame Render (`p50 / p95 / p99`) | `10 ms` p50 | `10 / 14 / 19 ms` | **`7 / 10 / 11 ms`** |
+| Memory (`TOTAL PSS` / Native / GFX) | `208.3 / 35.4 / 64.3 MB` | — | **`191.5 / 28.3 / 55.3 MB`** |
+| APK Size (`Debug` / `R8 Release`) | `75.87 MB` / unminified | `75.87 MB` / unminified | **`75.87 MB` / `62.72 MB` (`-17.3%`)** |
+| Automated Tests (`web+core` / `sync-api`) | `43 + 7 = 50` | `46 + 7 = 53` | **`53 + 8 = 61` (`10/10` files)** |
+| Crashes / `resampler` / Thread Errors | `0 / 0 / 0` | `0 / 0 / 0` | **`0 / 0 / 0`** |

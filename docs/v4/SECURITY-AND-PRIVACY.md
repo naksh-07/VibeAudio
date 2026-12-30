@@ -107,3 +107,10 @@ Honest inventory of items **not yet implemented** in v4 (`versionName "4.2.0"`, 
 - **`.nomedia` gallery-hiding support:** `SafLibraryPlugin.kt:232-233` creates `.nomedia` files in user-selected SAF root folders via Settings (`StatsSettingsView.tsx:388`) so audiobook cover images and audio files stay hidden from Android media galleries.
 - **No cloud backup extraction:** Android OS cloud backup and device-to-device transfer are completely disabled via `allowBackup="false"`, `fullBackupContent="false"`, and `data_extraction_rules.xml`.
 - **On-device AI & clip metadata hygiene:** Model packs download on demand (`NetworkType` / user action), run offline on CPU (`arm64-v8a`), and `exportAudioClip()` strips container metadata via `-map_metadata -1`.
+- **Sprint 2 security defaults:**
+  - `Media3AudioService` exported Tasker intents **fail closed by default** (`tasker_require_token = true`) until a token is configured or the user explicitly opts into open mode; home-screen widgets continue using `internal_widget_secret`.
+  - Gemini BYOK keys travel in the `x-goog-api-key` HTTP header (never query string); custom OpenAI `baseUrl` values must pass `classifyHost(hostname) === 'public'`.
+  - `packages/sync-api` clamps client `updatedAt` timestamps to `now + 5m` to prevent LWW poisoning and enforces sliding-window `429` rate limits on `/v1/auth/*` and `/api/metadata/*`.
+  - `saveAndShareFile()` validates MIME/filename, caps exports at `12 MB`, launches `ACTION_SEND` on `mainHandler`, and prunes `cacheDir/exports/` (`>24h` or `>5` files).
+  - Release builds ship with **R8 minification + resource shrinking** (`minifyEnabled true`, `shrinkResources true`) using keep rules in `apps/android/app/proguard-rules.pro`.
+  - `DEFAULT_SYNC_API_URL` is configured via `VITE_SYNC_API_URL` (no hardcoded personal `workers.dev` subdomains in source or `/v1/proxy` allowlist).

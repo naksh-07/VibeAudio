@@ -754,9 +754,9 @@ class Media3AudioService : MediaLibraryService() {
         if (requiredToken.isNotEmpty()) {
             return java.security.MessageDigest.isEqual(providedBytes, requiredToken.toByteArray(Charsets.UTF_8))
         }
-        val requireTokenForAll = prefs.getBoolean("tasker_require_token", false)
+        val requireTokenForAll = prefs.getBoolean("tasker_require_token", true)
         if (requireTokenForAll) return false
-        // Fail closed for destructive ACTION_EXIT when no tasker_token is configured
+        // Fail closed for destructive ACTION_EXIT even if user explicitly opens non-exit actions
         return action != ACTION_EXIT
     }
 

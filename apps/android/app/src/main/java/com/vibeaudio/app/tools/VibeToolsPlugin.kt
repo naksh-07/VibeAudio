@@ -20,6 +20,7 @@ import com.getcapacitor.Plugin
 import com.getcapacitor.PluginCall
 import com.getcapacitor.PluginMethod
 import com.getcapacitor.annotation.CapacitorPlugin
+import com.vibeaudio.app.optIntSafe
 import com.vibeaudio.app.optLongSafe
 import com.vibeaudio.app.SafeUriResolver
 import com.vibeaudio.app.ai.OvernightSrtWorker
@@ -220,9 +221,9 @@ class VibeToolsPlugin : Plugin() {
         if (!opusRunning.compareAndSet(false, true)) {
             return call.resolve(JSObject().put("ok", false).put("reason", "An Opus conversion is already running."))
         }
-        val bitrate = call.getInt("bitrateKbps", 32) ?: 32
+        val bitrate = call.optIntSafe("bitrateKbps", 32)
         val keepOriginals = call.getBoolean("keepOriginals", true) ?: true
-        val minBattery = call.getInt("minBatteryPct", 25) ?: 25
+        val minBattery = call.optIntSafe("minBatteryPct", 25)
         val preserveCovers = call.getBoolean("preserveCovers", true) ?: true
 
         call.resolve(JSObject().put("ok", true).put("started", true))
@@ -382,11 +383,11 @@ class VibeToolsPlugin : Plugin() {
     @PluginMethod
     fun scheduleOvernightSrt(call: PluginCall) {
         val bookId = call.getString("bookId") ?: return call.resolve(JSObject().put("ok", false).put("reason", "Missing bookId"))
-        val chapterIndex = call.getInt("chapterIndex", 0) ?: 0
+        val chapterIndex = call.optIntSafe("chapterIndex", 0)
         val fileUri = call.getString("fileUri") ?: return call.resolve(JSObject().put("ok", false).put("reason", "Local/offline file required."))
         val modelId = call.getString("modelId") ?: "whisper-base-en-hi"
         val lang = call.getString("lang") ?: "auto"
-        val maxSec = (call.getInt("maxSec", 900) ?: 900).coerceIn(30, 1800)
+        val maxSec = call.optIntSafe("maxSec", 900).coerceIn(30, 1800)
         val startOffsetMs = call.optLongSafe("startOffsetMs", 0L).coerceAtLeast(0L)
 
         val lower = fileUri.lowercase(Locale.ROOT)
@@ -432,7 +433,7 @@ class VibeToolsPlugin : Plugin() {
     @PluginMethod
     fun getOvernightSrtStatus(call: PluginCall) {
         val bookId = call.getString("bookId") ?: return call.resolve(JSObject().put("state", "none"))
-        val chapterIndex = call.getInt("chapterIndex", 0) ?: 0
+        val chapterIndex = call.optIntSafe("chapterIndex", 0)
         try {
             val infos = WorkManager.getInstance(context).getWorkInfosForUniqueWork("srt_${bookId}_$chapterIndex").get()
             val info = infos.firstOrNull()
@@ -448,9 +449,20 @@ class VibeToolsPlugin : Plugin() {
     @PluginMethod
     fun cancelOvernightSrt(call: PluginCall) {
         val bookId = call.getString("bookId") ?: return call.resolve(JSObject().put("ok", false))
-        val chapterIndex = call.getInt("chapterIndex", 0) ?: 0
+        val chapterIndex = call.optIntSafe("chapterIndex", 0)
         WorkManager.getInstance(context).cancelUniqueWork("srt_${bookId}_$chapterIndex")
         call.resolve(JSObject().put("ok", true))
+    }
+
+    private fun pruneExportsDir(dir: File) {
+        val now = System.currentTimeMillis()
+        val files = dir.listFiles()?.filter { it.isFile }?.sortedByDescending { it.lastModified() } ?: return
+        files.forEachIndexed { idx, file ->
+            val ageMs = now - file.lastModified()
+            if (ageMs > 24L * 60L * 60L * 1000L || idx >= 5) {
+                runCatching { file.delete() }
+            }
+        }
     }
 
     private fun exportsDir(): File = File(context.cacheDir, "exports").apply { mkdirs() }
@@ -488,6 +500,7 @@ class VibeToolsPlugin : Plugin() {
                     return@launch call.resolve(JSObject().put("ok", false).put("reason", "Invalid export size."))
                 }
                 val dir = exportsDir()
+                pruneExportsDir(dir)
                 if (!hasFreeSpace(dir, bytes.size.toLong() + 4L * 1024 * 1024)) {
                     return@launch call.resolve(JSObject().put("ok", false).put("reason", "Not enough free storage to export."))
                 }
@@ -507,7 +520,9 @@ class VibeToolsPlugin : Plugin() {
                 val chooser = android.content.Intent.createChooser(shareIntent, "Share or Save $safeName").apply {
                     addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 }
-                context.startActivity(chooser)
+                mainHandler.post {
+                    runCatching { context.startActivity(chooser) }
+                }
                 call.resolve(JSObject().put("ok", true).put("uri", shareUri.toString()).put("sizeBytes", bytes.size))
             } catch (e: Throwable) {
                 call.resolve(JSObject().put("ok", false).put("reason", e.message ?: "Export failed."))
@@ -520,7 +535,7 @@ class VibeToolsPlugin : Plugin() {
         val prefs = context.getSharedPreferences(com.vibeaudio.app.VibeServiceActions.AUTO_PREFS, android.content.Context.MODE_PRIVATE)
         call.resolve(JSObject().apply {
             put("hasToken", prefs.getString("tasker_token", "").orEmpty().trim().isNotEmpty())
-            put("requireTokenForAll", prefs.getBoolean("tasker_require_token", false))
+            put("requireTokenForAll", prefs.getBoolean("tasker_require_token", true))
         })
     }
 

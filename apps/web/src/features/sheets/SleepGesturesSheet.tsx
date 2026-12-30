@@ -1,3 +1,4 @@
+import { useShallow } from 'zustand/react/shallow';
 import type { TiltAction } from '@vibeaudio/core';
 import { isAndroidNative } from '../../adapters/capacitor-native-adapter.ts';
 import { SleepArcDial, VibeToggle } from '../../components/StudioControls.tsx';
@@ -5,7 +6,16 @@ import { VibeSelect } from '../../components/VibeSelect.tsx';
 import { useVibeStore } from '../../stores/useVibeStore.ts';
 
 export function SleepGesturesSheet() {
-  const { sleep, effects, startSleepTimer, extendSleepTimer, cancelSleepTimer, setEffects } = useVibeStore();
+  const { sleep, effects, startSleepTimer, extendSleepTimer, cancelSleepTimer, setEffects } = useVibeStore(
+    useShallow((s) => ({
+      sleep: s.sleep,
+      effects: s.effects,
+      startSleepTimer: s.startSleepTimer,
+      extendSleepTimer: s.extendSleepTimer,
+      cancelSleepTimer: s.cancelSleepTimer,
+      setEffects: s.setEffects
+    }))
+  );
 
   return (
     <div className="flex flex-col gap-4">

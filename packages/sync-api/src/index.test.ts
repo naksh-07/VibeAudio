@@ -288,4 +288,41 @@ describe('@vibeaudio/sync-api Worker', () => {
     expect(r2.status).toBe(200);
     expect(r2.headers.get('X-Content-Type-Options')).toBe('nosniff');
   });
+
+  it('VA-08: clamps far-future updatedAt timestamps and rate-limits /v1/auth/*', async () => {
+    const db = createFakeD1();
+    const env = { DB: db as never, SYNC_PASSKEY: 'pw' };
+    const auth = { Authorization: 'Bearer pw', 'Content-Type': 'application/json' };
+
+    const putRes = await app.request(
+      '/v1/progress/book-skew',
+      {
+        method: 'PUT',
+        headers: auth,
+        body: JSON.stringify({
+          sourceKind: 'local',
+          chapterIndex: 0,
+          positionMs: 1000,
+          durationMs: 10000,
+          totalChapters: 2,
+          status: 'started',
+          playbackSpeed: 1.0,
+          updatedAt: '2035-01-01T00:00:00.000Z'
+        })
+      },
+      env
+    );
+    expect(putRes.status).toBe(200);
+    const saved = [...db._store.progress.values()].find((r) => r.bookId === 'book-skew');
+    const savedMs = Date.parse(String(saved?.updatedAt ?? ''));
+    expect(Number.isFinite(savedMs)).toBe(true);
+    expect(savedMs).toBeLessThanOrEqual(Date.now() + 6 * 60_000);
+
+    let lastStatus = 200;
+    for (let i = 0; i < 22; i += 1) {
+      const r = await app.request('/v1/auth/verify', { method: 'POST', headers: { Authorization: 'Bearer wrong', 'CF-Connecting-IP': '198.51.100.77' } }, env);
+      lastStatus = r.status;
+    }
+    expect(lastStatus).toBe(429);
+  });
 });

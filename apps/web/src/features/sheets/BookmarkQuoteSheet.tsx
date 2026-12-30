@@ -4,6 +4,7 @@ import { Download, Pause, Play, RotateCcw, RotateCw, Scissors, Share2, Trash2 } 
 import { vibeToolsAdapter } from '../../adapters/capacitor-native-adapter.ts';
 import { VibeToggle } from '../../components/StudioControls.tsx';
 import { renderQuoteCardPng } from '../../domain/quote-card-canvas.ts';
+import { useShallow } from 'zustand/react/shallow';
 import { downloadBlob } from '../../domain/download-blob.ts';
 import { useVibeStore } from '../../stores/useVibeStore.ts';
 
@@ -28,7 +29,29 @@ export function BookmarkQuoteSheet() {
     seekTo,
     showToast,
     closeSheet
-  } = useVibeStore();
+  } = useVibeStore(
+    useShallow((s) => ({
+      sheetSubTab: s.sheetSubTab,
+      currentBook: s.currentBook,
+      localBooks: s.localBooks,
+      catalog: s.catalog,
+      currentChapterIndex: s.currentChapterIndex,
+      isPlaying: s.isPlaying,
+      positionMs: s.positionMs,
+      durationMs: s.durationMs,
+      bookmarksMap: s.bookmarksMap,
+      offlineMap: s.offlineMap,
+      editingBookmarkId: s.editingBookmarkId,
+      editingBookmarkBookId: s.editingBookmarkBookId,
+      addBookmark: s.addBookmark,
+      updateBookmark: s.updateBookmark,
+      deleteBookmark: s.deleteBookmark,
+      togglePlayPause: s.togglePlayPause,
+      seekTo: s.seekTo,
+      showToast: s.showToast,
+      closeSheet: s.closeSheet
+    }))
+  );
 
   const [tab, setTab] = useState<'bookmark' | 'quote' | 'clip'>(
     sheetSubTab === 'quote' ? 'quote' : sheetSubTab === 'clip' ? 'clip' : 'bookmark'

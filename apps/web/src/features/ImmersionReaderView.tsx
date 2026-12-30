@@ -1,4 +1,5 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useShallow } from 'zustand/react/shallow';
 import {
   applySyncMapToChapter,
   buildChapterSyncIndex,
@@ -119,7 +120,6 @@ export default function ImmersionReaderView() {
     currentBook,
     currentChapterIndex,
     isPlaying,
-    positionMs,
     durationMs,
     playbackSpeed,
     subtitleMap,
@@ -136,7 +136,29 @@ export default function ImmersionReaderView() {
     switchAudioLanguage,
     addBookmark,
     showToast
-  } = useVibeStore();
+  } = useVibeStore(
+    useShallow((s) => ({
+      currentBook: s.currentBook,
+      currentChapterIndex: s.currentChapterIndex,
+      isPlaying: s.isPlaying,
+      durationMs: s.durationMs,
+      playbackSpeed: s.playbackSpeed,
+      subtitleMap: s.subtitleMap,
+      progressMap: s.progressMap,
+      effects: s.effects,
+      syncNudgeMs: s.syncNudgeMs,
+      setReaderOpen: s.setReaderOpen,
+      setSyncNudgeMs: s.setSyncNudgeMs,
+      setFastSyncPolling: s.setFastSyncPolling,
+      importSrtText: s.importSrtText,
+      togglePlayPause: s.togglePlayPause,
+      skipBy: s.skipBy,
+      seekTo: s.seekTo,
+      switchAudioLanguage: s.switchAudioLanguage,
+      addBookmark: s.addBookmark,
+      showToast: s.showToast
+    }))
+  );
 
   const [docs, setDocs] = useState<Record<string, EbookDocument>>({});
   const [syncMaps, setSyncMaps] = useState<Record<string, EbookSyncMap>>({});
@@ -654,7 +676,7 @@ export default function ImmersionReaderView() {
                     setViewMode(m);
                     if (m !== 'both') handleSwitchLang(m);
                   }}
-                  className={`min-h-[30px] rounded-full px-2 text-[10.5px] font-bold transition ${
+                  className={`min-h-[38px] rounded-full px-2.5 text-[11px] font-bold transition ${
                     viewMode === m
                       ? 'bg-[var(--accent)] text-[var(--accent-ink)]'
                       : 'text-[var(--ink-secondary)]'
@@ -685,7 +707,7 @@ export default function ImmersionReaderView() {
                 type="button"
                 aria-label="Decrease font size"
                 onClick={() => setFontSize((s) => Math.max(15, s - 1))}
-                className="h-9 w-9 rounded-full bg-[var(--surface-sunken)] text-[13px] font-bold"
+                className="h-11 w-11 rounded-full bg-[var(--surface-sunken)] text-[13px] font-bold"
               >
                 A-
               </button>
@@ -694,7 +716,7 @@ export default function ImmersionReaderView() {
                 type="button"
                 aria-label="Increase font size"
                 onClick={() => setFontSize((s) => Math.min(28, s + 1))}
-                className="h-9 w-9 rounded-full bg-[var(--surface-sunken)] text-[15px] font-bold"
+                className="h-11 w-11 rounded-full bg-[var(--surface-sunken)] text-[15px] font-bold"
               >
                 A+
               </button>
@@ -703,7 +725,7 @@ export default function ImmersionReaderView() {
               <button
                 type="button"
                 onClick={() => setFollowAudio((v) => !v)}
-                className={`min-h-[34px] rounded-full px-3 text-[11px] font-semibold ${
+                className={`min-h-[40px] rounded-full px-3 text-[11px] font-semibold ${
                   followAudio ? 'bg-[var(--accent)] text-[var(--accent-ink)]' : 'bg-[var(--surface-sunken)] text-[var(--ink-secondary)]'
                 }`}
               >
@@ -712,7 +734,7 @@ export default function ImmersionReaderView() {
               <button
                 type="button"
                 onClick={() => setReadingRuler((v) => !v)}
-                className={`min-h-[34px] rounded-full px-3 text-[11px] font-semibold ${
+                className={`min-h-[40px] rounded-full px-3 text-[11px] font-semibold ${
                   readingRuler ? 'bg-[var(--accent)] text-[var(--accent-ink)]' : 'bg-[var(--surface-sunken)] text-[var(--ink-secondary)]'
                 }`}
               >
@@ -721,14 +743,14 @@ export default function ImmersionReaderView() {
               <button
                 type="button"
                 onClick={() => fileRef.current?.click()}
-                className="min-h-[34px] rounded-full bg-[var(--surface-sunken)] px-3 text-[11px] font-semibold text-[var(--ink-primary)]"
+                className="min-h-[40px] rounded-full bg-[var(--surface-sunken)] px-3 text-[11px] font-semibold text-[var(--ink-primary)]"
               >
                 + Book
               </button>
               <button
                 type="button"
                 onClick={() => syncRef.current?.click()}
-                className="min-h-[34px] rounded-full bg-[var(--surface-sunken)] px-3 text-[11px] font-semibold text-[var(--ink-primary)]"
+                className="min-h-[40px] rounded-full bg-[var(--surface-sunken)] px-3 text-[11px] font-semibold text-[var(--ink-primary)]"
               >
                 + Sync
               </button>
@@ -737,11 +759,11 @@ export default function ImmersionReaderView() {
           <div className="flex items-center justify-between gap-2 text-[11px]">
             <span className="font-semibold text-[var(--ink-secondary)]">Live Sync Nudge</span>
             <div className="flex items-center gap-1.5">
-              <button type="button" onClick={() => setSyncNudgeMs(syncNudgeMs - 250)} className="min-h-[32px] rounded-full bg-[var(--surface-sunken)] px-2.5 py-1 font-semibold">−0.25s</button>
-              <button type="button" onClick={() => setSyncNudgeMs(0)} className="font-mono-num min-h-[32px] min-w-[46px] text-center font-bold text-[var(--accent)]">
+              <button type="button" onClick={() => setSyncNudgeMs(syncNudgeMs - 250)} className="min-h-[40px] rounded-full bg-[var(--surface-sunken)] px-3 py-1 font-semibold">−0.25s</button>
+              <button type="button" onClick={() => setSyncNudgeMs(0)} className="font-mono-num min-h-[40px] min-w-[46px] text-center font-bold text-[var(--accent)]">
                 {syncNudgeMs === 0 ? '0.0s' : `${syncNudgeMs > 0 ? '+' : ''}${(syncNudgeMs / 1000).toFixed(2).replace(/0$/, '')}s`}
               </button>
-              <button type="button" onClick={() => setSyncNudgeMs(syncNudgeMs + 250)} className="min-h-[32px] rounded-full bg-[var(--surface-sunken)] px-2.5 py-1 font-semibold">+0.25s</button>
+              <button type="button" onClick={() => setSyncNudgeMs(syncNudgeMs + 250)} className="min-h-[40px] rounded-full bg-[var(--surface-sunken)] px-3 py-1 font-semibold">+0.25s</button>
             </div>
           </div>
           {docs.en && docs.hi && (
@@ -754,7 +776,7 @@ export default function ImmersionReaderView() {
                   setSetting('readerLinkAudioLang', next).catch(() => {});
                   showToast(next ? 'Text & audio language linked' : 'Text language decoupled from audio');
                 }}
-                className={`min-h-[32px] rounded-full px-3 font-semibold ${
+                className={`min-h-[40px] rounded-full px-3 font-semibold ${
                   linkAudioLang
                     ? 'bg-[var(--accent)] text-[var(--accent-ink)]'
                     : 'bg-[var(--surface-sunken)] text-[var(--ink-secondary)]'
@@ -767,21 +789,21 @@ export default function ImmersionReaderView() {
                 <button
                   type="button"
                   onClick={() => setPairOffset((v) => Math.max(-5, v - 1))}
-                  className="min-h-[32px] rounded-full bg-[var(--surface-sunken)] px-2.5 font-semibold"
+                  className="min-h-[40px] min-w-[38px] rounded-full bg-[var(--surface-sunken)] px-2.5 font-semibold"
                 >
                   −1
                 </button>
                 <button
                   type="button"
                   onClick={() => setPairOffset(0)}
-                  className="font-mono-num min-h-[32px] min-w-[30px] text-center font-bold text-[var(--accent)]"
+                  className="font-mono-num min-h-[40px] min-w-[36px] text-center font-bold text-[var(--accent)]"
                 >
                   {pairOffset > 0 ? `+${pairOffset}` : pairOffset}
                 </button>
                 <button
                   type="button"
                   onClick={() => setPairOffset((v) => Math.min(5, v + 1))}
-                  className="min-h-[32px] rounded-full bg-[var(--surface-sunken)] px-2.5 font-semibold"
+                  className="min-h-[40px] min-w-[38px] rounded-full bg-[var(--surface-sunken)] px-2.5 font-semibold"
                 >
                   +1
                 </button>
@@ -794,7 +816,7 @@ export default function ImmersionReaderView() {
                 type="button"
                 disabled={currentChPos <= 0}
                 onClick={() => setManualChapterNum(chapterNums[Math.max(0, (currentChPos < 0 ? 1 : currentChPos) - 1)])}
-                className="inline-flex min-h-[32px] items-center gap-1 rounded-full bg-[var(--surface-sunken)] px-2.5 font-semibold disabled:opacity-35"
+                className="inline-flex min-h-[40px] items-center gap-1 rounded-full bg-[var(--surface-sunken)] px-3 font-semibold disabled:opacity-35"
               >
                 <ChevronLeft className="h-3.5 w-3.5" /> Prev Ch
               </button>
@@ -805,7 +827,7 @@ export default function ImmersionReaderView() {
                 type="button"
                 disabled={currentChPos >= chapterNums.length - 1}
                 onClick={() => setManualChapterNum(chapterNums[Math.min(chapterNums.length - 1, (currentChPos < 0 ? -1 : currentChPos) + 1)])}
-                className="inline-flex min-h-[32px] items-center gap-1 rounded-full bg-[var(--surface-sunken)] px-2.5 font-semibold disabled:opacity-35"
+                className="inline-flex min-h-[40px] items-center gap-1 rounded-full bg-[var(--surface-sunken)] px-3 font-semibold disabled:opacity-35"
               >
                 Next Ch <ChevronRight className="h-3.5 w-3.5" />
               </button>
@@ -926,8 +948,9 @@ export default function ImmersionReaderView() {
                     isParallel && secondaryChapter?.sentences?.length
                       ? findParallelSentenceIndex(idx, primaryCharWeights, secondaryCharWeights, pairOffset)
                       : -1;
-                  // Prevent rendering the exact same secondary paragraph twice back-to-back
-                  const showPaired = pairedIdx >= 0 && pairedIdx !== lastPairedIdx;
+                  // Prevent duplicate secondary paragraph back-to-back on non-active rows,
+                  // while ALWAYS keeping the active sentence's translation visible (VA-21)
+                  const showPaired = pairedIdx >= 0 && (isActive || pairedIdx !== lastPairedIdx);
                   if (pairedIdx >= 0) lastPairedIdx = pairedIdx;
                   const pairedText = showPaired ? secondaryChapter?.sentences?.[pairedIdx]?.text : undefined;
                   return (
@@ -968,7 +991,7 @@ export default function ImmersionReaderView() {
       {/* Quiet Compact Bottom Audio Bar */}
       <footer className="flex shrink-0 items-center justify-between gap-2 border-t border-[var(--hairline)] bg-[var(--surface-elevated)] px-4 py-2.5">
         <span className="font-mono-num w-14 text-[11.5px] font-medium text-[var(--ink-secondary)]">
-          {formatTimecode(positionMs)}
+          {formatTimecode(syncPosMs)}
         </span>
 
         <div className="flex items-center gap-3">
@@ -1007,7 +1030,7 @@ export default function ImmersionReaderView() {
                 s?.pageNum ? `Page ${s.pageNum}` : `Ch ${targetChNum ?? currentChapterIndex + 1}`,
                 '',
                 s?.text?.slice(0, 260) || '',
-                positionMs
+                useVibeStore.getState().positionMs
               );
             }}
             aria-label="Bookmark current sentence"

@@ -21,6 +21,7 @@ import {
   Sparkles,
   Unlock
 } from 'lucide-react';
+import { useShallow } from 'zustand/react/shallow';
 import { AuroraBackdrop } from '../components/AuroraBackdrop.tsx';
 import { HardcoverJacket } from '../components/HardcoverJacket.tsx';
 import { RulerScrubber } from '../components/RulerScrubber.tsx';
@@ -65,7 +66,46 @@ export function NowPlayingView() {
     changeChapter,
     addBookmark,
     undoAutoRewind
-  } = useVibeStore();
+  } = useVibeStore(
+    useShallow((s) => ({
+      currentBook: s.currentBook,
+      currentChapterIndex: s.currentChapterIndex,
+      isPlaying: s.isPlaying,
+      positionMs: s.positionMs,
+      durationMs: s.durationMs,
+      playbackSpeed: s.playbackSpeed,
+      effects: s.effects,
+      sleep: s.sleep,
+      resolvedTheme: s.resolvedTheme,
+      controlsLocked: s.controlsLocked,
+      readoutMode: s.readoutMode,
+      subtitleOverlayOpen: s.subtitleOverlayOpen,
+      syncNudgeMs: s.syncNudgeMs,
+      bookmarksMap: s.bookmarksMap,
+      bookRulesMap: s.bookRulesMap,
+      progressMap: s.progressMap,
+      subtitleMap: s.subtitleMap,
+      lastAutoRewindFeedback: s.lastAutoRewindFeedback,
+      setPlayerOpen: s.setPlayerOpen,
+      setDriveModeOpen: s.setDriveModeOpen,
+      setReaderOpen: s.setReaderOpen,
+      openSheet: s.openSheet,
+      openBookDetails: s.openBookDetails,
+      setControlsLocked: s.setControlsLocked,
+      cycleReadoutMode: s.cycleReadoutMode,
+      setSubtitleOverlayOpen: s.setSubtitleOverlayOpen,
+      setSyncNudgeMs: s.setSyncNudgeMs,
+      setFastSyncPolling: s.setFastSyncPolling,
+      switchAudioLanguage: s.switchAudioLanguage,
+      togglePlayPause: s.togglePlayPause,
+      seekTo: s.seekTo,
+      setScrubbingMode: s.setScrubbingMode,
+      skipBy: s.skipBy,
+      changeChapter: s.changeChapter,
+      addBookmark: s.addBookmark,
+      undoAutoRewind: s.undoAutoRewind
+    }))
+  );
 
   const rewTimer = useRef<number | null>(null);
   const rewFired = useRef(false);

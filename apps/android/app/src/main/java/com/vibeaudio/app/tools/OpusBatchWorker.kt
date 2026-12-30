@@ -156,6 +156,7 @@ class OpusBatchWorker(private val context: Context) {
         var failed = 0
         var savedBytes = 0L
         var firstError: String? = null
+        val folderCoverCache = HashMap<String, Boolean>()
 
         for ((idx, pair) in targets.withIndex()) {
             if (cancelled.get()) {
@@ -196,12 +197,15 @@ class OpusBatchWorker(private val context: Context) {
                 val inBytes = tmpIn.length()
                 val inDur = probeDurationMs(tmpIn.absolutePath)
 
-                // Preserve embedded MP3 cover art as sibling cover.jpg if none exists in folder yet
+                // Preserve embedded MP3 cover art as sibling cover.jpg if none exists in folder yet (cached per directory)
                 if (preserveCovers) {
                     runCatching {
-                        val hasCover = parentDir.listFiles().any {
-                            it.isFile && (it.name ?: "").lowercase().let { n ->
-                                n == "cover.jpg" || n == "cover.jpeg" || n == "cover.png" || n == "folder.jpg"
+                        val dirKey = parentDir.uri.toString()
+                        val hasCover = folderCoverCache.getOrPut(dirKey) {
+                            parentDir.listFiles().any {
+                                it.isFile && (it.name ?: "").lowercase().let { n ->
+                                    n == "cover.jpg" || n == "cover.jpeg" || n == "cover.png" || n == "folder.jpg"
+                                }
                             }
                         }
                         if (!hasCover) {
@@ -213,6 +217,7 @@ class OpusBatchWorker(private val context: Context) {
                                     val coverDoc = parentDir.createFile("image/jpeg", "cover.jpg")
                                     if (coverDoc != null) {
                                         context.contentResolver.openOutputStream(coverDoc.uri, "w")?.use { it.write(art) }
+                                        folderCoverCache[dirKey] = true
                                     }
                                 }
                             } finally {

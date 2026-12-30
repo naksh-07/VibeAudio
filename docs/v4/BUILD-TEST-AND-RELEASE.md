@@ -190,10 +190,10 @@ Confirm zero uncaught exceptions or `FATAL EXCEPTION` lines across:
 
 ## 6. Release Checklist
 
-- [ ] Run `npm run v2:typecheck` and `npm run v2:test` (all unit tests green).
+- [ ] Run `npm run v2:typecheck` and `npm run v2:test` (covers `apps/web`, `packages/core`, and `packages/sync-api` Vitest suites).
 - [ ] Run `npm run test:all` (root consolidated suite green).
 - [ ] Run `node tools/copy-pdfjs-assets.mjs` if `pdfjs-dist` was updated.
 - [ ] Run `npm run v2:android:sync` so `apps/android/app/src/main/assets/public` matches `apps/web/dist`.
 - [ ] Verify `versionCode` and `versionName` in [apps/android/app/build.gradle](file:///c:/Users/Suraj/Documents/Antigravity/VibeAudio/apps/android/app/build.gradle).
 - [ ] Verify zero secrets, API keys, hardware serials, or private LAN IPs in staged files (`git status` / `git diff`).
-- [ ] Run `./gradlew assembleDebug` (and `assembleRelease` with release signing configured) and complete the Poco F5 live QA + `logcat` pass above.
+- [ ] Run `./gradlew :app:lintDebug :app:assembleDebug :app:assembleRelease` (`release` enables R8 `minifyEnabled true` + `shrinkResources true`; verified at `62.72 MB` vs `75.87 MB` debug) and complete the Poco F5 live QA + `logcat` pass above.
