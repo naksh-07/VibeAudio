@@ -50,6 +50,10 @@ class NeuralDenoiserEngine(private val downloader: ModelPackDownloader) {
     private var prevDryTailR = FloatArray(olaHopSize)
     private var olaInitL = false
     private var olaInitR = false
+    private var olaRejoinL = false
+    private var olaRejoinR = false
+    private var lastOutL = 0f
+    private var lastOutR = 0f
 
     fun resetFilterState() = lock.write {
         lpfInitL = false
@@ -62,6 +66,10 @@ class NeuralDenoiserEngine(private val downloader: ModelPackDownloader) {
         prevDryTailR.fill(0f)
         olaInitL = false
         olaInitR = false
+        olaRejoinL = false
+        olaRejoinR = false
+        lastOutL = 0f
+        lastOutR = 0f
     }
 
     fun isReady(targetMode: String = "light"): Boolean = when (targetMode) {
@@ -239,10 +247,23 @@ class NeuralDenoiserEngine(private val downloader: ModelPackDownloader) {
                     }
                     System.arraycopy(den, n, prevWet, 0, olaHopSize)
                 } else {
-                    // First chunk preroll: 1-hop silent delay so exact output length matches input
-                    val bodyLen = n - olaHopSize
-                    if (bodyLen > 0) {
-                        System.arraycopy(den, 0, blended, olaHopSize, bodyLen)
+                    if (isLeft && olaRejoinL || !isLeft && olaRejoinR) {
+                        // Mid-stream rejoin after short/mismatched chunk: ramp smoothly from last output
+                        // sample instead of injecting a 256-sample (16 ms) zero-silence preroll dropout.
+                        System.arraycopy(den, 0, blended, 0, n)
+                        val anchor = if (isLeft) lastOutL else lastOutR
+                        val rampLen = minOf(64, n)
+                        for (i in 0 until rampLen) {
+                            val w = (i + 1).toFloat() / rampLen.toFloat()
+                            blended[i] = anchor * (1f - w) + blended[i] * w
+                        }
+                        if (isLeft) olaRejoinL = false else olaRejoinR = false
+                    } else {
+                        // True stream-start preroll: 1-hop silent delay so exact output length matches input
+                        val bodyLen = n - olaHopSize
+                        if (bodyLen > 0) {
+                            System.arraycopy(den, 0, blended, olaHopSize, bodyLen)
+                        }
                     }
                     System.arraycopy(den, n - olaHopSize, prevWet, 0, olaHopSize)
                     if (isLeft) olaInitL = true else olaInitR = true
@@ -252,16 +273,17 @@ class NeuralDenoiserEngine(private val downloader: ModelPackDownloader) {
             } else if (den.isEmpty()) {
                 return samples
             } else {
-                // Never resample mismatched length back onto samples.size (prevents pitch/tempo warp)
-                if (isLeft) olaInitL = false else olaInitR = false
+                // Never resample mismatched length back onto samples.size (prevents pitch/tempo warp);
+                // mark rejoin so next normal frame ramps in smoothly with zero 16 ms silence gap.
+                if (isLeft) { olaInitL = false; olaRejoinL = true } else { olaInitR = false; olaRejoinR = true }
                 out16k = FloatArray(n)
                 val copyOffset = if (isInit && den.size >= olaHopSize + n) olaHopSize else 0
                 val copyLen = minOf(n, (den.size - copyOffset).coerceAtLeast(0))
                 if (copyLen > 0) System.arraycopy(den, copyOffset, out16k, 0, copyLen)
             }
         } else {
-            // Short chunk (< olaHopSize): reset OLA state so next normal chunk won't crossfade stale tail
-            if (isLeft) olaInitL = false else olaInitR = false
+            // Short chunk (< olaHopSize): mark rejoin so next normal chunk won't crossfade stale tail or zero-fill 16 ms
+            if (isLeft) { olaInitL = false; olaRejoinL = true } else { olaInitR = false; olaRejoinR = true }
             val out = instance.run(input16k, 16_000)
             if (out.samples.isEmpty()) return samples
             out16k = if (out.samples.size == n) {
@@ -271,6 +293,10 @@ class NeuralDenoiserEngine(private val downloader: ModelPackDownloader) {
                     System.arraycopy(out.samples, 0, dstShort, 0, minOf(n, out.samples.size))
                 }
             }
+        }
+
+        if (out16k.isNotEmpty()) {
+            if (isLeft) lastOutL = out16k[out16k.size - 1] else lastOutR = out16k[out16k.size - 1]
         }
 
         if (out16k.size == samples.size) return out16k

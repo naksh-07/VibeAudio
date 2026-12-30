@@ -20,14 +20,17 @@ import android.widget.RemoteViews
 import androidx.core.content.ContextCompat
 import com.vibeaudio.app.MainActivity
 import com.vibeaudio.app.R
+import com.vibeaudio.app.SafeNetGuard
 import com.vibeaudio.app.SafeUriResolver
 import com.vibeaudio.app.VibeServiceActions
+import okhttp3.OkHttpClient
+import okhttp3.Request
 import java.io.File
-import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 /**
  * Widget updater with LruCache downscaled cover thumbnails, cached progress arc bitmaps,
@@ -151,67 +154,54 @@ object VibeWidgetUpdater {
         files.drop(20).forEach { runCatching { it.delete() } }
     }
 
-    private fun isPublicHttpsCoverUrl(raw: String): Boolean {
-        return try {
-            val u = URL(raw)
-            if (!u.protocol.equals("https", ignoreCase = true)) return false
-            val host = u.host.trim()
-            if (host.isEmpty() || host.equals("localhost", ignoreCase = true)) return false
-            val addrs = java.net.InetAddress.getAllByName(host)
-            addrs.isNotEmpty() && addrs.none { addr ->
-                addr.isAnyLocalAddress || addr.isLoopbackAddress || addr.isSiteLocalAddress ||
-                    addr.isLinkLocalAddress || addr.isMulticastAddress
-            }
-        } catch (_: Throwable) {
-            false
-        }
-    }
+    private val coverClient: OkHttpClient = OkHttpClient.Builder()
+        .dns(SafeNetGuard.publicOnlyDns)
+        .connectTimeout(4, TimeUnit.SECONDS)
+        .readTimeout(5, TimeUnit.SECONDS)
+        .followRedirects(false)
+        .build()
 
     private fun scheduleCoverFetch(context: Context, coverUrl: String, dest: File) {
         if (!inFlightCovers.add(coverUrl)) return
         val appCtx = context.applicationContext
         coverFetcher.execute {
             val tmp = File(dest.parentFile, "${dest.name}.tmp")
-            var conn: HttpURLConnection? = null
             try {
-                if (!isPublicHttpsCoverUrl(coverUrl)) return@execute
+                val parsed = runCatching { URL(coverUrl) }.getOrNull() ?: return@execute
+                if (!parsed.protocol.equals("https", ignoreCase = true) || parsed.host.isNullOrBlank()) return@execute
                 pruneWidgetCovers(dest.parentFile ?: return@execute)
-                conn = (URL(coverUrl).openConnection() as HttpURLConnection).apply {
-                    connectTimeout = 4000
-                    readTimeout = 5000
-                    instanceFollowRedirects = false
-                }
-                if (conn.responseCode in 200..299) {
-                    val ct = conn.contentType?.lowercase().orEmpty()
-                    if (ct.isEmpty() || ct.startsWith("image/")) {
-                        var total = 0
-                        conn.inputStream.use { input ->
-                            tmp.outputStream().use { out ->
-                                val buf = ByteArray(16 * 1024)
-                                while (true) {
-                                    val n = input.read(buf)
-                                    if (n <= 0) break
-                                    total += n
-                                    if (total > MAX_COVER_BYTES) return@execute
-                                    out.write(buf, 0, n)
-                                }
-                                out.flush()
+                val req = Request.Builder().url(coverUrl).build()
+                coverClient.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) return@use
+                    val body = resp.body ?: return@use
+                    val ct = resp.header("Content-Type")?.lowercase().orEmpty()
+                    if (ct.isNotEmpty() && !ct.startsWith("image/")) return@use
+                    var total = 0
+                    body.byteStream().use { input ->
+                        tmp.outputStream().use { out ->
+                            val buf = ByteArray(16 * 1024)
+                            while (true) {
+                                val n = input.read(buf)
+                                if (n <= 0) break
+                                total += n
+                                if (total > MAX_COVER_BYTES) return@execute
+                                out.write(buf, 0, n)
                             }
+                            out.flush()
                         }
-                        if (total > 0) {
-                            if (!tmp.renameTo(dest)) {
-                                tmp.copyTo(dest, overwrite = true)
-                                tmp.delete()
-                            }
-                            lastHash = 0
-                            worker.execute { refreshAll(appCtx) }
+                    }
+                    if (total > 0) {
+                        if (!tmp.renameTo(dest)) {
+                            tmp.copyTo(dest, overwrite = true)
+                            tmp.delete()
                         }
+                        lastHash = 0
+                        worker.execute { refreshAll(appCtx) }
                     }
                 }
             } catch (_: Throwable) {
             } finally {
                 tmp.delete()
-                conn?.disconnect()
                 inFlightCovers.remove(coverUrl)
             }
         }
@@ -224,6 +214,7 @@ object VibeWidgetUpdater {
             coverStr.startsWith("https://") -> {
                 val cached = coverCacheFile(context, coverStr)
                 if (cached.exists() && cached.length() > 0L) {
+                    runCatching { cached.setLastModified(System.currentTimeMillis()) }
                     Uri.fromFile(cached)
                 } else {
                     scheduleCoverFetch(context, coverStr, cached)

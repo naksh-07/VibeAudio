@@ -44,3 +44,59 @@ jobs:
           name: vibeaudio-web-dist
           path: apps/web/dist
           retention-days: 7
+
+  android-check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: apps/web/package-lock.json
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Build Web Assets & Sync Capacitor Android
+        run: |
+          npm --prefix apps/web ci
+          npm --prefix apps/web run build
+          cd apps/web && npx cap sync android
+
+      - name: Run Android Unit Tests, Lint & R8 Release Build
+        working-directory: apps/android
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon :app:testDebugUnitTest :app:lintDebug :app:assembleRelease
+
+      - name: Report arm64-v8a ELF 16 KB Page Alignment
+        working-directory: apps/android
+        run: |
+          python3 - <<'PY'
+          import os, struct, zipfile
+          apk_dir = "app/build/outputs/apk/release"
+          apks = [f for f in os.listdir(apk_dir) if f.endswith(".apk")]
+          assert apks, "No release APK produced"
+          apk_path = os.path.join(apk_dir, apks[0])
+          with zipfile.ZipFile(apk_path) as zf:
+              sos = sorted(n for n in zf.namelist() if n.startswith("lib/arm64-v8a/") and n.endswith(".so"))
+              print(f"Found {len(sos)} arm64-v8a .so files in {apks[0]}")
+              for so in sos:
+                  data = zf.read(so)
+                  if data[:4] != b"\x7fELF" or data[4] != 2:
+                      continue
+                  e_phoff = struct.unpack_from("<Q", data, 32)[0]
+                  e_phentsize, e_phnum = struct.unpack_from("<HH", data, 54)
+                  aligns = []
+                  for i in range(e_phnum):
+                      off = e_phoff + i * e_phentsize
+                      p_type = struct.unpack_from("<I", data, off)[0]
+                      if p_type == 1: # PT_LOAD
+                          p_align = struct.unpack_from("<Q", data, off + 48)[0]
+                          aligns.append(hex(p_align))
+                  print(f"  {so}: PT_LOAD p_align={aligns}")
+          PY

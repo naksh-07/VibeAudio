@@ -265,8 +265,11 @@ export function krutiDevToUnicode(raw: string): string {
     .replace(/\b(g)\s+(S|Sa)\b/g, '$1$2')
     .replace(/\b(dk)\s+(sb)\s+(Z)\b/g, 'dksbZ')
     .replace(/([a-zA-Z]+)\s+([kShwqWaZ+¡~])(?=\s|$|[.,])/g, (m, a: string, b: string) => {
-      // Keep plain English words followed by standalone "A"/"a" (e.g. "Plan A") untouched
-      if ((b === 'a' || b === 'A') && /^[A-Za-z]{2,}$/.test(a)) return m;
+      // Keep plain English words followed by standalone letters (e.g. "Plan A", "Part S", "Chapter W", "I a")
+      // using a temporary space sentinel so the post-conversion Devanagari matra-join rule won't merge them either.
+      if (/^[A-Z][a-z]{2,}$/.test(a) && /^[A-Za-z]$/.test(b)) return `${a}\uE012${b}`;
+      if ((b === 'a' || b === 'A') && /^[A-Za-z]{2,}$/.test(a)) return `${a}\uE012${b}`;
+      if (a === 'I' && /^[a-z]$/.test(b)) return `${a}\uE012${b}`;
       return `${a}${b}`;
     });
 
@@ -325,8 +328,9 @@ export function krutiDevToUnicode(raw: string): string {
     .replace(/([क-ह]़?)[ \t]+([ािीुूृेैोौॉ])/g, '$1$2')
     .replace(/[ \t]{2,}/g, ' ');
 
-  // Restore protected numeric times/percentages
+  // Restore protected numeric times/percentages and guarded English spaces
   s = s.replace(/\uE010(\d+)\uE011/g, (_, idx) => protectedTokens[Number(idx)] ?? '');
+  s = s.replace(/\uE012/g, ' ');
 
   return s.trim();
 }

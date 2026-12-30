@@ -1,3 +1,4 @@
+import { useMemo } from 'react';
 import { motion } from 'framer-motion';
 import { Haptics, ImpactStyle } from '@capacitor/haptics';
 import { formatProgressReadout, formatShortChapterLabel } from '@vibeaudio/core';
@@ -19,17 +20,29 @@ export function MiniPlayerDock() {
   const togglePlayPause = useVibeStore((s) => s.togglePlayPause);
   const skipBy = useVibeStore((s) => s.skipBy);
 
+  const { bookTotalMs, priorChaptersMs } = useMemo(() => {
+    if (!currentBook || currentBook.chapters.length === 0) {
+      return { bookTotalMs: undefined as number | undefined, priorChaptersMs: undefined as number | undefined };
+    }
+    const allHaveDur = currentBook.chapters.every((c) => (c.durationMs ?? 0) > 0);
+    if (!allHaveDur) {
+      return { bookTotalMs: undefined as number | undefined, priorChaptersMs: undefined as number | undefined };
+    }
+    let total = 0;
+    let prior = 0;
+    for (let i = 0; i < currentBook.chapters.length; i += 1) {
+      const d = currentBook.chapters[i].durationMs ?? 0;
+      total += d;
+      if (i < currentChapterIndex) prior += d;
+    }
+    return { bookTotalMs: total, priorChaptersMs: prior };
+  }, [currentBook, currentChapterIndex]);
+
   if (!currentBook) return null;
 
   const ch = currentBook.chapters[currentChapterIndex];
   const totalCh = Math.max(currentBook.chapters.length, currentBook.totalChapters || 1);
-  const hasAllChapterDurs = currentBook.chapters.length > 0 && currentBook.chapters.every((c) => (c.durationMs ?? 0) > 0);
-  const bookTotalMs = hasAllChapterDurs
-    ? currentBook.chapters.reduce((sum, c) => sum + (c.durationMs ?? 0), 0)
-    : undefined;
-  const bookElapsedMs = hasAllChapterDurs
-    ? currentBook.chapters.slice(0, currentChapterIndex).reduce((sum, c) => sum + (c.durationMs ?? 0), 0) + positionMs
-    : undefined;
+  const bookElapsedMs = priorChaptersMs !== undefined ? priorChaptersMs + positionMs : undefined;
   const progressPct = durationMs > 0 ? Math.min(100, (positionMs / durationMs) * 100) : 0;
   const readout = formatProgressReadout({
     mode: readoutMode,

@@ -41,6 +41,8 @@ export function RulerScrubber({
 }: RulerScrubberProps) {
   const trackRef = useRef<HTMLDivElement>(null);
   const activePointerIdRef = useRef<number | null>(null);
+  const lastPreviewMsRef = useRef<number | null>(null);
+  const gearRef = useRef<'normal' | 'fine' | 'micro'>('normal');
   const onScrubbingChangeRef = useRef(onScrubbingChange);
   onScrubbingChangeRef.current = onScrubbingChange;
   const [dragging, setDragging] = useState(false);
@@ -65,6 +67,8 @@ export function RulerScrubber({
   useEffect(() => {
     if (isDisabled && activePointerIdRef.current !== null) {
       activePointerIdRef.current = null;
+      lastPreviewMsRef.current = null;
+      gearRef.current = 'normal';
       setDragging(false);
       setGear('normal');
       setPreviewMs(null);
@@ -99,6 +103,8 @@ export function RulerScrubber({
       baseMs: initialMs,
       lastBucket: Math.floor(clickRatio * 20)
     };
+    lastPreviewMsRef.current = initialMs;
+    gearRef.current = 'normal';
     setDragging(true);
     setGear('normal');
     setPreviewMs(initialMs);
@@ -121,10 +127,17 @@ export function RulerScrubber({
       factor = 0.25;
       nextGear = 'fine';
     }
-    setGear(nextGear);
+    if (nextGear !== gearRef.current) {
+      // Re-anchor horizontal drag origin on gear shift so scaling never teleports the playhead backward
+      startState.current.x = e.clientX;
+      startState.current.baseMs = lastPreviewMsRef.current ?? startState.current.baseMs;
+      gearRef.current = nextGear;
+      setGear(nextGear);
+    }
 
     const dxRatio = (e.clientX - startState.current.x) / rect.width;
     const nextMs = Math.min(safeDur, Math.max(0, startState.current.baseMs + dxRatio * safeDur * factor));
+    lastPreviewMsRef.current = nextMs;
     setPreviewMs(nextMs);
 
     const bucket = Math.floor((nextMs / safeDur) * 20);
@@ -137,11 +150,14 @@ export function RulerScrubber({
   const handlePointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
     if (activePointerIdRef.current === null || e.pointerId !== activePointerIdRef.current) return;
     activePointerIdRef.current = null;
+    const commitMs = lastPreviewMsRef.current;
+    lastPreviewMsRef.current = null;
+    gearRef.current = 'normal';
     setDragging(false);
     setGear('normal');
     onScrubbingChange?.(false);
-    if (previewMs !== null && !isDisabled) {
-      onSeek(previewMs);
+    if (commitMs !== null && !isDisabled) {
+      onSeek(commitMs);
     }
     setPreviewMs(null);
   };
@@ -149,6 +165,8 @@ export function RulerScrubber({
   const handlePointerCancel = (e: React.PointerEvent<HTMLDivElement>) => {
     if (activePointerIdRef.current === null || e.pointerId !== activePointerIdRef.current) return;
     activePointerIdRef.current = null;
+    lastPreviewMsRef.current = null;
+    gearRef.current = 'normal';
     setDragging(false);
     setGear('normal');
     setPreviewMs(null);

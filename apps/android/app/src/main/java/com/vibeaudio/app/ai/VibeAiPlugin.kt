@@ -122,8 +122,10 @@ class VibeAiPlugin : Plugin() {
         if (ModelPackCatalog.find(id) == null) return call.resolve(JSObject().put("ok", false))
         if (id == "gtcrn-denoise" && denoiser.getMode() == "light") denoiser.setMode("off")
         if (id == "dpdfnet-denoise" && denoiser.getMode() == "studio") denoiser.setMode("off")
-        val deleted = downloader.deletePack(id)
-        call.resolve(JSObject().put("ok", deleted))
+        scope.launch {
+            val deleted = runCatching { downloader.deletePack(id) }.getOrDefault(false)
+            call.resolve(JSObject().put("ok", deleted))
+        }
     }
 
     @PluginMethod

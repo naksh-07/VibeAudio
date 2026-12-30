@@ -6,6 +6,7 @@ import {
   findActiveCue,
   formatProgressReadout,
   formatSrt,
+  krutiDevToUnicode,
   parseCueSheet,
   parseLibbyChapters,
   parseOverDriveMarkers,
@@ -151,5 +152,14 @@ FILE "book.mp3" MP3
     const recapHits = searchSpoilerFreeCues(cues, 16_000, 'Recap last cues', 5);
     expect(recapHits).toHaveLength(2);
     expect(recapHits.every((h) => h.endMs <= 16_000)).toBe(true);
+  });
+
+  it('REG-09: preserves mixed English spacing while still repairing Kruti Dev splits', () => {
+    expect(krutiDevToUnicode('Plan A')).toContain(' ');
+    expect(krutiDevToUnicode('Part S')).toContain(' ');
+    expect(krutiDevToUnicode('Chapter W')).toContain(' ');
+    expect(krutiDevToUnicode('I a')).toContain(' ');
+    expect(krutiDevToUnicode('vk Sj')).toBe('और');
+    expect(krutiDevToUnicode('u gh')).toBe('नही');
   });
 });

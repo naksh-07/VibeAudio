@@ -15,7 +15,7 @@ class OrientationGestureDetector(
     context: Context,
     private val onGesture: (String) -> Unit
 ) : SensorEventListener {
-    private val sensorManager = context.getSystemService(Context.SENSOR_SERVICE) as SensorManager
+    private val sensorManager = context.applicationContext.getSystemService(Context.SENSOR_SERVICE) as SensorManager
     private val accelerometer: Sensor? = sensorManager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
 
     private var active = false
@@ -30,12 +30,14 @@ class OrientationGestureDetector(
     @Volatile var tiltLeftAction: String = "none"
     @Volatile var tiltRightAction: String = "none"
 
+    @Synchronized
     fun setPaused(isPaused: Boolean) {
         if (paused == isPaused) return
         paused = isPaused
         refreshRegistration()
     }
 
+    @Synchronized
     fun refreshRegistration() {
         val shouldListen = !paused && (flipToPause || tiltLeftAction != "none" || tiltRightAction != "none")
         if (shouldListen == active || accelerometer == null) return
@@ -51,6 +53,7 @@ class OrientationGestureDetector(
         }
     }
 
+    @Synchronized
     fun release() {
         if (active) {
             sensorManager.unregisterListener(this)

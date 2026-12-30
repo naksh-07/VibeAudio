@@ -190,15 +190,19 @@ class AudioTagEditor(private val context: Context) {
                     sibling.delete()
                 }
             } else {
-                // Keep verified backup in cacheDir and restore on ANY write exception after "rwt" truncation
-                val origBackup = File(tmpDir, "orig_$id.$ext")
+                // For FFmpeg paths (m4b/m4a/opus/ogg), tmpIn is untouched so reuse it as rollback backup
+                // (avoids 3x cache spike); only allocate origBackup when jaudiotagger mutated tmpIn in place.
+                val reuseTmpIn = finalFile !== tmpIn
+                val origBackup = if (reuseTmpIn) tmpIn else File(tmpDir, "orig_$id.$ext")
                 try {
-                    if (!hasFreeSpace(tmpDir, origInBytes)) {
-                        throw IllegalStateException("Not enough free storage to create safety backup")
+                    if (!reuseTmpIn) {
+                        if (!hasFreeSpace(tmpDir, origInBytes)) {
+                            throw IllegalStateException("Not enough free storage to create safety backup")
+                        }
+                        context.contentResolver.openInputStream(uri)?.use { input ->
+                            origBackup.outputStream().use { out -> input.copyTo(out) }
+                        } ?: throw IllegalStateException("Could not read original file for safety backup")
                     }
-                    context.contentResolver.openInputStream(uri)?.use { input ->
-                        origBackup.outputStream().use { out -> input.copyTo(out) }
-                    } ?: throw IllegalStateException("Could not read original file for safety backup")
                     if (!origBackup.exists() || origBackup.length() <= 0L) {
                         throw IllegalStateException("Safety backup was empty — aborting write")
                     }

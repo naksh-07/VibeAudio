@@ -55,6 +55,7 @@ import { db, getSetting, setSetting, todayIso, type SubtitleTrackRecord } from '
 import {
   flushSyncQueue,
   getSyncConfig,
+  pullAllAnnotationsFromCloud,
   pullAnnotationsFromCloud,
   pullProgressFromCloud,
   pullSessionsFromCloud,
@@ -933,16 +934,16 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
           (b) => !b.deletedAt && b.chapterIndex === finishedChIdx
         )
       );
-      const shouldAutoDelete =
+      const canAutoDeleteBase =
         Boolean(state.autoDeleteFinished && finishedBookId) &&
         rules?.repeatMode !== 'file' &&
-        rules?.repeatMode !== 'book' &&
         !finishedUsedElsewhere &&
         !finishedHasBookmark &&
         state.offlineMap[`${finishedBookId}:${finishedChIdx}`]?.status === 'downloaded';
 
-      const deleteFinishedOffline = (requireChapterAdvance = false) => {
-        if (!shouldAutoDelete || !finishedBookId) return;
+      const deleteFinishedOffline = (requireChapterAdvance = false, ignoreBookRepeatGuard = false) => {
+        if (!canAutoDeleteBase || !finishedBookId) return;
+        if (!ignoreBookRepeatGuard && rules?.repeatMode === 'book') return;
         const cur = get();
         if (requireChapterAdvance && cur.currentBook?.bookId === finishedBookId && cur.currentChapterIndex === finishedChIdx) {
           return;
@@ -998,7 +999,7 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
         } else {
           bookRepeatDone = 0;
           engine.pause().catch(() => {});
-          deleteFinishedOffline(false);
+          deleteFinishedOffline(false, true);
           state.showToast(`Completed ${limit} book repeat${limit === 1 ? '' : 's'}`);
         }
       } else if (state.queueBookIds.length > 0 && rules?.endOfBookAction !== 'library') {
@@ -1188,6 +1189,22 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
       }
     }
 
+    // Helper: canonical AI subtitle upsert so both 5s flush and terminal status keep source='ai'
+    const upsertAiSubtitleTrack = (bookId: string, chapterIndex: number, lang: string, cues: SubtitleCue[]) => {
+      const trackKey = `${bookId}:${chapterIndex}`;
+      const aiTrack: SubtitleTrackRecord = {
+        key: trackKey,
+        bookId,
+        chapterIndex,
+        lang,
+        source: 'ai',
+        cues,
+        updatedAt: new Date().toISOString()
+      };
+      db.subtitles.put(aiTrack).catch(() => {});
+      set((cur) => ({ subtitleMap: { ...cur.subtitleMap, [trackKey]: aiTrack } }));
+    };
+
     // Background AI subtitle listeners so closing SubtitlesAiSheet never drops cues or strands aiRunning
     if (!aiUnsubCues) {
       aiUnsubCues = vibeAiAdapter.onSubtitleCue((ev) => {
@@ -1210,13 +1227,34 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
             : isCurrent && st.liveAiCues.length >= (existingTrack?.cues.length ?? 0)
               ? st.liveAiCues
               : (existingTrack?.cues ?? []);
-        const exists = base.some((c) => Math.abs(c.startMs - incoming.startMs) < 1200);
-        const merged = (exists
-          ? base.map((c) => (Math.abs(c.startMs - incoming.startMs) < 1200 ? incoming : c))
-          : [...base, incoming]
-        )
-          .sort((a, b) => a.startMs - b.startMs)
-          .map((c, idx) => ({ ...c, index: idx + 1 }));
+        let merged: SubtitleCue[];
+        const last = base[base.length - 1];
+        if (!last || incoming.startMs >= last.startMs + 1200) {
+          // O(1) monotonic tail-append fast path (avoids O(N^2) sort/reindex on long live ASR streams)
+          merged = [...base, { ...incoming, index: base.length + 1 }];
+        } else {
+          // Check tail window first for near-latest duplicates; only sort when genuinely out-of-order
+          const tailStart = Math.max(0, base.length - 8);
+          let replacedIdx = -1;
+          for (let i = base.length - 1; i >= tailStart; i -= 1) {
+            if (Math.abs(base[i].startMs - incoming.startMs) < 1200) {
+              replacedIdx = i;
+              break;
+            }
+          }
+          if (replacedIdx >= 0) {
+            merged = base.slice();
+            merged[replacedIdx] = { ...incoming, index: replacedIdx + 1 };
+          } else {
+            const exists = base.some((c) => Math.abs(c.startMs - incoming.startMs) < 1200);
+            merged = (exists
+              ? base.map((c) => (Math.abs(c.startMs - incoming.startMs) < 1200 ? incoming : c))
+              : [...base, incoming]
+            )
+              .sort((a, b) => a.startMs - b.startMs)
+              .map((c, idx) => ({ ...c, index: idx + 1 }));
+          }
+        }
         aiCuesBuffer.set(key, merged);
         if (isCurrent) {
           set({ liveAiCues: merged });
@@ -1224,17 +1262,7 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
         const nowMs = Date.now();
         if (nowMs - (aiLastFlushMs.get(key) ?? 0) >= 5000) {
           aiLastFlushMs.set(key, nowMs);
-          const aiTrack: SubtitleTrackRecord = {
-            key,
-            bookId: ev.bookId,
-            chapterIndex: ev.chapterIndex,
-            lang,
-            source: 'ai',
-            cues: merged,
-            updatedAt: new Date().toISOString()
-          };
-          db.subtitles.put(aiTrack).catch(() => {});
-          set((st) => ({ subtitleMap: { ...st.subtitleMap, [key]: aiTrack } }));
+          upsertAiSubtitleTrack(ev.bookId, ev.chapterIndex, lang, merged);
         }
       });
     }
@@ -1247,7 +1275,7 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
           const pending = aiCuesBuffer.get(key);
           if (pending && pending.length > 0) {
             const lang = st.subtitleMap[key]?.lang || 'auto';
-            get().importSrtText(ev.bookId, ev.chapterIndex, formatSrt(pending), lang, true).catch(() => {});
+            upsertAiSubtitleTrack(ev.bookId, ev.chapterIndex, lang, pending);
           }
           aiLastFlushMs.delete(key);
           aiCuesBuffer.delete(key);
@@ -1696,15 +1724,18 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
     }
 
     const saved = get().progressMap[resolvedBook.bookId];
-    // Respect saved bilingual activeAudioLang when re-opening from Home/Library (unless caller already swapped explicitly)
-    if (chapterIndex === undefined && saved?.activeAudioLang === 'en' && resolvedBook.chaptersEn?.length) {
+    // Respect saved bilingual activeAudioLang even when jumping directly to a chapterIndex
+    // (bookmarks, characters, undo history), unless caller already passed that language's chapter list.
+    const callerPassedEn = Boolean(resolvedBook.chaptersEn?.length && resolvedBook.chapters === resolvedBook.chaptersEn);
+    const callerPassedHi = Boolean(resolvedBook.chaptersHi?.length && resolvedBook.chapters === resolvedBook.chaptersHi);
+    if (saved?.activeAudioLang === 'en' && resolvedBook.chaptersEn?.length && !callerPassedEn) {
       resolvedBook = {
         ...resolvedBook,
         chapters: resolvedBook.chaptersEn,
         chaptersHi: resolvedBook.chaptersHi ?? resolvedBook.chapters,
         totalChapters: resolvedBook.chaptersEn.length
       };
-    } else if (chapterIndex === undefined && saved?.activeAudioLang === 'hi' && resolvedBook.chaptersHi?.length) {
+    } else if (saved?.activeAudioLang === 'hi' && resolvedBook.chaptersHi?.length && !callerPassedHi) {
       resolvedBook = {
         ...resolvedBook,
         chapters: resolvedBook.chaptersHi,
@@ -3076,32 +3107,62 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
           if (sessWrites.length > 0) await db.sessions.bulkPut(sessWrites);
         }
 
-        // Pull annotations for active book with LWW + tombstone protection (no resurrection!)
-        const activeBookId = get().currentBook?.bookId;
+        // Pull annotations across ALL books (bulk GET /v1/annotations with per-bookId fallback for older Workers)
+        const mergeAnnotationsForBooks = async (bms: BookmarkItem[], chs: CharacterEntry[]) => {
+          const touchedBooks = new Set<string>();
+          for (const bm of bms) {
+            const cur = await db.bookmarks.get(bm.id);
+            if (shouldApplyAnnotationRow(cur, bm)) {
+              await db.bookmarks.put(bm);
+              touchedBooks.add(bm.bookId);
+            }
+          }
+          for (const ch of chs) {
+            const cur = await db.characters.get(ch.id);
+            if (shouldApplyAnnotationRow(cur, ch)) {
+              await db.characters.put(ch);
+              touchedBooks.add(ch.bookId);
+            }
+          }
+          if (touchedBooks.size === 0) return;
+          const nextBmPatches: Record<string, BookmarkItem[]> = {};
+          const nextChPatches: Record<string, CharacterEntry[]> = {};
+          for (const bId of touchedBooks) {
+            nextBmPatches[bId] = (await db.bookmarks.where('bookId').equals(bId).toArray()).filter((b) => !b.deletedAt);
+            nextChPatches[bId] = (await db.characters.where('bookId').equals(bId).toArray()).filter((c) => !c.deletedAt);
+          }
+          set((st) => ({
+            bookmarksMap: { ...st.bookmarksMap, ...nextBmPatches },
+            charactersMap: { ...st.charactersMap, ...nextChPatches }
+          }));
+        };
+
         let annotationsOk = true;
-        if (activeBookId) {
-          const anns = await pullAnnotationsFromCloud(activeBookId).catch(() => null);
-          if (anns) {
-            if (anns.bookmarks.length) {
-              for (const bm of anns.bookmarks) {
-                const cur = await db.bookmarks.get(bm.id);
-                if (shouldApplyAnnotationRow(cur, bm)) await db.bookmarks.put(bm);
+        const bulkAnns = await pullAllAnnotationsFromCloud().catch(() => undefined);
+        if (bulkAnns) {
+          await mergeAnnotationsForBooks(bulkAnns.bookmarks, bulkAnns.characters);
+        } else if (bulkAnns === undefined) {
+          annotationsOk = false;
+        } else {
+          // 404 fallback: older Worker without bulk GET /v1/annotations
+          const bookIds = new Set<string>();
+          const activeBookId = get().currentBook?.bookId;
+          if (activeBookId) bookIds.add(activeBookId);
+          for (const rp of cloud) bookIds.add(rp.bookId);
+          for (const localId of Object.keys(get().progressMap)) bookIds.add(localId);
+          const ids = Array.from(bookIds).slice(0, 40);
+          for (let i = 0; i < ids.length; i += 4) {
+            const batch = ids.slice(i, i + 4);
+            const results = await Promise.all(
+              batch.map((bId) => pullAnnotationsFromCloud(bId).catch(() => null))
+            );
+            for (const anns of results) {
+              if (!anns) {
+                annotationsOk = false;
+                continue;
               }
+              await mergeAnnotationsForBooks(anns.bookmarks, anns.characters);
             }
-            if (anns.characters.length) {
-              for (const ch of anns.characters) {
-                const cur = await db.characters.get(ch.id);
-                if (shouldApplyAnnotationRow(cur, ch)) await db.characters.put(ch);
-              }
-            }
-            const allBms = (await db.bookmarks.where('bookId').equals(activeBookId).toArray()).filter((b) => !b.deletedAt);
-            const allChs = (await db.characters.where('bookId').equals(activeBookId).toArray()).filter((c) => !c.deletedAt);
-            set((st) => ({
-              bookmarksMap: { ...st.bookmarksMap, [activeBookId]: allBms },
-              charactersMap: { ...st.charactersMap, [activeBookId]: allChs }
-            }));
-          } else {
-            annotationsOk = false;
           }
         }
 

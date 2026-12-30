@@ -37,16 +37,22 @@ const rateBuckets = new Map<string, { count: number; resetAt: number }>();
 const MAX_RATE_BUCKETS = 5000;
 
 function checkRateLimit(key: string, maxRequests: number, windowMs: number, nowMs = Date.now()): { ok: boolean; retryAfterSec: number } {
-  if (rateBuckets.size >= MAX_RATE_BUCKETS) {
+  const cur = rateBuckets.get(key);
+  if (cur) {
+    // True LRU touch: move active key to Map tail
+    rateBuckets.delete(key);
+    rateBuckets.set(key, cur);
+  }
+  if (!cur && rateBuckets.size >= MAX_RATE_BUCKETS) {
     for (const [k, v] of rateBuckets) {
       if (v.resetAt <= nowMs) rateBuckets.delete(k);
     }
-    if (rateBuckets.size >= MAX_RATE_BUCKETS) {
-      const oldestKey = rateBuckets.keys().next().value;
-      if (oldestKey !== undefined) rateBuckets.delete(oldestKey);
+    while (rateBuckets.size >= MAX_RATE_BUCKETS) {
+      const lruKey = rateBuckets.keys().next().value;
+      if (lruKey === undefined) break;
+      rateBuckets.delete(lruKey);
     }
   }
-  const cur = rateBuckets.get(key);
   if (!cur || cur.resetAt <= nowMs) {
     rateBuckets.set(key, { count: 1, resetAt: nowMs + windowMs });
     return { ok: true, retryAfterSec: 0 };
@@ -368,31 +374,28 @@ app.get('/api/metadata/search', async (c) => {
   return res;
 });
 
-// Require valid Bearer Personal Sync Passkey on all /v1/* endpoints (rate-limit failed attempts across ALL /v1/*)
+// Require valid Bearer Personal Sync Passkey on all /v1/* endpoints.
+// Verify the Bearer token FIRST so legitimate users behind shared NAT/CGNAT are never locked out
+// by an attacker flooding bad tokens; only failed auth attempts increment/enforce the IP 429 bucket.
 app.use('/v1/*', async (c, next) => {
   const configured = c.env.SYNC_PASSKEY?.trim();
   if (!configured) {
     return c.json({ error: 'Sync passkey is not configured on Worker' }, 503);
   }
+  const authHeader = c.req.header('Authorization') || '';
+  const candidate = authHeader.toLowerCase().startsWith('bearer ') ? authHeader.slice(7).trim() : '';
+  if (candidate && (await timingSafeEqualText(candidate, configured))) {
+    c.set('userId', c.env.DEFAULT_OWNER_ID?.trim() || 'owner_suraj');
+    await next();
+    return;
+  }
   const ipKey = `v1authfail:${clientIp(c)}`;
-  const failBucket = rateBuckets.get(ipKey);
-  if (failBucket && failBucket.resetAt > Date.now() && failBucket.count >= 20) {
-    const retryAfterSec = Math.max(1, Math.ceil((failBucket.resetAt - Date.now()) / 1000));
-    c.header('Retry-After', String(retryAfterSec));
+  const lim = checkRateLimit(ipKey, 20, 60_000);
+  if (!lim.ok) {
+    c.header('Retry-After', String(lim.retryAfterSec));
     return c.json({ error: 'Too many authentication attempts' }, 429);
   }
-  const authHeader = c.req.header('Authorization') || '';
-  if (!authHeader.toLowerCase().startsWith('bearer ')) {
-    checkRateLimit(ipKey, 20, 60_000);
-    return c.json({ error: 'Unauthorized' }, 401);
-  }
-  const candidate = authHeader.slice(7).trim();
-  if (!candidate || !(await timingSafeEqualText(candidate, configured))) {
-    checkRateLimit(ipKey, 20, 60_000);
-    return c.json({ error: 'Unauthorized' }, 401);
-  }
-  c.set('userId', c.env.DEFAULT_OWNER_ID?.trim() || 'owner_suraj');
-  await next();
+  return c.json({ error: 'Unauthorized' }, 401);
 });
 
 app.post('/v1/auth/verify', (c) => {
@@ -519,6 +522,29 @@ const sessionSchema = z.object({
   savedBySpeedMs: z.number().int().min(0).max(MAX_MS_VALUE).default(0),
   savedBySilenceMs: z.number().int().min(0).max(MAX_MS_VALUE).default(0),
   updatedAt: isoDateSchema
+});
+
+app.get('/v1/annotations', async (c) => {
+  const userId = c.get('userId');
+  const [bm, ch] = await Promise.all([
+    c.env.DB.prepare(
+      `SELECT id, book_id AS bookId, chapter_index AS chapterIndex, file_name AS fileName,
+              position_ms AS positionMs, label, note, quote_text AS quoteText,
+              created_at AS createdAt, updated_at AS updatedAt, deleted_at AS deletedAt
+       FROM bookmarks WHERE user_id = ? ORDER BY updated_at DESC LIMIT 5000`
+    )
+      .bind(userId)
+      .all(),
+    c.env.DB.prepare(
+      `SELECT id, book_id AS bookId, name, role_note AS roleNote,
+              first_heard_chapter_index AS firstHeardChapterIndex, first_heard_ms AS firstHeardMs,
+              series_tag AS seriesTag, updated_at AS updatedAt, deleted_at AS deletedAt
+       FROM characters WHERE user_id = ? ORDER BY updated_at DESC LIMIT 5000`
+    )
+      .bind(userId)
+      .all()
+  ]);
+  return c.json({ bookmarks: bm.results, characters: ch.results });
 });
 
 app.get('/v1/annotations/:bookId', async (c) => {

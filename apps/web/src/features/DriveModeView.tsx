@@ -36,17 +36,31 @@ export function DriveModeView() {
       wakeLock?: { request(type: 'screen'): Promise<{ release(): Promise<void> }> };
     };
     if (!nav.wakeLock) return;
-    let sentinel: { release(): Promise<void>; addEventListener?: (ev: string, cb: () => void) => void } | null = null;
+    let sentinel: {
+      release(): Promise<void>;
+      addEventListener?: (ev: string, cb: () => void) => void;
+      removeEventListener?: (ev: string, cb: () => void) => void;
+    } | null = null;
     let active = true;
     const onRelease = () => {
       if (active) setWebWakeActive(false);
     };
     const acquire = async () => {
       try {
-        sentinel = await nav.wakeLock!.request('screen');
+        if (sentinel) {
+          const prev = sentinel;
+          sentinel = null;
+          prev.removeEventListener?.('release', onRelease);
+          await prev.release().catch(() => {});
+        }
+        const next = await nav.wakeLock!.request('screen');
+        if (!active) {
+          await next.release().catch(() => {});
+          return;
+        }
+        sentinel = next;
         sentinel.addEventListener?.('release', onRelease);
-        if (active) setWebWakeActive(true);
-        else await sentinel.release().catch(() => {});
+        setWebWakeActive(true);
       } catch {
         if (active) setWebWakeActive(false);
       }
@@ -59,6 +73,7 @@ export function DriveModeView() {
     return () => {
       active = false;
       document.removeEventListener('visibilitychange', onVis);
+      sentinel?.removeEventListener?.('release', onRelease);
       sentinel?.release().catch(() => {});
     };
   }, []);

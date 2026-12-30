@@ -350,4 +350,67 @@ describe('@vibeaudio/sync-api Worker', () => {
     expect(Number.isFinite(savedBmMs)).toBe(true);
     expect(savedBmMs).toBeLessThanOrEqual(Date.now() + 6 * 60_000);
   });
+
+  it('REG-03: valid Bearer token stays allowed (200) after 25 bad-token requests from same NAT IP', async () => {
+    const db = createFakeD1();
+    const env = { DB: db as never, SYNC_PASSKEY: 'real-token' };
+    const sharedIp = '203.0.113.42';
+
+    let badStatus = 200;
+    for (let i = 0; i < 25; i += 1) {
+      const r = await app.request(
+        '/v1/progress',
+        { headers: { Authorization: 'Bearer wrong', 'CF-Connecting-IP': sharedIp } },
+        env
+      );
+      badStatus = r.status;
+    }
+    expect(badStatus).toBe(429);
+
+    const validRes = await app.request(
+      '/v1/progress',
+      { headers: { Authorization: 'Bearer real-token', 'CF-Connecting-IP': sharedIp } },
+      env
+    );
+    expect(validRes.status).toBe(200);
+  });
+
+  it('STA-02: GET /v1/annotations returns annotations across multiple books for owner', async () => {
+    const db = createFakeD1();
+    const env = { DB: db as never, SYNC_PASSKEY: 'pw' };
+    const auth = { Authorization: 'Bearer pw', 'Content-Type': 'application/json' };
+
+    const p1 = await app.request(
+      '/v1/annotations/book-1',
+      {
+        method: 'PUT',
+        headers: auth,
+        body: JSON.stringify({
+          bookmarks: [{ id: 'bm-a', chapterIndex: 0, positionMs: 500, label: 'Note A', note: '', createdAt: '2026-12-30T01:00:00.000Z' }],
+          characters: []
+        })
+      },
+      env
+    );
+    expect(p1.status).toBe(200);
+    const p2 = await app.request(
+      '/v1/annotations/book-2',
+      {
+        method: 'PUT',
+        headers: auth,
+        body: JSON.stringify({
+          bookmarks: [],
+          characters: [{ id: 'ch-b', name: 'Riya', roleNote: 'Guide', updatedAt: '2026-12-30T02:00:00.000Z' }]
+        })
+      },
+      env
+    );
+    expect(p2.status).toBe(200);
+
+    const bulk = await app.request('/v1/annotations', { headers: { Authorization: 'Bearer pw' } }, env);
+    expect(bulk.status).toBe(200);
+    const data = (await bulk.json()) as { bookmarks: Array<{ id: string }>; characters: Array<{ id: string }> };
+    expect(data.bookmarks.map((b) => b.id)).toContain('bm-a');
+    expect(data.characters.map((c) => c.id)).toContain('ch-b');
+  });
 });

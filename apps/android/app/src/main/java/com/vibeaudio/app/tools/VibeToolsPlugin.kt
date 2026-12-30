@@ -6,6 +6,7 @@ import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.os.StatFs
+import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.work.Constraints
 import androidx.work.Data
@@ -435,12 +436,19 @@ class VibeToolsPlugin : Plugin() {
         val bookId = call.getString("bookId") ?: return call.resolve(JSObject().put("state", "none"))
         val chapterIndex = call.optIntSafe("chapterIndex", 0)
         try {
-            val infos = WorkManager.getInstance(context).getWorkInfosForUniqueWork("srt_${bookId}_$chapterIndex").get()
-            val info = infos.firstOrNull()
-            if (info == null) {
-                return call.resolve(JSObject().put("state", "none"))
-            }
-            call.resolve(JSObject().put("state", info.state.name.lowercase(Locale.ROOT)))
+            val future = WorkManager.getInstance(context).getWorkInfosForUniqueWork("srt_${bookId}_$chapterIndex")
+            future.addListener({
+                try {
+                    val info = future.get().firstOrNull()
+                    if (info == null) {
+                        call.resolve(JSObject().put("state", "none"))
+                    } else {
+                        call.resolve(JSObject().put("state", info.state.name.lowercase(Locale.ROOT)))
+                    }
+                } catch (_: Throwable) {
+                    call.resolve(JSObject().put("state", "none"))
+                }
+            }, ContextCompat.getMainExecutor(context))
         } catch (_: Throwable) {
             call.resolve(JSObject().put("state", "none"))
         }

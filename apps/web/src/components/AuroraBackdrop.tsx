@@ -18,13 +18,27 @@ const DEFAULT_LIGHT: PaletteTriad = {
   c3: 'rgba(226, 182, 126, 0.20)'
 };
 
+const MAX_TRIAD_CACHE = 48;
 const triadCache = new Map<string, { dark: PaletteTriad; light: PaletteTriad }>();
+
+function cacheTriad(url: string, value: { dark: PaletteTriad; light: PaletteTriad }) {
+  if (triadCache.has(url)) triadCache.delete(url);
+  triadCache.set(url, value);
+  while (triadCache.size > MAX_TRIAD_CACHE) {
+    const oldest = triadCache.keys().next().value;
+    if (oldest === undefined) break;
+    triadCache.delete(oldest);
+  }
+}
 
 function sampleCoverTriad(url: string): Promise<{ dark: PaletteTriad; light: PaletteTriad }> {
   const fallback = { dark: DEFAULT_DARK, light: DEFAULT_LIGHT };
   if (!url || typeof document === 'undefined') return Promise.resolve(fallback);
   const hit = triadCache.get(url);
-  if (hit) return Promise.resolve(hit);
+  if (hit) {
+    cacheTriad(url, hit);
+    return Promise.resolve(hit);
+  }
 
   return new Promise((resolve) => {
     const img = new Image();
@@ -79,7 +93,7 @@ function sampleCoverTriad(url: string): Promise<{ dark: PaletteTriad; light: Pal
             c3: `rgba(${c[0]}, ${c[1]}, ${c[2]}, 0.20)`
           }
         };
-        triadCache.set(url, res);
+        cacheTriad(url, res);
         resolve(res);
       } catch {
         resolve(fallback);

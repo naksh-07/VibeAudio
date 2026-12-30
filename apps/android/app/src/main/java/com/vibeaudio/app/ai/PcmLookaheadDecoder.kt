@@ -47,7 +47,12 @@ object PcmLookaheadDecoder {
                     val safeFile = SafeUriResolver.resolveAllowedLocalFile(context, uriStr) ?: return DecodeOutcome.BAD_SOURCE
                     extractor.setDataSource(safeFile.absolutePath)
                 }
-                "content" -> extractor.setDataSource(context, uri, null)
+                "content" -> {
+                    if (!SafeUriResolver.isUnderPersistedSafTree(context, uri, requireWrite = false)) {
+                        return DecodeOutcome.BAD_SOURCE
+                    }
+                    extractor.setDataSource(context, uri, null)
+                }
                 else -> return DecodeOutcome.BAD_SOURCE // Only local / SAF / cached offline files
             }
 
@@ -171,15 +176,7 @@ object PcmLookaheadDecoder {
                                 val step = srcSampleRate.toDouble() / TARGET_SAMPLE_RATE.toDouble()
                                 var pos = resamplePhase
                                 var frameMs = ptsMs.coerceAtLeast(currentOutMs)
-                                while (pos < totalFrames - 1) {
-                                    val i0 = floor(pos).toInt()
-                                    val sample = if (i0 < 0) {
-                                        val frac = (pos + 1.0).toFloat().coerceIn(0f, 1f)
-                                        if (hasPrevSample) prevSample * (1f - frac) + mono[0] * frac else mono[0]
-                                    } else {
-                                        val frac = (pos - i0).toFloat()
-                                        mono[i0] * (1f - frac) + mono[i0 + 1] * frac
-                                    }
+                                fun emitSample(sample: Float): DecodeOutcome? {
                                     if (accumLen == 0) accumStartMs = frameMs
                                     accum[accumLen++] = sample
                                     if (accumLen >= accum.size) {
@@ -188,12 +185,35 @@ object PcmLookaheadDecoder {
                                         accumLen = 0
                                         if (!keepGoing) return shouldAbort() ?: DecodeOutcome.CANCELLED
                                     }
-                                    pos += step
-                                    frameMs = ptsMs + ((pos / srcSampleRate.toDouble()) * 1000.0).toLong()
+                                    return null
+                                }
+                                if (totalFrames == 1) {
+                                    // Preserve single-frame decoder buffers via last-sample carry instead of dropping
+                                    while (pos < 1.0) {
+                                        val frac = pos.toFloat().coerceIn(0f, 1f)
+                                        val sample = if (hasPrevSample) prevSample * (1f - frac) + mono[0] * frac else mono[0]
+                                        emitSample(sample)?.let { return it }
+                                        pos += step
+                                        frameMs = ptsMs + ((pos / srcSampleRate.toDouble()) * 1000.0).toLong()
+                                    }
+                                } else {
+                                    while (pos < totalFrames - 1) {
+                                        val i0 = floor(pos).toInt()
+                                        val sample = if (i0 < 0) {
+                                            val frac = (pos + 1.0).toFloat().coerceIn(0f, 1f)
+                                            if (hasPrevSample) prevSample * (1f - frac) + mono[0] * frac else mono[0]
+                                        } else {
+                                            val frac = (pos - i0).toFloat()
+                                            mono[i0] * (1f - frac) + mono[i0 + 1] * frac
+                                        }
+                                        emitSample(sample)?.let { return it }
+                                        pos += step
+                                        frameMs = ptsMs + ((pos / srcSampleRate.toDouble()) * 1000.0).toLong()
+                                    }
                                 }
                                 prevSample = mono[totalFrames - 1]
                                 hasPrevSample = true
-                                resamplePhase = pos - totalFrames
+                                resamplePhase = (pos - totalFrames).coerceIn(-1.0, step)
                                 currentOutMs = frameMs
                             }
                         }

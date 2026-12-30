@@ -124,14 +124,14 @@ Following Pass 5 (27-shot Poco F5 UX/simulation audit) and Gemini Neon's full st
 
 ### Verified Telemetry Progression (Poco F5 `4b973050`, Android 15 SDK 35)
 
-| Metric | Pass 5 (`7d12c68`) | Pass 6 (`72b4027`, Sprint 1) | Pass 7 (`1484aeb`, Sprint 2) | Pass 8 (Sprint 3) |
-| --- | --- | --- | --- | --- |
-| Live Reader `Janky frames` | `11.62%` (`51/439`) | `2.04%` (`3/147`) | **`0.00%` (`0/145`)** | `5.76%` *(during concurrent Whisper `OvernightSrtWorker`)* |
-| Frame Render (`p50 / p95 / p99`) | `10 ms` p50 | `10 / 14 / 19 ms` | **`7 / 10 / 11 ms`** | Cold launch `1646 ms` (`WaitTime 1686 ms`) |
-| Memory (`TOTAL PSS` / Native / GFX) | `208.3 / 35.4 / 64.3 MB` | — | **`191.5 / 28.3 / 55.3 MB`** | Cold idle **`207.3 / 35.3 / 64.8 MB`** *(Java `18.6 MB`)* |
-| APK Size (`Debug` / `R8 Release`) | `75.87 MB` / unminified | `75.87 MB` / unminified | `75.87 MB` / `62.72 MB` (`-17.3%`) | **`75.87 MB` / `62.90 MB`** *(extra R8 keep rules)* |
-| Automated Tests (`web+core` / `sync-api`) | `43 + 7 = 50` | `46 + 7 = 53` | `53 + 8 = 61` (`10/10` files) | **`56 + 8 = 64` (`11/11` files)** |
-| Crashes / `resampler` / Thread Errors | `0 / 0 / 0` | `0 / 0 / 0` | **`0 / 0 / 0`** | **`0 / 0 / 0`** |
+| Metric | Pass 5 (`7d12c68`) | Pass 6 (`72b4027`, Sprint 1) | Pass 7 (`1484aeb`, Sprint 2) | Pass 8 (Sprint 3) | Pass 9 (Sprint 4 Live) |
+| --- | --- | --- | --- | --- | --- |
+| Live `Janky frames` | `11.62%` (`51/439`) | `2.04%` (`3/147`) | **`0.00%` (`0/145`)** | `5.76%` *(during Whisper)* | **`2.38%` (`1/42`)** *(Transcript scroll + Whisper)* |
+| Frame Render (`p50 / p95 / p99`) | `10 ms` p50 | `10 / 14 / 19 ms` | **`7 / 10 / 11 ms`** | Cold `1646 ms` (`Wait 1686`) | **`10 / 16 / 21 ms`** · Cold **`893 ms`** (`Wait 895`) |
+| Memory (`TOTAL PSS` / Native / GFX) | `208.3 / 35.4 / 64.3 MB` | — | **`191.5 / 28.3 / 55.3 MB`** | Cold idle `207.3 / 35.3 / 64.8 MB` | Post-Whisper **`255.1 / 49.7 / 67.1 MB`** *(from `632.8 / 443.0 MB` active!)* |
+| APK Size (`Debug` / `R8 Release`) | `75.87 MB` / unminified | `75.87 MB` / unminified | `75.87 MB` / `62.72 MB` (`-17.3%`) | `75.87 MB` / `62.90 MB` | **`75.87 MB` / `62.90 MB`** *(`14/14` `.so` `0x4000`)* |
+| Automated Tests | `43 + 7 = 50` | `46 + 7 = 53` | `53 + 8 = 61` (`10/10` files) | `56 + 8 = 64` (`11/11` files) | **`59 + 10 + 4 = 73` (`15/15` suites)** |
+| Crashes / `resampler` / Thread Errors | `0 / 0 / 0` | `0 / 0 / 0` | **`0 / 0 / 0`** | **`0 / 0 / 0`** | **`0 / 0 / 0`** |
 
 ---
 
@@ -158,3 +158,41 @@ Following Gemini Neon's Round-2 read-only audit against `1484aeb`, every real fi
   - `proguard-rules.pro` & `apps/android/app/build.gradle` (`REG-05`): Adds keep rules for `kotlin.Metadata`, `MainDispatcherFactory`, `CoroutineExceptionHandler`, and `okhttp3.**`, plus optional env-driven `signingConfigs.release` (`VIBEAUDIO_KEYSTORE_PATH`).
   - New regression tests: `apps/web/src/domain/sprint3-regressions.test.ts` (3 tests: `REG-09`, `REG-10`, `REG-11`) and extended `packages/sync-api/src/index.test.ts` (year-2099 annotation clamp `REG-07`, `/v1/progress` brute-force `429` `REG-08`).
 - **Pass 8 Live Highlights:** Rapid Smart Speed toggle (`Off → Gentle → Normal → Fast → Off`) ran with **0 crashes** / **0 `BufferOverflowException`** / **0 `Creating a resampler`**. Charging device also exercised **`OvernightSrtWorker`** live as an Android 15 `SystemForegroundService` **`dataSync`** (`foregroundId=4207`, `types=0x00000001`, **0 crashes**; temporary Whisper arena spiked `Native Heap` to `605 MB` and Reader `gfxinfo` to `5.76%` during concurrent transcription, returning to `207.3 MB` PSS / `35.3 MB` Native Heap on cold idle). *Note:* `05b_https_only_form.png` missed the `+ Add` button tap, so the Android HTTPS-only form note (`BUG-02`) was verified by TypeScript/build rather than screenshot.
+
+---
+
+## Sprint 4 (Batches A → D) — Round-3 Audit Remediation (`REG-*` / `NAT-*` / `STA-*` / `SEC-*` / `PAR-*` / `UX-*` / `REL-*`)
+
+Following Gemini Neon's Round-3 read-only audit against `77f279d`, **24 / 24 findings were confirmed real** directly in source (zero false positives) and remediated across four batches:
+
+- **Batch A (Security & Data-Loss Blockers):**
+  - `SafeNetGuard.kt` *(new)* + `VibeDownloaderPlugin.kt` + `VibeAudioWidgets.kt` (`REG-04`): Extracted shared `isDisallowedAddress()` / `publicOnlyDns` (loopback, RFC 1918, CGNAT `100.64/10`, IPv6 ULA `fc00::/7`, 6to4, Teredo, NAT64 `64:ff9b::/96`, IPv4-mapped/compatible IPv6) and moved widget cover fetching off `HttpURLConnection` onto `OkHttpClient` to eliminate DNS-rebinding TOCTOU; touched cache-hit `lastModified` for true LRU (20 files).
+  - `sync-client.ts` (`REG-02`, `STA-03`, `STA-02`): `restorePortableBackup(mode='replace')` stamps fresh `updatedAt` on restored progress/bookmarks/characters so D1 LWW accepts the snapshot, enqueues grouped `annotations:<bookId>` entries alongside `progress:<bookId>`, and clears `db.ebookSyncMaps` whenever `hasEbooks || hasSyncMaps`. Added `pullAllAnnotationsFromCloud()` with `404` fallback for older Workers.
+  - `packages/sync-api/src/index.ts` (`REG-03`, `STA-02`): `/v1/*` auth middleware now verifies Bearer token **before** checking/incrementing the IP failed-auth `429` bucket (eliminates shared-NAT lockout), upgrades `rateBuckets` eviction from FIFO to true LRU, and adds bulk `GET /v1/annotations` (`LIMIT 5000` each).
+  - `ModelPackDownloader.kt` & `VibeAiPlugin.kt` (`NAT-01`): Raised `maxPackFileBytes` from `1200 MB` to `2048 MB`, made `deletePack()` `suspend` synchronized on `packMutexes[packId]`, and dispatched deletion on `VibeAiPlugin`'s coroutine `scope`.
+  - `Media3AudioService.kt` (`NAT-03`): Changed `status != "cloud"` to `sourceKind != "cloud"` and confined `file://` Android Auto artwork URIs via `SafeUriResolver.resolveAllowedCoverFile()`.
+  - `apps/web/index.html` (`SEC-01`): Added `http://127.0.0.1:* http://localhost:*` to CSP `img-src`.
+- **Batch B (Audio Engine, DSP & Core Playback):**
+  - `web-audio-engine.ts` (`PAR-01`): Split playback across `dspAudio` (CORS-safe tracks routed through WebAudio DSP) and `rawAudio` (opaque remote MP3s bypassing `MediaElementAudioSourceNode`), eliminating permanent silencing after playing a local/blob track.
+  - `NeuralDenoiserProcessor.kt` (`REG-05`): Replaced mid-stream `olaInit = false` zero-fill preroll on short/mismatched chunks with `olaRejoinL/R` smooth 64-sample ramp from `lastOutL/R` (zero 16 ms silence dropout).
+  - `VibeAudioProcessor.kt` (`REG-06`): Switched lifetime silence counter from raw samples to microseconds (`skippedSilenceUs`) for sample-rate-switch invariance and called `denoiser.resetFilterState()` on `denoiseBypassed: true → false`.
+  - `useVibeStore.ts` (`REG-01`, `REG-07`, `REG-08`, `STA-01`, `STA-02`): Extracted `upsertAiSubtitleTrack()` (`source: 'ai'`) used by both 5 s flush and `aiUnsubStatus` terminal flush; added O(1) monotonic tail-append fast path + 8-cue tail dedupe in `aiUnsubCues`; fixed `autoDeleteFinished` after `repeatMode === 'book'` limit (`ignoreBookRepeatGuard`); restored `saved.activeAudioLang` even when callers pass an explicit `chapterIndex` (bookmarks, characters, history); wired bulk `pullAllAnnotationsFromCloud()` with concurrency-4 per-`bookId` fallback.
+- **Batch C (UX, Perf, Parsers & Native Hardening):**
+  - `RulerScrubber.tsx` (`UX-01`): Re-anchors `startState.current.x`/`baseMs` on vertical fine-scrub gear changes (`normal`/`fine`/`micro`) and commits `lastPreviewMsRef.current` on `pointerup`.
+  - `VibeSelect.tsx` (`UX-02`): Restored WCAG `focus-visible:outline-2` keyboard focus ring.
+  - `MiniPlayerDock.tsx` & `AuroraBackdrop.tsx` (`UX-03`): Memoized chapter-duration totals and bounded `triadCache` to `48` LRU entries.
+  - `DriveModeView.tsx`: Detached/released prior WakeLock sentinel before re-acquiring on `visibilitychange`.
+  - `PcmLookaheadDecoder.kt` (`NAT-02`): Enforced `SafeUriResolver.isUnderPersistedSafTree()` on `content://` URIs, preserved 1-frame decoder buffers via last-sample carry, and clamped `resamplePhase`.
+  - `tools/AudioTagEditor.kt` (`NAT-04`): Reuses untouched `tmpIn` as rollback backup on FFmpeg paths (`finalFile !== tmpIn`), avoiding 3× cache disk spikes.
+  - `VibeToolsPlugin.kt` (`NAT-05`): Replaced synchronous `WorkManager...get()` with non-blocking `future.addListener(...)`.
+  - `OrientationGestureDetector.kt` (`NAT-06`): Stored `applicationContext` and annotated lifecycle methods with `@Synchronized`.
+  - `packages/core/src/kruti-dev.ts` (`REG-09`): Guarded English prose sequences (`"Plan A"`, `"Part S"`, `"Chapter W"`, `"I a"`) with temporary space sentinel `\uE012` through both pre- and post-conversion Devanagari matra-join passes.
+- **Batch D (CI, Tests & ELF Alignment Check):**
+  - `.github/workflows/ci.yml` (`REL-01`): Added `android-check` job running `:app:testDebugUnitTest :app:lintDebug :app:assembleRelease` on JDK 17 plus automated `arm64-v8a` ELF `PT_LOAD p_align` reporting.
+  - **Verification (2026-12-30):** `core`/`web`/`sync-api` `tsc` **0 errors**; `apps/web` Vitest **11/11 files (59/59)**; `packages/sync-api` Vitest **1/1 file (10/10)**; Android JUnit **3/3 classes (4/4)** (`SafeNetGuardTest`, `ModelPackCatalogTest`, `ExampleUnitTest`); **grand total 15/15 suites, 73/73 tests passing**. JDK 17 `:app:testDebugUnitTest :app:lintDebug :app:assembleDebug :app:assembleRelease` **`BUILD SUCCESSFUL`** (`75.87 MB` debug / `62.90 MB` R8 release APK). **14 / 14 `arm64-v8a` `.so` libraries verified `p_align = 0x4000` (16 KB compliant)**.
+  - **Pass 9 Live Verification (Poco F5, Android 15 HyperOS 3, 2026-12-30):**
+    - Cold launch **`893 ms`** (`WaitTime: 895 ms` — fastest of all 9 passes), **0 crashes**, **0 `BufferOverflowException`**, **0 `Creating a resampler`**, **0 `ANR` / `SecurityException` / `OutOfMemory`**.
+    - **`RulerScrubber` fine-scrub continuity (`UX-01`) verified visually:** Dragging right to **`28:53`** then sliding vertically down into **`0.25× FINE`** held the playhead locked at **`28:53 0.25× FINE`** with zero backward teleport.
+    - **`OvernightSrtWorker` live `dataSync` foreground completion (`foregroundId=4207`, `types=0x00000001`):** Active Whisper ran at `632.8 MB` PSS / `443.0 MB` Native Heap and completed cleanly during the session, automatically releasing back to **`255.1 MB` PSS / `49.7 MB` Native Heap (`-89%`) / `22.6 MB` Java / `67.1 MB` GFX**.
+    - **Async `getOvernightSrtStatus` + Live Transcript scroll (`NAT-05`):** **`2.38%` janky frames (`1/42`, `p50 10 ms / p95 16 ms / p99 21 ms`)**; `Ask Book` spoiler-guard badge (`Ch 6 · 12:28`) rendered cleanly.
+    - *Minor visual note:* On 2-line titles in `NowPlayingView`, the author line (`J.K. Rowling`) sits tightly above the scrubber waveform (`02_player.png`), queued for minor spacing polish. Also `whisper-hinglish-int8` live HF `Content-Length` download remains unchecked.

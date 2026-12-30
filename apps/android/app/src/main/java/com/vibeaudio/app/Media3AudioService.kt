@@ -841,7 +841,7 @@ class Media3AudioService : MediaLibraryService() {
         val out = mutableListOf<MediaItem>()
         for (i in from until to) {
             val obj = filtered[i]
-            val status = obj.optString("status", "new")
+            val sourceKind = obj.optString("sourceKind", "cloud")
             val title = obj.optString("title", "Audiobook")
             val author = obj.optString("author", "")
             val url = obj.optString("url", "")
@@ -852,7 +852,10 @@ class Media3AudioService : MediaLibraryService() {
                 .setIsBrowsable(false)
                 .setIsPlayable(url.isNotBlank())
                 .apply {
-                    if (cover.startsWith("https://") || cover.startsWith("content://") || (status != "cloud" && cover.startsWith("file://"))) {
+                    if (cover.startsWith("https://") ||
+                        cover.startsWith("content://") ||
+                        (sourceKind != "cloud" && SafeUriResolver.resolveAllowedCoverFile(this@Media3AudioService, cover) != null)
+                    ) {
                         setArtworkUri(Uri.parse(cover))
                     }
                 }

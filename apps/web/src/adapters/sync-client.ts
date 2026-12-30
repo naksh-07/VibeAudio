@@ -250,6 +250,21 @@ export async function pullAnnotationsFromCloud(bookId: string): Promise<{ bookma
   };
 }
 
+/**
+ * Bulk pull annotations across all books. Returns `null` when an older Worker responds with 404
+ * so callers can fall back to per-bookId pulls without breaking sync.
+ */
+export async function pullAllAnnotationsFromCloud(): Promise<{ bookmarks: BookmarkItem[]; characters: CharacterEntry[] } | null> {
+  const res = await authedFetch('/v1/annotations');
+  if (res.status === 404) return null;
+  if (!res.ok) throw new Error(`Bulk annotations pull failed (${res.status})`);
+  const data = (await res.json()) as { bookmarks?: BookmarkItem[]; characters?: CharacterEntry[] };
+  return {
+    bookmarks: Array.isArray(data.bookmarks) ? data.bookmarks : [],
+    characters: Array.isArray(data.characters) ? data.characters : []
+  };
+}
+
 function chunkAnnotations<TB, TC>(
   bookmarks: TB[],
   characters: TC[]
@@ -552,10 +567,16 @@ export async function restorePortableBackup(
   if (!payload || (payload.schemaVersion !== 2 && payload.schemaVersion !== 3)) {
     throw new Error('Invalid VibeAudio backup file (expected schema v2 or v3)');
   }
-  const progRows = Array.isArray(payload.progress) ? payload.progress.filter(isValidProgressRow) : [];
-  const bmRows = Array.isArray(payload.bookmarks) ? payload.bookmarks.filter(isValidBookmarkRow) : [];
-  const chRows = Array.isArray(payload.characters) ? payload.characters.filter(isValidCharacterRow) : [];
+  const rawProgRows = Array.isArray(payload.progress) ? payload.progress.filter(isValidProgressRow) : [];
+  const rawBmRows = Array.isArray(payload.bookmarks) ? payload.bookmarks.filter(isValidBookmarkRow) : [];
+  const rawChRows = Array.isArray(payload.characters) ? payload.characters.filter(isValidCharacterRow) : [];
   const sessRows = Array.isArray(payload.listeningSessions) ? payload.listeningSessions.filter(isValidSessionRow) : [];
+  // In explicit 'replace' mode, stamp fresh updatedAt so D1 LWW accepts the restored snapshot
+  // instead of rejecting older rows as stale_write and resurrecting cloud state on next pull.
+  const restoreNowIso = new Date().toISOString();
+  const progRows = mode === 'replace' ? rawProgRows.map((r) => ({ ...r, updatedAt: restoreNowIso })) : rawProgRows;
+  const bmRows = mode === 'replace' ? rawBmRows.map((r) => ({ ...r, updatedAt: restoreNowIso })) : rawBmRows;
+  const chRows = mode === 'replace' ? rawChRows.map((r) => ({ ...r, updatedAt: restoreNowIso })) : rawChRows;
 
   await db.transaction(
     'rw',
@@ -570,10 +591,12 @@ export async function restorePortableBackup(
           db.syncQueue.clear()
         ];
         // Only clear optional tables when backup actually contains non-empty records (protects local ebooks/SRTs from empty exports)
+        const hasEbooks = Array.isArray(payload.ebooks) && payload.ebooks.length > 0;
+        const hasSyncMaps = Array.isArray(payload.ebookSyncMaps) && payload.ebookSyncMaps.length > 0;
         if (Array.isArray(payload.bookRules) && payload.bookRules.length > 0) clears.push(db.bookRules.clear());
         if (Array.isArray(payload.subtitles) && payload.subtitles.length > 0) clears.push(db.subtitles.clear());
-        if (Array.isArray(payload.ebooks) && payload.ebooks.length > 0) clears.push(db.ebooks.clear());
-        if (Array.isArray(payload.ebookSyncMaps) && payload.ebookSyncMaps.length > 0) clears.push(db.ebookSyncMaps.clear());
+        if (hasEbooks) clears.push(db.ebooks.clear());
+        if (hasEbooks || hasSyncMaps) clears.push(db.ebookSyncMaps.clear());
         if (Array.isArray(payload.history) && payload.history.length > 0) clears.push(db.history.clear());
         await Promise.all(clears);
       }
@@ -683,18 +706,43 @@ export async function restorePortableBackup(
           await db.settings.put({ key, value });
         }
       }
-      if (mode === 'replace' && progRows.length > 0) {
+      if (mode === 'replace' && (progRows.length > 0 || bmRows.length > 0 || chRows.length > 0)) {
         const passkeyRow = await db.settings.get('syncPasskey');
         if (typeof passkeyRow?.value === 'string' && passkeyRow.value.trim()) {
-          await db.syncQueue.bulkPut(
-            progRows.map((row) => ({
-              id: `progress:${row.bookId}`,
-              kind: 'progress' as const,
-              bookId: row.bookId,
-              payload: row,
-              updatedAt: row.updatedAt
-            }))
-          );
+          const queueEntries: Array<{
+            id: string;
+            kind: 'progress' | 'annotations';
+            bookId: string;
+            payload: unknown;
+            updatedAt: string;
+          }> = progRows.map((row) => ({
+            id: `progress:${row.bookId}`,
+            kind: 'progress' as const,
+            bookId: row.bookId,
+            payload: row,
+            updatedAt: restoreNowIso
+          }));
+          const annByBook = new Map<string, { bookmarks: BookmarkItem[]; characters: CharacterEntry[] }>();
+          for (const bm of bmRows) {
+            const bucket = annByBook.get(bm.bookId) ?? { bookmarks: [], characters: [] };
+            bucket.bookmarks.push(bm);
+            annByBook.set(bm.bookId, bucket);
+          }
+          for (const ch of chRows) {
+            const bucket = annByBook.get(ch.bookId) ?? { bookmarks: [], characters: [] };
+            bucket.characters.push(ch);
+            annByBook.set(ch.bookId, bucket);
+          }
+          for (const [bookId, group] of annByBook) {
+            queueEntries.push({
+              id: `annotations:${bookId}`,
+              kind: 'annotations',
+              bookId,
+              payload: { bookId, bookmarks: group.bookmarks, characters: group.characters },
+              updatedAt: restoreNowIso
+            });
+          }
+          await db.syncQueue.bulkPut(queueEntries);
         }
       }
     }

@@ -64,11 +64,9 @@ npm --prefix apps/web run typecheck; if ($LASTEXITCODE -eq 0) { npm --prefix app
 
 ### GitHub Actions CI ([`.github/workflows/ci.yml`](file:///c:/Users/Suraj/Documents/Antigravity/VibeAudio/.github/workflows/ci.yml))
 
-Triggered on `push` (`main`, `feat/**`) and `pull_request` (`main`, `feat/**`) using `ubuntu-latest` and **Node 22**:
-1. `packages/sync-api`: `npm ci` -> `npm run typecheck`
-2. `apps/web`: `npm ci` -> `npm run typecheck` -> `npm run test:unit` -> `npm run build`
-3. `packages/sync-api`: `node ../../apps/web/node_modules/vitest/vitest.mjs run`
-4. Uploads `apps/web/dist` artifact (`vibeaudio-web-dist`, 7-day retention)
+Triggered on `push` (`main`, `feat/**`) and `pull_request` (`main`, `feat/**`) using `ubuntu-latest`:
+1. **`check-and-build` (Node 22):** `packages/sync-api` typecheck → `apps/web` typecheck, Vitest (`11/11`, `59/59`), build → `packages/sync-api` Vitest (`1/1`, `10/10`) → upload `vibeaudio-web-dist` artifact (7-day retention).
+2. **`android-check` (Node 22 + JDK 17 Temurin):** web build + `npx cap sync android` → `./gradlew --no-daemon :app:testDebugUnitTest :app:lintDebug :app:assembleRelease` (`3/3` JUnit classes, `4/4` tests) → Python ELF `PT_LOAD p_align` report across all `14` `arm64-v8a` `.so` libraries (all verified `0x4000` / 16 KB aligned on 2026-12-30).
 
 ---
 

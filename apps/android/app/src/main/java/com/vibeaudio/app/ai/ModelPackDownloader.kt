@@ -38,7 +38,7 @@ class ModelPackDownloader(private val context: Context) {
     private val activeCancelled = ConcurrentHashMap.newKeySet<String>()
     private val activeCalls = ConcurrentHashMap<String, Call>()
     private val packMutexes = ConcurrentHashMap<String, Mutex>()
-    private val maxPackFileBytes = 1200L * 1024L * 1024L // 1.2 GB cap per artifact
+    private val maxPackFileBytes = 2048L * 1024L * 1024L // 2 GB cap per artifact (matches VibeDownloaderPlugin)
 
     private val allowedHostSuffixes = listOf(
         "huggingface.co",
@@ -100,10 +100,13 @@ class ModelPackDownloader(private val context: Context) {
             ?.sumOf { it.length() } ?: 0L
     }
 
-    fun deletePack(packId: String): Boolean {
+    suspend fun deletePack(packId: String): Boolean = withContext(Dispatchers.IO) {
         cancelDownload(packId)
-        val dir = packDir(packId)
-        return if (dir.exists()) dir.deleteRecursively() else false
+        val mutex = packMutexes.getOrPut(packId) { Mutex() }
+        mutex.withLock {
+            val dir = packDir(packId)
+            if (dir.exists()) dir.deleteRecursively() else false
+        }
     }
 
     fun cancelDownload(packId: String) {

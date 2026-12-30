@@ -15,6 +15,8 @@ export class WebAudioEngine implements AudioEngineAdapter {
   readonly kind = 'web' as const;
 
   private audio: HTMLAudioElement;
+  private rawAudio: HTMLAudioElement;
+  private dspAudio: HTMLAudioElement;
   private ctx: AudioContext | null = null;
   private sourceNode: MediaElementAudioSourceNode | null = null;
   private eqFilters: BiquadFilterNode[] = [];
@@ -38,35 +40,45 @@ export class WebAudioEngine implements AudioEngineAdapter {
   >();
 
   constructor() {
-    this.audio = new Audio();
-    this.audio.preload = 'metadata';
-    this.bindAudioEvents();
+    this.dspAudio = new Audio();
+    this.dspAudio.preload = 'metadata';
+    this.rawAudio = new Audio();
+    this.rawAudio.preload = 'metadata';
+    this.audio = this.rawAudio;
+    this.bindAudioEvents(this.dspAudio);
+    this.bindAudioEvents(this.rawAudio);
     this.bindMediaSession();
   }
 
-  private bindAudioEvents() {
-    const emit = () => this.emitSnapshot();
-    this.audio.addEventListener('play', emit);
-    this.audio.addEventListener('playing', () => {
+  private bindAudioEvents(el: HTMLAudioElement) {
+    const emit = () => {
+      if (this.audio === el) this.emitSnapshot();
+    };
+    el.addEventListener('play', emit);
+    el.addEventListener('playing', () => {
+      if (this.audio !== el) return;
       this.startSilenceWatcher();
       this.emitSnapshot();
     });
-    this.audio.addEventListener('pause', () => {
+    el.addEventListener('pause', () => {
+      if (this.audio !== el) return;
       this.stopSilenceWatcher();
       this.emitSnapshot();
     });
-    this.audio.addEventListener('waiting', emit);
-    this.audio.addEventListener('canplay', emit);
-    this.audio.addEventListener('loadedmetadata', emit);
-    this.audio.addEventListener('timeupdate', emit);
-    this.audio.addEventListener('ratechange', emit);
-    this.audio.addEventListener('ended', () => {
+    el.addEventListener('waiting', emit);
+    el.addEventListener('canplay', emit);
+    el.addEventListener('loadedmetadata', emit);
+    el.addEventListener('timeupdate', emit);
+    el.addEventListener('ratechange', emit);
+    el.addEventListener('ended', () => {
+      if (this.audio !== el) return;
       this.stopSilenceWatcher();
       this.endListeners.forEach((fn) => fn());
     });
-    this.audio.addEventListener('error', () => {
+    el.addEventListener('error', () => {
+      if (this.audio !== el) return;
       this.stopSilenceWatcher();
-      this.emitSnapshot(this.audio.error?.message || 'Playback error');
+      this.emitSnapshot(el.error?.message || 'Playback error');
     });
   }
 
@@ -113,7 +125,7 @@ export class WebAudioEngine implements AudioEngineAdapter {
       const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       if (!AudioCtx) return;
       this.ctx = new AudioCtx();
-      this.sourceNode = this.ctx.createMediaElementSource(this.audio);
+      this.sourceNode = this.ctx.createMediaElementSource(this.dspAudio);
       this.eqFilters = EQ_FREQUENCIES.map((freq) => {
         const f = this.ctx!.createBiquadFilter();
         f.type = 'peaking';
@@ -208,19 +220,30 @@ export class WebAudioEngine implements AudioEngineAdapter {
     this.updateMediaMetadata(track);
 
     const isBlobOrLocal = track.isLocal || track.url.startsWith('blob:') || track.url.startsWith('data:');
-    // Attach CORS only for blob/local or safe CORS-friendly hosts; avoids silencing opaque third-party MP3s
+    // Route CORS-safe tracks through dspAudio (WebAudio graph) and opaque remote MP3s through rawAudio
+    // so a latched MediaElementAudioSourceNode can never silence subsequent non-CORS streams.
     const corsSafe =
       isBlobOrLocal ||
       /(raw\.githack\.com|rawcdn\.githack\.com|cdn\.jsdelivr\.net|archive\.org)/i.test(track.url);
+    const targetEl = corsSafe ? this.dspAudio : this.rawAudio;
+    const switchedEl = this.audio !== targetEl;
+    if (switchedEl) {
+      const prevRate = this.audio.playbackRate || 1;
+      this.stopSilenceWatcher();
+      this.audio.pause();
+      this.audio = targetEl;
+      this.audio.volume = this.baseVolume;
+      this.audio.playbackRate = prevRate;
+      this.audio.defaultPlaybackRate = prevRate;
+      if ('preservesPitch' in this.audio) {
+        (this.audio as HTMLAudioElement & { preservesPitch: boolean }).preservesPitch = true;
+      }
+    }
 
-    if (!sameSource) {
-      if (!this.dspAttached) {
+    if (!sameSource || switchedEl) {
+      if (corsSafe) {
         try {
-          if (corsSafe) {
-            this.audio.crossOrigin = 'anonymous';
-          } else {
-            this.audio.removeAttribute('crossorigin');
-          }
+          this.dspAudio.crossOrigin = 'anonymous';
         } catch {
           // Ignore environments that disallow toggling crossOrigin
         }
@@ -257,7 +280,7 @@ export class WebAudioEngine implements AudioEngineAdapter {
   }
 
   async play(): Promise<void> {
-    if (this.ctx && this.ctx.state === 'suspended') {
+    if (this.audio === this.dspAudio && this.ctx && this.ctx.state === 'suspended') {
       await this.ctx.resume().catch(() => {});
     }
     try {
@@ -374,8 +397,10 @@ export class WebAudioEngine implements AudioEngineAdapter {
 
   dispose(): void {
     this.stopSilenceWatcher();
-    this.audio.pause();
-    this.audio.src = '';
+    this.dspAudio.pause();
+    this.dspAudio.src = '';
+    this.rawAudio.pause();
+    this.rawAudio.src = '';
     this.snapshotListeners.clear();
     this.endListeners.clear();
     this.cmdListeners.clear();

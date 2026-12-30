@@ -33,7 +33,7 @@ class VibeAudioProcessor : BaseAudioProcessor() {
     )
 
     @Volatile private var config: Config = Config()
-    private val skippedSilenceSamples = AtomicLong(0L)
+    private val skippedSilenceUs = AtomicLong(0L)
     @Volatile private var activeSampleRate: Int = 44_100
     // 20 ms frame-based Smart Speed state (eliminates per-sample decimation aliasing & clicks)
     private var smartFrameSize = 882
@@ -62,10 +62,7 @@ class VibeAudioProcessor : BaseAudioProcessor() {
     private var lastDenoiseChannels: Int = 0
     private var scratchR = FloatArray(0)
 
-    fun getTotalSkippedSilenceMs(): Long {
-        val sr = activeSampleRate.coerceAtLeast(8_000)
-        return (skippedSilenceSamples.get() * 1000L) / sr.toLong()
-    }
+    fun getTotalSkippedSilenceMs(): Long = skippedSilenceUs.get() / 1_000L
 
     fun updateConfig(
         monoEnabled: Boolean = config.monoEnabled,
@@ -205,7 +202,8 @@ class VibeAudioProcessor : BaseAudioProcessor() {
         }
 
         if (!keepFrame) {
-            skippedSilenceSamples.addAndGet(count.toLong())
+            val sr = activeSampleRate.coerceAtLeast(8_000).toLong()
+            skippedSilenceUs.addAndGet((count.toLong() * 1_000_000L) / sr)
             smartJustSkipped = true
             return
         }
@@ -279,6 +277,7 @@ class VibeAudioProcessor : BaseAudioProcessor() {
             slowDenoiseStreak = 0
             denoiseBypassed = false
             denoiseBypassedUntilNanos = 0L
+            VibeAiPlugin.activeDenoiser?.resetFilterState()
         }
         val denoiser = if (!denoiseBypassed) VibeAiPlugin.activeDenoiser else null
         val useDenoise = denoiser != null && denoiser.getMode() != "off"
