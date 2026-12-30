@@ -5,12 +5,15 @@ import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import com.vibeaudio.app.SafeUriResolver
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
+import java.util.Locale
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * WorkManager overnight `.srt` pre-generator scheduled with `requiresCharging = true` & `requiresBatteryNotLow = true`.
  * Processes chapters in <=180s persisted chunks so WorkManager's 10-min limit never restarts from 0ms forever,
- * shares `LookaheadAsrWorker.asrMutex`, uses singleton WAL `RagIndexManager`, and returns `Result.failure()` on permanent errors.
+ * shares `LookaheadAsrWorker.asrMutex`, uses singleton WAL `RagIndexManager`, and cleans up under `NonCancellable`.
  */
 class OvernightSrtWorker(
     appContext: Context,
@@ -24,7 +27,9 @@ class OvernightSrtWorker(
         val lang = inputData.getString(KEY_LANG) ?: "auto"
         val maxSec = inputData.getInt(KEY_MAX_SEC, 180).coerceIn(30, 1800)
 
-        if (fileUri.startsWith("file://") && SafeUriResolver.resolveAllowedLocalFile(applicationContext, fileUri) == null) {
+        if (fileUri.lowercase(Locale.ROOT).startsWith("file://") &&
+            SafeUriResolver.resolveAllowedLocalFile(applicationContext, fileUri) == null
+        ) {
             return Result.failure()
         }
         val downloader = ModelPackDownloader(applicationContext)
@@ -39,44 +44,49 @@ class OvernightSrtWorker(
             return Result.success()
         }
 
-        val chunkSec = ((targetEndMs - offsetMs) / 1000L).toInt().coerceIn(30, 180)
         val ragIndex = RagIndexManager.getInstance(applicationContext)
         val worker = LookaheadAsrWorker(applicationContext, downloader, ragIndex)
-        val done = CompletableDeferred<String>()
-        val cueCount = AtomicInteger(0)
+        val budgetEndNanos = System.nanoTime() + 7L * 60L * 1_000_000_000L
 
         try {
-            worker.start(
-                bookId = bookId,
-                chapterIndex = chapterIndex,
-                fileUri = fileUri,
-                modelId = modelId,
-                lang = lang,
-                startMs = offsetMs,
-                lookaheadSec = chunkSec,
-                onCue = { _, _, _, _ -> cueCount.incrementAndGet() },
-                onStatus = { status, _ ->
-                    if (status == "done" || status == "error" || status == "paused") {
-                        done.complete(status)
+            while (offsetMs < targetEndMs && System.nanoTime() < budgetEndNanos) {
+                val chunkSec = ((targetEndMs - offsetMs) / 1000L).toInt().coerceIn(30, 180)
+                val done = CompletableDeferred<String>()
+                val cueCount = AtomicInteger(0)
+                worker.start(
+                    bookId = bookId,
+                    chapterIndex = chapterIndex,
+                    fileUri = fileUri,
+                    modelId = modelId,
+                    lang = lang,
+                    startMs = offsetMs,
+                    lookaheadSec = chunkSec,
+                    onCue = { _, _, _, _ -> cueCount.incrementAndGet() },
+                    onStatus = { status, _ ->
+                        if (status == "done" || status == "error" || status == "paused") {
+                            done.complete(status)
+                        }
                     }
-                }
-            )
-            return when (done.await()) {
-                "done" -> {
-                    offsetMs += chunkSec * 1000L
-                    if (offsetMs >= targetEndMs || cueCount.get() == 0) {
-                        prefs.edit().remove(offsetKey).apply()
-                        Result.success()
-                    } else {
+                )
+                when (done.await()) {
+                    "done" -> {
+                        offsetMs += chunkSec * 1000L
                         prefs.edit().putLong(offsetKey, offsetMs).apply()
-                        Result.retry()
                     }
+                    "paused" -> return Result.retry()
+                    else -> return Result.failure()
                 }
-                "paused" -> Result.retry()
-                else -> Result.failure()
+            }
+            return if (offsetMs >= targetEndMs) {
+                prefs.edit().remove(offsetKey).apply()
+                Result.success()
+            } else {
+                Result.retry()
             }
         } finally {
-            worker.releaseAndWait()
+            withContext(NonCancellable) {
+                worker.releaseAndWait()
+            }
         }
     }
 

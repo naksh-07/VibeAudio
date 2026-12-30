@@ -71,10 +71,14 @@ class AudioDspManager {
     @Synchronized
     fun reattachIfNeeded(audioSessionId: Int) {
         if (audioSessionId == 0) return
-        val needsReattach = attachedSessionId != audioSessionId ||
-            equalizer?.hasControl() == false ||
-            loudnessEnhancer?.hasControl() == false ||
-            (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && dynamicsProcessing?.hasControl() == false)
+        val needsReattach = try {
+            attachedSessionId != audioSessionId ||
+                equalizer?.hasControl() == false ||
+                loudnessEnhancer?.hasControl() == false ||
+                (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && dynamicsProcessing?.hasControl() == false)
+        } catch (_: Throwable) {
+            true
+        }
         if (needsReattach) {
             attachToSession(audioSessionId, force = true)
         }

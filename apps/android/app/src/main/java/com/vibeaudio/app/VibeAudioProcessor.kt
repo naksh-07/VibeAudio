@@ -30,6 +30,10 @@ class VibeAudioProcessor : BaseAudioProcessor() {
     private var rngState: Int = 0x5A3C7E19
     private var slowDenoiseStreak: Int = 0
     @Volatile private var denoiseBypassed: Boolean = false
+    private var denoiseBypassedUntilNanos: Long = 0L
+    private var scratchMono = FloatArray(0)
+    private var scratchL = FloatArray(0)
+    private var scratchR = FloatArray(0)
 
     fun updateConfig(
         monoEnabled: Boolean = config.monoEnabled,
@@ -69,6 +73,12 @@ class VibeAudioProcessor : BaseAudioProcessor() {
     fun resetDenoiseBypass() {
         slowDenoiseStreak = 0
         denoiseBypassed = false
+        denoiseBypassedUntilNanos = 0L
+    }
+
+    override fun onFlush() {
+        pinkState = 0f
+        VibeAiPlugin.activeDenoiser?.resetFilterState()
     }
 
     override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
@@ -76,6 +86,7 @@ class VibeAudioProcessor : BaseAudioProcessor() {
             return AudioProcessor.AudioFormat.NOT_SET
         }
         resetDenoiseBypass()
+        pinkState = 0f
         return inputAudioFormat
     }
 
@@ -85,6 +96,9 @@ class VibeAudioProcessor : BaseAudioProcessor() {
 
         val snap = config
         val channels = inputAudioFormat.channelCount
+        if (denoiseBypassed && System.nanoTime() >= denoiseBypassedUntilNanos) {
+            resetDenoiseBypass()
+        }
         val denoiser = if (!denoiseBypassed) VibeAiPlugin.activeDenoiser else null
         val useDenoise = denoiser != null && denoiser.getMode() != "off"
         val addKeepalive = snap.antiBtClipEnabled && snap.isBluetoothActive
@@ -101,13 +115,18 @@ class VibeAudioProcessor : BaseAudioProcessor() {
             val frameCount = inputBuffer.remaining() / 2
             if (useDenoise && denoiser != null && frameCount > 0) {
                 val t0 = System.nanoTime()
-                val pcmF = FloatArray(frameCount) { inputBuffer.short.toFloat() / 32768f }
+                if (scratchMono.size != frameCount) scratchMono = FloatArray(frameCount)
+                val pcmF = scratchMono
+                for (i in 0 until frameCount) pcmF[i] = inputBuffer.short.toFloat() / 32768f
                 val cleaned = denoiser.process(pcmF, inputAudioFormat.sampleRate)
                 val budgetMs = (frameCount * 1000.0) / inputAudioFormat.sampleRate.coerceAtLeast(8000)
                 val tookMs = (System.nanoTime() - t0) / 1_000_000.0
                 if (tookMs > budgetMs * 0.85) {
                     slowDenoiseStreak += 1
-                    if (slowDenoiseStreak >= 3) denoiseBypassed = true
+                    if (slowDenoiseStreak >= 3) {
+                        denoiseBypassed = true
+                        denoiseBypassedUntilNanos = System.nanoTime() + 15L * 1_000_000_000L
+                    }
                 } else {
                     slowDenoiseStreak = 0
                 }
@@ -148,16 +167,20 @@ class VibeAudioProcessor : BaseAudioProcessor() {
                 val mark = inputBuffer.position()
                 val t0 = System.nanoTime()
                 if (snap.monoEnabled) {
-                    val midIn = FloatArray(frameCount) {
+                    if (scratchMono.size != frameCount) scratchMono = FloatArray(frameCount)
+                    val midIn = scratchMono
+                    for (i in 0 until frameCount) {
                         val l = inputBuffer.short.toFloat()
                         val r = inputBuffer.short.toFloat()
-                        ((l + r) * 0.5f) / 32768f
+                        midIn[i] = ((l + r) * 0.5f) / 32768f
                     }
                     inputBuffer.position(mark)
                     denoisedMid = denoiser.process(midIn, inputAudioFormat.sampleRate)
                 } else {
-                    val lIn = FloatArray(frameCount)
-                    val rIn = FloatArray(frameCount)
+                    if (scratchL.size != frameCount) scratchL = FloatArray(frameCount)
+                    if (scratchR.size != frameCount) scratchR = FloatArray(frameCount)
+                    val lIn = scratchL
+                    val rIn = scratchR
                     for (i in 0 until frameCount) {
                         lIn[i] = inputBuffer.short.toFloat() / 32768f
                         rIn[i] = inputBuffer.short.toFloat() / 32768f
@@ -171,7 +194,10 @@ class VibeAudioProcessor : BaseAudioProcessor() {
                 val tookMs = (System.nanoTime() - t0) / 1_000_000.0
                 if (tookMs > budgetMs * 0.90) {
                     slowDenoiseStreak += 1
-                    if (slowDenoiseStreak >= 5) denoiseBypassed = true
+                    if (slowDenoiseStreak >= 5) {
+                        denoiseBypassed = true
+                        denoiseBypassedUntilNanos = System.nanoTime() + 15L * 1_000_000_000L
+                    }
                 } else {
                     slowDenoiseStreak = 0
                 }

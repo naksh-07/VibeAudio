@@ -878,6 +878,10 @@ export function PowerToolsSheet({ mode }: { mode: 'opus' | 'integrations' | 'bac
             const f = e.target.files?.[0];
             if (f) {
               try {
+                if (f.size > 10 * 1024 * 1024) {
+                  showToast('Backup file exceeds 10 MB safety limit');
+                  return;
+                }
                 await restorePortableBackup(JSON.parse(await f.text()) as BackupPayload);
                 await reloadFromDb();
                 showToast('Backup restored');

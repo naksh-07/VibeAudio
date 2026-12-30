@@ -62,14 +62,6 @@ export default function ImmersionReaderView() {
   const programmaticScrollRef = useRef(false);
 
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setReaderOpen(false);
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [setReaderOpen]);
-
-  useEffect(() => {
     setUserScrolledAway(false);
   }, [currentChapterIndex]);
 
@@ -102,28 +94,33 @@ export default function ImmersionReaderView() {
           });
           if (matches.length > 0) {
             setAutoLoading(true);
-            for (const m of matches) {
-              try {
-                const res = await SafLibrary.readAppEbook({ fileName: m.fileName });
-                if (!res.found || !res.content) continue;
-                const raw = JSON.parse(res.content) as EbookDocument;
-                if (!Array.isArray(raw.chapters)) continue;
-                const l: EbookLang = raw.lang === 'hi' ? 'hi' : 'en';
-                const normalized: EbookDocument = {
-                  ...raw,
-                  id: `${currentBook.bookId}:${l}`,
-                  bookId: currentBook.bookId,
-                  lang: l,
-                  sourceName: `${raw.sourceName || m.fileName} [v2]`,
-                  updatedAt: new Date().toISOString()
-                };
-                await db.ebooks.put(normalized);
-                dMap[l] = normalized;
-              } catch {
-                // Skip unreadable file silently
+            try {
+              for (const m of matches) {
+                if (!mounted) break;
+                try {
+                  const res = await SafLibrary.readAppEbook({ fileName: m.fileName });
+                  if (!mounted) break;
+                  if (!res.found || !res.content) continue;
+                  const raw = JSON.parse(res.content) as EbookDocument;
+                  if (!Array.isArray(raw.chapters)) continue;
+                  const l: EbookLang = raw.lang === 'hi' ? 'hi' : 'en';
+                  const normalized: EbookDocument = {
+                    ...raw,
+                    id: `${currentBook.bookId}:${l}`,
+                    bookId: currentBook.bookId,
+                    lang: l,
+                    sourceName: `${raw.sourceName || m.fileName} [v2]`,
+                    updatedAt: new Date().toISOString()
+                  };
+                  await db.ebooks.put(normalized);
+                  dMap[l] = normalized;
+                } catch {
+                  // Skip unreadable file silently
+                }
               }
+            } finally {
+              if (mounted) setAutoLoading(false);
             }
-            if (mounted) setAutoLoading(false);
           }
         } catch {
           if (mounted) setAutoLoading(false);
@@ -183,18 +180,6 @@ export default function ImmersionReaderView() {
   );
 
   // Smooth auto-scroll to active sentence unless user scrolled away manually
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setReaderOpen(false);
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [setReaderOpen]);
-
-  useEffect(() => {
-    setUserScrolledAway(false);
-  }, [currentChapterIndex]);
-
   useEffect(() => {
     if (!followAudio || userScrolledAway || !activeSentRef.current) return;
     programmaticScrollRef.current = true;

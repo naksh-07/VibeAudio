@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   createDefaultBookRules,
   type DenoiseMode,
@@ -31,6 +31,9 @@ export function AudioStudioSheet() {
   const [tab, setTab] = useState<'voice' | 'eq' | 'res'>(
     sheetSubTab === 'eq' ? 'eq' : sheetSubTab === 'res' ? 'res' : 'voice'
   );
+  useEffect(() => {
+    if (sheetSubTab === 'voice' || sheetSubTab === 'eq' || sheetSubTab === 'res') setTab(sheetSubTab);
+  }, [sheetSubTab]);
   const [savingPreset, setSavingPreset] = useState(false);
   const [presetName, setPresetName] = useState('My Voice');
   const rules = currentBook ? bookRulesMap[currentBook.bookId] ?? createDefaultBookRules(currentBook.bookId) : null;

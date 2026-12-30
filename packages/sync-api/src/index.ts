@@ -19,14 +19,21 @@ const DEFAULT_ORIGINS = [
   'https://vibeaudio-d6a.pages.dev',
   'https://vibeaudio.pages.dev',
   'capacitor://localhost',
-  'https://localhost',
-  'http://localhost'
+  'https://localhost'
 ];
 
 const DEV_ORIGIN_RE = /^http:\/\/(localhost|127\.0\.0\.1)(:[0-9]+)?$/;
 const MAX_JSON_BODY_BYTES = 256 * 1024;
 const MAX_BATCH_STMTS = 100;
-const isoDateSchema = z.string().min(10).max(40).refine((s) => !Number.isNaN(Date.parse(s)), 'Invalid ISO datetime');
+const MAX_MS_VALUE = 100_000_000_000;
+const MAX_BACKUP_ROWS = 2000;
+const UTC_ISO_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?Z$/;
+const isoDateSchema = z
+  .string()
+  .min(20)
+  .max(32)
+  .refine((s) => UTC_ISO_RE.test(s) && !Number.isNaN(Date.parse(s)), 'Invalid canonical UTC ISO datetime')
+  .transform((s) => new Date(Date.parse(s)).toISOString());
 
 function isValidBookId(bookId: string): boolean {
   return bookId.length >= 1 && bookId.length <= 200 && !/[\x00-\x1F\x7F]/.test(bookId);
@@ -62,17 +69,43 @@ function corsHeadersFor(originHeader: string | undefined, env: Env): Record<stri
   return out;
 }
 
-async function readJsonLimited(c: { req: { header: (name: string) => string | undefined; text: () => Promise<string> } }): Promise<{ ok: true; data: unknown } | { ok: false; status: 400 | 413; error: string }> {
+async function readJsonLimited(c: {
+  req: { header: (name: string) => string | undefined; raw: Request };
+}): Promise<{ ok: true; data: unknown } | { ok: false; status: 400 | 413; error: string }> {
   const lenHeader = Number(c.req.header('Content-Length') || '0');
   if (Number.isFinite(lenHeader) && lenHeader > MAX_JSON_BODY_BYTES) {
     return { ok: false, status: 413, error: 'Payload too large (max 256 KB)' };
   }
-  const raw = await c.req.text();
-  if (raw.length > MAX_JSON_BODY_BYTES) {
-    return { ok: false, status: 413, error: 'Payload too large (max 256 KB)' };
+  const stream = c.req.raw.body;
+  if (!stream) {
+    return { ok: false, status: 400, error: 'Malformed JSON body' };
+  }
+  const reader = stream.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      if (!value) continue;
+      total += value.byteLength;
+      if (total > MAX_JSON_BODY_BYTES) {
+        await reader.cancel().catch(() => {});
+        return { ok: false, status: 413, error: 'Payload too large (max 256 KB)' };
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const merged = new Uint8Array(total);
+  let offset = 0;
+  for (const ch of chunks) {
+    merged.set(ch, offset);
+    offset += ch.byteLength;
   }
   try {
-    return { ok: true, data: JSON.parse(raw) };
+    return { ok: true, data: JSON.parse(new TextDecoder().decode(merged)) };
   } catch {
     return { ok: false, status: 400, error: 'Malformed JSON body' };
   }
@@ -144,7 +177,19 @@ app.get('/api/metadata/asin/:asin', async (c) => {
   if (!upstream || !upstream.ok) {
     return c.json({ error: 'Metadata not found' }, 404);
   }
-  const data = await upstream.json();
+  const rawText = await upstream.text();
+  if (rawText.length > MAX_JSON_BODY_BYTES) {
+    return c.json({ error: 'Upstream metadata too large' }, 502);
+  }
+  let data: unknown;
+  try {
+    data = JSON.parse(rawText);
+  } catch {
+    return c.json({ error: 'Invalid upstream metadata' }, 502);
+  }
+  if (!data || typeof data !== 'object' || Array.isArray(data)) {
+    return c.json({ error: 'Invalid upstream metadata' }, 502);
+  }
   const res = c.json({ source: 'audnexus', book: data });
   res.headers.set('Cache-Control', 'public, max-age=86400');
   c.executionCtx.waitUntil(cache.put(cacheKey, res.clone()));
@@ -217,8 +262,8 @@ const progressSchema = z.object({
   sourceKind: z.enum(['cloud', 'local']).default('cloud'),
   fileFingerprint: z.string().max(128).optional().nullable(),
   chapterIndex: z.number().int().min(0).max(5000),
-  positionMs: z.number().int().min(0),
-  durationMs: z.number().int().min(0),
+  positionMs: z.number().int().min(0).max(MAX_MS_VALUE),
+  durationMs: z.number().int().min(0).max(MAX_MS_VALUE),
   totalChapters: z.number().int().min(0).max(5000).default(0),
   status: z.enum(['new', 'started', 'finished']).default('started'),
   manualStatus: z.enum(['new', 'started', 'finished']).optional().nullable(),
@@ -256,28 +301,7 @@ app.put('/v1/progress/:bookId', async (c) => {
   }
   const p = parsed.data;
 
-  // LWW guard with deterministic tie-breaker on chapterIndex/positionMs
-  const existing = await c.env.DB.prepare(
-    `SELECT updated_at AS updatedAt, chapter_index AS chapterIndex, position_ms AS positionMs
-     FROM book_progress WHERE user_id = ? AND book_id = ?`
-  )
-    .bind(userId, bookId)
-    .first<{ updatedAt: string; chapterIndex: number; positionMs: number }>();
-
-  if (existing) {
-    const extTs = Date.parse(existing.updatedAt) || 0;
-    const newTs = Date.parse(p.updatedAt) || 0;
-    const isStale =
-      extTs > newTs ||
-      (extTs === newTs &&
-        (existing.chapterIndex > p.chapterIndex ||
-          (existing.chapterIndex === p.chapterIndex && existing.positionMs > p.positionMs)));
-    if (isStale) {
-      return c.json({ ok: true, applied: false, reason: 'stale_write', serverUpdatedAt: existing.updatedAt });
-    }
-  }
-
-  await c.env.DB.prepare(
+  const result = await c.env.DB.prepare(
     `INSERT INTO book_progress (user_id, book_id, source_kind, file_fingerprint, chapter_index, position_ms, duration_ms, total_chapters, status, manual_status, active_audio_lang, playback_speed, updated_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(user_id, book_id) DO UPDATE SET
@@ -291,7 +315,12 @@ app.put('/v1/progress/:bookId', async (c) => {
        manual_status = excluded.manual_status,
        active_audio_lang = COALESCE(excluded.active_audio_lang, book_progress.active_audio_lang),
        playback_speed = excluded.playback_speed,
-       updated_at = excluded.updated_at`
+       updated_at = excluded.updated_at
+     WHERE excluded.updated_at > book_progress.updated_at
+        OR (excluded.updated_at = book_progress.updated_at
+            AND (excluded.chapter_index > book_progress.chapter_index
+                 OR (excluded.chapter_index = book_progress.chapter_index
+                     AND excluded.position_ms >= book_progress.position_ms)))`
   )
     .bind(
       userId,
@@ -310,13 +339,17 @@ app.put('/v1/progress/:bookId', async (c) => {
     )
     .run();
 
+  const changes = Number((result as { meta?: { changes?: number } }).meta?.changes ?? 1);
+  if (changes === 0) {
+    return c.json({ ok: true, applied: false, reason: 'stale_write' });
+  }
   return c.json({ ok: true, applied: true, bookId });
 });
 
 const bookmarkSchema = z.object({
   id: z.string().min(1).max(128),
-  chapterIndex: z.number().int().min(0),
-  positionMs: z.number().int().min(0),
+  chapterIndex: z.number().int().min(0).max(5000),
+  positionMs: z.number().int().min(0).max(MAX_MS_VALUE),
   fileName: z.string().max(260).optional().nullable(),
   label: z.string().min(1).max(160),
   note: z.string().max(2000).default(''),
@@ -330,8 +363,8 @@ const characterSchema = z.object({
   id: z.string().min(1).max(128),
   name: z.string().min(1).max(120),
   roleNote: z.string().max(1000).default(''),
-  firstHeardChapterIndex: z.number().int().min(0).optional().nullable(),
-  firstHeardMs: z.number().int().min(0).optional().nullable(),
+  firstHeardChapterIndex: z.number().int().min(0).max(5000).optional().nullable(),
+  firstHeardMs: z.number().int().min(0).max(MAX_MS_VALUE).optional().nullable(),
   seriesTag: z.string().max(120).optional().nullable(),
   updatedAt: isoDateSchema,
   deletedAt: isoDateSchema.nullable().optional()
@@ -341,9 +374,9 @@ const sessionSchema = z.object({
   id: z.string().min(1).max(128),
   bookId: z.string().min(1).max(200),
   dayIso: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-  listenedMs: z.number().int().min(0),
-  savedBySpeedMs: z.number().int().min(0).default(0),
-  savedBySilenceMs: z.number().int().min(0).default(0),
+  listenedMs: z.number().int().min(0).max(MAX_MS_VALUE),
+  savedBySpeedMs: z.number().int().min(0).max(MAX_MS_VALUE).default(0),
+  savedBySilenceMs: z.number().int().min(0).max(MAX_MS_VALUE).default(0),
   updatedAt: isoDateSchema
 });
 
@@ -355,7 +388,7 @@ app.get('/v1/annotations/:bookId', async (c) => {
     c.env.DB.prepare(
       `SELECT id, book_id AS bookId, chapter_index AS chapterIndex, file_name AS fileName,
               position_ms AS positionMs, label, note, quote_text AS quoteText,
-              created_at AS createdAt, deleted_at AS deletedAt
+              created_at AS createdAt, updated_at AS updatedAt, deleted_at AS deletedAt
        FROM bookmarks WHERE user_id = ? AND book_id = ? ORDER BY chapter_index ASC, position_ms ASC`
     )
       .bind(userId, bookId)
@@ -503,15 +536,15 @@ app.get('/v1/backup', async (c) => {
               chapter_index AS chapterIndex, position_ms AS positionMs, duration_ms AS durationMs,
               total_chapters AS totalChapters, status, manual_status AS manualStatus,
               active_audio_lang AS activeAudioLang, playback_speed AS playbackSpeed, updated_at AS updatedAt
-       FROM book_progress WHERE user_id = ?`
+       FROM book_progress WHERE user_id = ? ORDER BY updated_at DESC LIMIT ${MAX_BACKUP_ROWS}`
     )
       .bind(userId)
       .all(),
     c.env.DB.prepare(
       `SELECT id, book_id AS bookId, chapter_index AS chapterIndex, file_name AS fileName,
               position_ms AS positionMs, label, note, quote_text AS quoteText,
-              created_at AS createdAt, deleted_at AS deletedAt
-       FROM bookmarks WHERE user_id = ?`
+              created_at AS createdAt, updated_at AS updatedAt, deleted_at AS deletedAt
+       FROM bookmarks WHERE user_id = ? ORDER BY created_at DESC LIMIT ${MAX_BACKUP_ROWS}`
     )
       .bind(userId)
       .all(),
@@ -519,14 +552,14 @@ app.get('/v1/backup', async (c) => {
       `SELECT id, book_id AS bookId, name, role_note AS roleNote,
               first_heard_chapter_index AS firstHeardChapterIndex, first_heard_ms AS firstHeardMs,
               series_tag AS seriesTag, updated_at AS updatedAt, deleted_at AS deletedAt
-       FROM characters WHERE user_id = ?`
+       FROM characters WHERE user_id = ? ORDER BY updated_at DESC LIMIT ${MAX_BACKUP_ROWS}`
     )
       .bind(userId)
       .all(),
     c.env.DB.prepare(
       `SELECT id, book_id AS bookId, day_iso AS dayIso, listened_ms AS listenedMs,
               saved_by_speed_ms AS savedBySpeedMs, saved_by_silence_ms AS savedBySilenceMs, updated_at AS updatedAt
-       FROM listening_sessions WHERE user_id = ?`
+       FROM listening_sessions WHERE user_id = ? ORDER BY day_iso DESC LIMIT ${MAX_BACKUP_ROWS}`
     )
       .bind(userId)
       .all()

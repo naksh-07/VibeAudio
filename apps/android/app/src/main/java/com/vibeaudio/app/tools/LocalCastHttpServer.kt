@@ -2,6 +2,7 @@ package com.vibeaudio.app.tools
 
 import android.content.Context
 import android.net.Uri
+import androidx.documentfile.provider.DocumentFile
 import com.vibeaudio.app.SafeUriResolver
 import fi.iki.elonen.NanoHTTPD
 import java.io.File
@@ -16,6 +17,7 @@ import java.security.SecureRandom
 import java.util.concurrent.Executors
 import java.util.concurrent.Semaphore
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Hardened tokenized LAN HTTP 206 Range streaming server (`org.nanohttpd:nanohttpd:2.3.1`):
@@ -105,8 +107,17 @@ class LocalCastHttpServer(
         }
     }
 
-    private fun openRangeStream(start: Long, length: Long): InputStream? {
+    private fun isAllowedContentUri(uri: Uri): Boolean {
+        if (uri.authority == "${context.packageName}.fileprovider") return false
+        return SafeUriResolver.isUnderPersistedSafTree(context, uri, requireWrite = false)
+    }
+
+    private fun openRangeStream(start: Long, length: Long, onClose: () -> Unit): InputStream? {
         val uri = Uri.parse(sourceUriStr)
+        val released = AtomicBoolean(false)
+        val releaseOnce = {
+            if (released.compareAndSet(false, true)) onClose()
+        }
         return when (uri.scheme?.lowercase()) {
             "file" -> {
                 val f = SafeUriResolver.resolveAllowedLocalFile(context, sourceUriStr) ?: return null
@@ -128,14 +139,18 @@ class LocalCastHttpServer(
                             if (n > 0) remaining -= n.toLong()
                             return n
                         }
-                        override fun close() { raf.close() }
+                        override fun close() {
+                            runCatching { raf.close() }
+                            releaseOnce()
+                        }
                     }
-                } catch (e: Throwable) {
+                } catch (_: Throwable) {
                     runCatching { raf.close() }
                     null
                 }
             }
             "content" -> {
+                if (!isAllowedContentUri(uri)) return null
                 val pfd = context.contentResolver.openFileDescriptor(uri, "r") ?: return null
                 val fis = FileInputStream(pfd.fileDescriptor)
                 try {
@@ -158,6 +173,7 @@ class LocalCastHttpServer(
                         override fun close() {
                             runCatching { fis.close() }
                             runCatching { pfd.close() }
+                            releaseOnce()
                         }
                     }
                 } catch (_: Throwable) {
@@ -173,10 +189,14 @@ class LocalCastHttpServer(
     private fun resolveSourceLength(): Long? {
         val uri = Uri.parse(sourceUriStr)
         return when (uri.scheme?.lowercase()) {
-            "file" -> SafeUriResolver.resolveAllowedLocalFile(context, sourceUriStr)?.length()
-            "content" -> runCatching {
-                context.contentResolver.openAssetFileDescriptor(uri, "r")?.use { it.length }
-            }.getOrNull()?.takeIf { it > 0L }
+            "file" -> SafeUriResolver.resolveAllowedLocalFile(context, sourceUriStr)?.length()?.takeIf { it > 0L }
+            "content" -> {
+                if (!isAllowedContentUri(uri)) return null
+                val afdLen = runCatching {
+                    context.contentResolver.openAssetFileDescriptor(uri, "r")?.use { it.length }
+                }.getOrNull()?.takeIf { it > 0L }
+                afdLen ?: runCatching { DocumentFile.fromSingleUri(context, uri)?.length() }.getOrNull()?.takeIf { it > 0L }
+            }
             else -> null
         }
     }
@@ -187,38 +207,11 @@ class LocalCastHttpServer(
         return res
     }
 
-    private fun parseSingleRange(header: String, totalLen: Long): Pair<Long, Long>? {
-        val trimmed = header.trim()
-        if (!trimmed.startsWith("bytes=") || trimmed.contains(',')) return null
-        val range = trimmed.removePrefix("bytes=").trim()
-        val dash = range.indexOf('-')
-        if (dash < 0) return null
-        val startStr = range.substring(0, dash).trim()
-        val endStr = range.substring(dash + 1).trim()
-        return if (startStr.isEmpty()) {
-            // Suffix range: bytes=-500 -> last 500 bytes
-            val suffix = endStr.toLongOrNull() ?: return null
-            if (suffix <= 0L) return null
-            val start = (totalLen - suffix).coerceAtLeast(0L)
-            start to (totalLen - 1L)
-        } else {
-            val start = startStr.toLongOrNull() ?: return null
-            if (start < 0L || start >= totalLen) return null
-            val end = if (endStr.isEmpty()) {
-                totalLen - 1L
-            } else {
-                val parsedEnd = endStr.toLongOrNull() ?: return null
-                if (parsedEnd < start) return null
-                parsedEnd.coerceAtMost(totalLen - 1L)
-            }
-            start to end
-        }
-    }
-
     override fun serve(session: IHTTPSession): Response {
         if (!connPermits.tryAcquire()) {
             return secHeaders(newFixedLengthResponse(Response.Status.TOO_MANY_REQUESTS, "text/plain", "Busy"))
         }
+        var permitTransferred = false
         try {
             if (!isPrivateClient(session.remoteIpAddress)) {
                 return secHeaders(newFixedLengthResponse(Response.Status.FORBIDDEN, "text/plain", "LAN only"))
@@ -241,21 +234,25 @@ class LocalCastHttpServer(
                     }
                 val (start, end) = bounds
                 val contentLen = end - start + 1L
-                val stream = openRangeStream(start, contentLen)
+                val stream = openRangeStream(start, contentLen) { connPermits.release() }
                     ?: return secHeaders(newFixedLengthResponse(Response.Status.INTERNAL_ERROR, "text/plain", "Seek failed"))
+                permitTransferred = true
                 return secHeaders(newFixedLengthResponse(Response.Status.PARTIAL_CONTENT, mimeType, stream, contentLen)).apply {
                     addHeader("Accept-Ranges", "bytes")
                     addHeader("Content-Range", "bytes $start-$end/$totalLen")
                 }
             }
 
-            val fullStream = openRangeStream(0L, totalLen)
+            val fullStream = openRangeStream(0L, totalLen) { connPermits.release() }
                 ?: return secHeaders(newFixedLengthResponse(Response.Status.NOT_FOUND, "text/plain", "Source unavailable"))
+            permitTransferred = true
             return secHeaders(newFixedLengthResponse(Response.Status.OK, mimeType, fullStream, totalLen)).apply {
                 addHeader("Accept-Ranges", "bytes")
             }
         } finally {
-            connPermits.release()
+            if (!permitTransferred) {
+                connPermits.release()
+            }
         }
     }
 
@@ -264,5 +261,34 @@ class LocalCastHttpServer(
             "audio/mpeg", "audio/mp4", "audio/aac", "audio/ogg",
             "audio/opus", "audio/flac", "audio/wav", "audio/webm", "application/octet-stream"
         )
+
+        /** RFC 9110 single-range parser; exposed for pure JVM unit tests. */
+        internal fun parseSingleRange(header: String, totalLen: Long): Pair<Long, Long>? {
+            if (totalLen <= 0L) return null
+            val trimmed = header.trim()
+            if (!trimmed.startsWith("bytes=") || trimmed.contains(',')) return null
+            val range = trimmed.removePrefix("bytes=").trim()
+            val dash = range.indexOf('-')
+            if (dash < 0) return null
+            val startStr = range.substring(0, dash).trim()
+            val endStr = range.substring(dash + 1).trim()
+            return if (startStr.isEmpty()) {
+                val suffix = endStr.toLongOrNull() ?: return null
+                if (suffix <= 0L) return null
+                val start = (totalLen - suffix).coerceAtLeast(0L)
+                start to (totalLen - 1L)
+            } else {
+                val start = startStr.toLongOrNull() ?: return null
+                if (start < 0L || start >= totalLen) return null
+                val end = if (endStr.isEmpty()) {
+                    totalLen - 1L
+                } else {
+                    val parsedEnd = endStr.toLongOrNull() ?: return null
+                    if (parsedEnd < start) return null
+                    parsedEnd.coerceAtMost(totalLen - 1L)
+                }
+                start to end
+            }
+        }
     }
 }

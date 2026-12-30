@@ -269,9 +269,10 @@ export class NativeMedia3AudioEngine implements AudioEngineAdapter {
   private listenerHandles: Array<{ remove: () => Promise<void> }> = [];
   private lastRequestedSpeed = 1.0;
   private bound = false;
+  private disposed = false;
 
   private async ensureListeners() {
-    if (this.bound) return;
+    if (this.bound || this.disposed) return;
     this.bound = true;
 
     try {
@@ -330,6 +331,11 @@ export class NativeMedia3AudioEngine implements AudioEngineAdapter {
           if (msg) this.errorListeners.forEach((fn) => fn(msg));
         })
       ]);
+      if (this.disposed) {
+        await Promise.allSettled(handles.map((h) => h.remove()));
+        this.listenerHandles = [];
+        return;
+      }
       this.listenerHandles = handles;
     } catch {
       this.bound = false;
@@ -525,6 +531,7 @@ export class NativeMedia3AudioEngine implements AudioEngineAdapter {
   }
 
   dispose(): void {
+    this.disposed = true;
     this.listenerHandles.forEach((h) => h.remove().catch(() => {}));
     this.listenerHandles = [];
     this.bound = false;

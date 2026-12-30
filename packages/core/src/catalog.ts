@@ -118,12 +118,14 @@ export function normalizeChapterList(
   for (const ch of rawChapters) {
     const rawUrl = String(ch?.url ?? '').trim();
     if (!rawUrl || isYouTubeUrl(rawUrl) || !isPlayableAudioUrl(rawUrl)) continue;
+    const rawDur = ch?.durationMs;
+    const parsedDur = rawDur === null || rawDur === undefined || String(rawDur).trim() === '' ? NaN : Number(rawDur);
     filtered.push({
       index: filtered.length,
       name: String(ch?.name ?? `Chapter ${filtered.length + 1}`).trim(),
       url: encodeSafeUrl(rawUrl),
       section: ch?.section ? String(ch.section).trim() : undefined,
-      durationMs: Number.isFinite(Number(ch?.durationMs)) ? Number(ch?.durationMs) : undefined
+      durationMs: Number.isFinite(parsedDur) && parsedDur > 0 ? Math.round(parsedDur) : undefined
     });
   }
   return filtered;

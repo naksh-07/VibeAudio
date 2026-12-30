@@ -1,4 +1,4 @@
-import { formatDurationCompact, formatProgressReadout } from '@vibeaudio/core';
+import { formatDurationCompact, formatProgressReadout, formatShortChapterLabel } from '@vibeaudio/core';
 import {
   ArrowDown,
   ArrowUp,
@@ -155,7 +155,7 @@ export function HomeView() {
             <div className="flex min-w-0 flex-1 flex-col gap-1.5 pb-0.5">
               <p className="text-[11px] font-bold tracking-[0.14em] text-[var(--accent)] uppercase">
                 {heroBook.sourceKind === 'local' ? 'On Phone' : 'Cloud'} ·{' '}
-                {heroProg ? `Ch ${heroProg.chapterIndex + 1}` : 'Ready'}
+                {heroProg ? formatShortChapterLabel(heroBook.chapters[heroProg.chapterIndex]?.name, heroProg.chapterIndex) : 'Ready'}
               </p>
               <h2 className="font-display line-clamp-2 text-[24px] leading-[1.2] font-semibold text-[var(--ink-primary)]">
                 {heroBook.title}

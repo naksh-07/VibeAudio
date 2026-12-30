@@ -9,13 +9,21 @@ export interface QuoteCardOptions {
   showWatermark: boolean;
 }
 
+function splitGraphemes(text: string): string[] {
+  if (typeof Intl !== 'undefined' && 'Segmenter' in Intl) {
+    const seg = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
+    return Array.from(seg.segment(text), (s) => s.segment);
+  }
+  return Array.from(text);
+}
+
 function wrapLines(ctx: CanvasRenderingContext2D, text: string, maxWidth: number): string[] {
   const words = text.trim().split(/\s+/).filter(Boolean);
   const lines: string[] = [];
   let line = '';
   const pushHardWrapped = (word: string) => {
     let chunk = '';
-    for (const ch of Array.from(word)) {
+    for (const ch of splitGraphemes(word)) {
       const test = chunk + ch;
       if (ctx.measureText(test).width > maxWidth && chunk) {
         lines.push(chunk);
@@ -120,7 +128,8 @@ export async function renderQuoteCardPng(opts: QuoteCardOptions): Promise<Blob> 
   const maxLines = Math.max(1, Math.floor(availH / lineHeight));
   const clippedLines = lines.slice(0, maxLines);
   if (lines.length > maxLines && clippedLines.length > 0) {
-    clippedLines[clippedLines.length - 1] = `${clippedLines[clippedLines.length - 1].slice(0, -1)}…`;
+    const lastG = splitGraphemes(clippedLines[clippedLines.length - 1]);
+    clippedLines[clippedLines.length - 1] = `${lastG.slice(0, -1).join('')}…`;
   }
 
   ctx.fillStyle = palette.ink;

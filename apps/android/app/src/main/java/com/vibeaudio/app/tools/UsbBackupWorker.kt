@@ -99,7 +99,8 @@ class UsbBackupWorker(private val context: Context) {
                     try {
                         val mime = child.type ?: "application/octet-stream"
                         dstIndex[partName]?.delete()
-                        val doc = dst.createFile(mime, partName)
+                        // Use octet-stream for temp .va_part so SAF providers never append an audio extension
+                        val doc = dst.createFile("application/octet-stream", partName)
                             ?: throw IllegalStateException("Cannot create temp backup file")
                         partDoc = doc
 
@@ -125,18 +126,50 @@ class UsbBackupWorker(private val context: Context) {
                             throw IllegalStateException("Incomplete copy for $name")
                         }
 
-                        existing?.delete()
-                        val renamed = runCatching { doc.renameTo(name) }.getOrDefault(false)
-                        if (!renamed) {
-                            val finalDoc = dst.createFile(mime, name)
-                                ?: throw IllegalStateException("Cannot finalize $name")
-                            context.contentResolver.openInputStream(doc.uri)?.use { input ->
-                                context.contentResolver.openOutputStream(finalDoc.uri)?.use { out ->
-                                    input.copyTo(out)
-                                    out.flush()
+                        // Keep existing valid backup untouched until the replacement is safely finalized!
+                        if (existing == null) {
+                            val renamed = runCatching { doc.renameTo(name) }.getOrDefault(false)
+                            if (!renamed) {
+                                val finalDoc = dst.createFile(mime, name)
+                                    ?: throw IllegalStateException("Cannot finalize $name")
+                                var verified = 0L
+                                context.contentResolver.openInputStream(doc.uri)?.use { input ->
+                                    context.contentResolver.openOutputStream(finalDoc.uri)?.use { out ->
+                                        verified = input.copyTo(out)
+                                        out.flush()
+                                    } ?: throw IllegalStateException("Cannot open final output stream")
+                                } ?: throw IllegalStateException("Cannot reopen temp backup stream")
+                                if (verified != fileBytes) {
+                                    runCatching { finalDoc.delete() }
+                                    throw IllegalStateException("Finalized backup size mismatch for $name")
                                 }
+                                runCatching { doc.delete() }
                             }
-                            runCatching { doc.delete() }
+                        } else {
+                            var verified = 0L
+                            val tempOrigName = "$name.va_old"
+                            dstIndex[tempOrigName]?.delete()
+                            val backedUpOld = runCatching { existing.renameTo(tempOrigName) }.getOrDefault(false)
+                            if (backedUpOld) {
+                                val renamed = runCatching { doc.renameTo(name) }.getOrDefault(false)
+                                if (renamed) {
+                                    runCatching { existing.delete() }
+                                } else {
+                                    runCatching { existing.renameTo(name) }
+                                    throw IllegalStateException("Cannot swap replacement for $name")
+                                }
+                            } else {
+                                context.contentResolver.openInputStream(doc.uri)?.use { input ->
+                                    context.contentResolver.openOutputStream(existing.uri, "rwt")?.use { out ->
+                                        verified = input.copyTo(out)
+                                        out.flush()
+                                    } ?: throw IllegalStateException("Cannot overwrite existing backup for $name")
+                                } ?: throw IllegalStateException("Cannot reopen temp backup stream")
+                                if (verified != fileBytes) {
+                                    throw IllegalStateException("Overwrite backup size mismatch for $name")
+                                }
+                                runCatching { doc.delete() }
+                            }
                         }
                         partDoc = null
                         copied += 1
@@ -158,21 +191,29 @@ class UsbBackupWorker(private val context: Context) {
             var jsonPart: DocumentFile? = null
             try {
                 mirrorRoot.findFile("vibeaudio-backup.json.va_part")?.delete()
-                val jDoc = mirrorRoot.createFile("application/json", "vibeaudio-backup.json.va_part")
+                val jDoc = mirrorRoot.createFile("application/octet-stream", "vibeaudio-backup.json.va_part")
                 jsonPart = jDoc
                 if (jDoc != null) {
                     val bytes = backupJson.toByteArray(Charsets.UTF_8)
                     context.contentResolver.openOutputStream(jDoc.uri)?.use { out ->
                         out.write(bytes)
                         out.flush()
-                    }
-                    mirrorRoot.findFile("vibeaudio-backup.json")?.delete()
-                    val renamed = runCatching { jDoc.renameTo("vibeaudio-backup.json") }.getOrDefault(false)
-                    if (!renamed) {
-                        val finalJson = mirrorRoot.createFile("application/json", "vibeaudio-backup.json")
-                        if (finalJson != null) {
-                            context.contentResolver.openOutputStream(finalJson.uri)?.use { it.write(bytes) }
+                    } ?: throw IllegalStateException("Cannot write temp backup.json")
+                    val existingJson = mirrorRoot.findFile("vibeaudio-backup.json")
+                    if (existingJson == null) {
+                        val renamed = runCatching { jDoc.renameTo("vibeaudio-backup.json") }.getOrDefault(false)
+                        if (!renamed) {
+                            val finalJson = mirrorRoot.createFile("application/json", "vibeaudio-backup.json")
+                                ?: throw IllegalStateException("Cannot finalize backup.json")
+                            context.contentResolver.openOutputStream(finalJson.uri)?.use {
+                                it.write(bytes); it.flush()
+                            } ?: throw IllegalStateException("Cannot write backup.json")
+                            runCatching { jDoc.delete() }
                         }
+                    } else {
+                        context.contentResolver.openOutputStream(existingJson.uri, "rwt")?.use {
+                            it.write(bytes); it.flush()
+                        } ?: throw IllegalStateException("Cannot overwrite backup.json")
                         runCatching { jDoc.delete() }
                     }
                     jsonPart = null

@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
 import { Haptics, ImpactStyle } from '@capacitor/haptics';
 import { findActiveCue } from '@vibeaudio/core';
@@ -61,20 +61,24 @@ export function NowPlayingView() {
     undoAutoRewind
   } = useVibeStore();
 
-  const holdTimer = useRef<number | null>(null);
-  const holdFired = useRef(false);
-  const pointerActive = useRef(false);
+  const rewTimer = useRef<number | null>(null);
+  const rewFired = useRef(false);
+  const rewActive = useRef(false);
+  const fwdTimer = useRef<number | null>(null);
+  const fwdFired = useRef(false);
+  const fwdActive = useRef(false);
+  const markTimer = useRef<number | null>(null);
+  const markFired = useRef(false);
+  const markActive = useRef(false);
+  const [scrubbing, setScrubbing] = useState(false);
 
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setPlayerOpen(false);
-    };
-    window.addEventListener('keydown', onKey);
     return () => {
-      window.removeEventListener('keydown', onKey);
-      if (holdTimer.current !== null) window.clearTimeout(holdTimer.current);
+      if (rewTimer.current !== null) window.clearTimeout(rewTimer.current);
+      if (fwdTimer.current !== null) window.clearTimeout(fwdTimer.current);
+      if (markTimer.current !== null) window.clearTimeout(markTimer.current);
     };
-  }, [setPlayerOpen]);
+  }, []);
 
   if (!currentBook) return null;
 
@@ -88,48 +92,62 @@ export function NowPlayingView() {
   const subLangLabel = subTrack?.lang && subTrack.lang !== 'auto' ? `CC · ${subTrack.lang.toUpperCase()}` : 'CC';
   const activeCue = cues.length > 0 ? findActiveCue(cues, positionMs) : null;
 
-  const makeHoldHandlers = (tapSec: number, holdSec: number) => ({
+  const makeHoldHandlers = (
+    timerRef: React.MutableRefObject<number | null>,
+    firedRef: React.MutableRefObject<boolean>,
+    activeRef: React.MutableRefObject<boolean>,
+    onTap: () => void,
+    onHold: () => void
+  ) => ({
     onPointerDown: () => {
       if (controlsLocked) return;
-      pointerActive.current = true;
-      holdFired.current = false;
-      if (holdTimer.current !== null) window.clearTimeout(holdTimer.current);
-      holdTimer.current = window.setTimeout(() => {
-        holdFired.current = true;
+      activeRef.current = true;
+      firedRef.current = false;
+      if (timerRef.current !== null) window.clearTimeout(timerRef.current);
+      timerRef.current = window.setTimeout(() => {
+        firedRef.current = true;
         Haptics.impact({ style: ImpactStyle.Medium }).catch(() => {});
-        skipBy(holdSec);
+        onHold();
       }, 480);
     },
     onPointerUp: () => {
-      if (holdTimer.current !== null) {
-        window.clearTimeout(holdTimer.current);
-        holdTimer.current = null;
+      if (timerRef.current !== null) {
+        window.clearTimeout(timerRef.current);
+        timerRef.current = null;
       }
-      if (!pointerActive.current) return;
-      pointerActive.current = false;
-      if (!controlsLocked && !holdFired.current) {
+      if (!activeRef.current) return;
+      activeRef.current = false;
+      if (!controlsLocked && !firedRef.current) {
         Haptics.impact({ style: ImpactStyle.Light }).catch(() => {});
-        skipBy(tapSec);
+        onTap();
       }
     },
     onPointerCancel: () => {
-      pointerActive.current = false;
-      if (holdTimer.current !== null) {
-        window.clearTimeout(holdTimer.current);
-        holdTimer.current = null;
+      activeRef.current = false;
+      if (timerRef.current !== null) {
+        window.clearTimeout(timerRef.current);
+        timerRef.current = null;
+      }
+    },
+    onPointerLeave: () => {
+      activeRef.current = false;
+      if (timerRef.current !== null) {
+        window.clearTimeout(timerRef.current);
+        timerRef.current = null;
       }
     },
     onKeyDown: (e: React.KeyboardEvent<HTMLButtonElement>) => {
       if (controlsLocked || e.repeat) return;
       if (e.key === 'Enter' || e.key === ' ') {
         e.preventDefault();
-        skipBy(tapSec);
+        onTap();
       }
     }
   });
 
-  const rewHandlers = makeHoldHandlers(-effects.skipBackSec, -effects.skipBigBackSec);
-  const fwdHandlers = makeHoldHandlers(effects.skipForwardSec, effects.skipBigForwardSec);
+  const rewHandlers = makeHoldHandlers(rewTimer, rewFired, rewActive, () => skipBy(-effects.skipBackSec), () => skipBy(-effects.skipBigBackSec));
+  const fwdHandlers = makeHoldHandlers(fwdTimer, fwdFired, fwdActive, () => skipBy(effects.skipForwardSec), () => skipBy(effects.skipBigForwardSec));
+  const markHandlers = makeHoldHandlers(markTimer, markFired, markActive, () => { void addBookmark(); }, () => openSheet('mark', 'bookmark'));
 
   return (
     <motion.div
@@ -141,7 +159,7 @@ export function NowPlayingView() {
       animate={{ opacity: 1, y: 0 }}
       exit={{ opacity: 0, y: '100%' }}
       transition={{ type: 'spring', stiffness: 310, damping: 32, mass: 0.9 }}
-      drag="y"
+      drag={scrubbing ? false : 'y'}
       dragConstraints={{ top: 0, bottom: 0 }}
       dragElastic={{ top: 0, bottom: 0.45 }}
       onDragEnd={(_, info) => {
@@ -156,12 +174,13 @@ export function NowPlayingView() {
         paddingBottom: 'calc(14px + var(--safe-bottom))'
       }}
     >
-      <AuroraBackdrop
-        coverUrl={currentBook.cover}
-        theme={resolvedTheme === 'light' ? 'light' : 'dark'}
-        paused={!isPlaying}
-        className={resolvedTheme === 'amoled' ? 'opacity-30' : ''}
-      />
+      {resolvedTheme !== 'amoled' && (
+        <AuroraBackdrop
+          coverUrl={currentBook.cover}
+          theme={resolvedTheme === 'light' ? 'light' : 'dark'}
+          paused={!isPlaying}
+        />
+      )}
 
       {/* Minimal Top Bar */}
       <div className="relative z-10 mx-auto w-full max-w-[440px] shrink-0">
@@ -170,7 +189,7 @@ export function NowPlayingView() {
           <button
             type="button"
             onClick={() => setPlayerOpen(false)}
-            className="liquid-glass flex h-11 w-11 items-center justify-center rounded-full text-[var(--ink-primary)] transition active:scale-90"
+            className="liquid-glass flex h-12 w-12 items-center justify-center rounded-full text-[var(--ink-primary)] transition active:scale-90"
             aria-label="Minimize player"
           >
             <ChevronDown className="h-5 w-5" />
@@ -211,7 +230,7 @@ export function NowPlayingView() {
       </div>
 
       {/* Hero Stage: 3D Hardcover + Optional Live .srt Glass Band */}
-      <div className="no-scrollbar relative z-10 mx-auto my-1 flex min-h-0 w-full max-w-[440px] flex-1 flex-col items-center justify-center overflow-y-auto py-1">
+      <div className="no-scrollbar relative z-10 mx-auto my-1 flex min-h-0 w-full max-w-[440px] flex-1 flex-col items-center justify-center overflow-y-auto py-1 pb-2">
         <div className="relative shrink-0">
           <motion.div
             animate={{ scale: isPlaying ? (subtitleOverlayOpen ? 0.78 : 1) : (subtitleOverlayOpen ? 0.75 : 0.94) }}
@@ -321,7 +340,7 @@ export function NowPlayingView() {
           disabled={controlsLocked}
           onSeek={(ms) => seekTo(ms, true)}
           onCycleReadout={cycleReadoutMode}
-          onScrubbingChange={(active) => setScrubbingMode(active)}
+          onScrubbingChange={(active) => { setScrubbing(active); setScrubbingMode(active); }}
         />
 
         {/* Transport Deck (Lock hides/disables seek buttons cleanly) */}
@@ -330,7 +349,7 @@ export function NowPlayingView() {
             type="button"
             onClick={() => changeChapter(currentChapterIndex - 1, true)}
             disabled={controlsLocked || currentChapterIndex === 0}
-            className="flex h-11 w-11 items-center justify-center rounded-full text-[var(--ink-secondary)] transition active:scale-90 disabled:opacity-25"
+            className="flex h-12 w-12 items-center justify-center rounded-full text-[var(--ink-secondary)] transition active:scale-90 disabled:opacity-25"
             aria-label="Previous chapter"
           >
             <SkipBack className="h-6 w-6" />
@@ -434,7 +453,8 @@ export function NowPlayingView() {
           </button>
           <button
             type="button"
-            onClick={() => addBookmark()}
+            {...markHandlers}
+            aria-label="Quick bookmark (hold to edit or make quote card)"
             className="flex h-12 flex-col items-center justify-center gap-0.5 rounded-full text-[11px] font-semibold text-[var(--ink-primary)] transition active:bg-[var(--accent-soft)]"
           >
             <Bookmark className="h-4 w-4 shrink-0" />
@@ -447,7 +467,7 @@ export function NowPlayingView() {
           <button
             type="button"
             onClick={() => openSheet('chapters', 'chapters')}
-            className="min-h-[44px] text-[11px] font-bold tracking-[0.12em] text-[var(--ink-secondary)] uppercase transition active:text-[var(--accent)]"
+            className="min-h-[48px] text-[11px] font-bold tracking-[0.12em] text-[var(--ink-secondary)] uppercase transition active:text-[var(--accent)]"
           >
             Chapters · Files · Match
           </button>
@@ -455,7 +475,7 @@ export function NowPlayingView() {
             <button
               type="button"
               onClick={() => openSheet('history')}
-              className="flex h-11 w-11 items-center justify-center rounded-full text-[var(--ink-secondary)] active:text-[var(--accent)]"
+              className="flex h-12 w-12 items-center justify-center rounded-full text-[var(--ink-secondary)] active:text-[var(--accent)]"
               aria-label="History rescue log"
             >
               <History className="h-4.5 w-4.5" />
@@ -463,7 +483,7 @@ export function NowPlayingView() {
             <button
               type="button"
               onClick={() => setDriveModeOpen(true)}
-              className="flex h-11 w-11 items-center justify-center rounded-full text-[var(--ink-secondary)] active:text-[var(--accent)]"
+              className="flex h-12 w-12 items-center justify-center rounded-full text-[var(--ink-secondary)] active:text-[var(--accent)]"
               aria-label="Open Drive Mode"
             >
               <Car className="h-4.5 w-4.5" />

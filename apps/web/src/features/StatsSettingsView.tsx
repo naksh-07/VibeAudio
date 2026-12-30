@@ -132,6 +132,10 @@ export function StatsSettingsView() {
 
   const handleImport = async (file: File) => {
     try {
+      if (file.size > 10 * 1024 * 1024) {
+        showToast('Backup file exceeds 10 MB safety limit');
+        return;
+      }
       const text = await file.text();
       const parsed = JSON.parse(text) as BackupPayload;
       await restorePortableBackup(parsed, 'merge');

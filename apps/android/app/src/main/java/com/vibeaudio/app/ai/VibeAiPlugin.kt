@@ -32,11 +32,14 @@ class VibeAiPlugin : Plugin() {
 
     override fun load() {
         super.load()
-        isPluginAlive = true
-        downloader = ModelPackDownloader(context)
-        ragIndex = RagIndexManager.getInstance(context)
-        asrWorker = LookaheadAsrWorker(context, downloader, ragIndex)
-        denoiser = activeDenoiser ?: NeuralDenoiserEngine(downloader).also { activeDenoiser = it }
+        val appCtx = context.applicationContext
+        downloader = ModelPackDownloader(appCtx)
+        ragIndex = RagIndexManager.getInstance(appCtx)
+        asrWorker = LookaheadAsrWorker(appCtx, downloader, ragIndex)
+        synchronized(denoiserLock) {
+            isPluginAlive = true
+            denoiser = activeDenoiser ?: NeuralDenoiserEngine(downloader).also { activeDenoiser = it }
+        }
         scope.launch { downloader.verifyLegacyPacks() }
     }
 
@@ -114,6 +117,7 @@ class VibeAiPlugin : Plugin() {
     @PluginMethod
     fun deleteModelPack(call: PluginCall) {
         val id = call.getString("id") ?: return call.resolve(JSObject().put("ok", false))
+        if (ModelPackCatalog.find(id) == null) return call.resolve(JSObject().put("ok", false))
         if (id == "gtcrn-denoise" && denoiser.getMode() == "light") denoiser.setMode("off")
         if (id == "dpdfnet-denoise" && denoiser.getMode() == "studio") denoiser.setMode("off")
         val deleted = downloader.deletePack(id)
@@ -244,8 +248,12 @@ class VibeAiPlugin : Plugin() {
             )
         }
         scope.launch {
-            ragIndex.indexChapterCues(bookId, chapterIndex, rows)
-            call.resolve(JSObject().put("indexed", rows.size))
+            try {
+                ragIndex.indexChapterCues(bookId, chapterIndex, rows)
+                call.resolve(JSObject().put("indexed", rows.size))
+            } catch (e: Throwable) {
+                call.reject("Index error: ${e.message ?: e.javaClass.simpleName}")
+            }
         }
     }
 
@@ -258,46 +266,53 @@ class VibeAiPlugin : Plugin() {
         val limit = call.getInt("limit", 6) ?: 6
 
         scope.launch {
-            val totalIndexed = ragIndex.countIndexedCues(bookId)
-            val hits = ragIndex.searchSpoilerFree(bookId, maxChapter, maxPosMs, query, limit)
-            val arr = JSArray()
-            hits.forEach { h ->
-                arr.put(JSObject().apply {
-                    put("chapterIndex", h.chapterIndex)
-                    put("startMs", h.startMs)
-                    put("endMs", h.endMs)
-                    put("text", h.text)
+            try {
+                val totalIndexed = ragIndex.countIndexedCues(bookId)
+                val hits = ragIndex.searchSpoilerFree(bookId, maxChapter, maxPosMs, query, limit)
+                val arr = JSArray()
+                hits.forEach { h ->
+                    arr.put(JSObject().apply {
+                        put("chapterIndex", h.chapterIndex)
+                        put("startMs", h.startMs)
+                        put("endMs", h.endMs)
+                        put("text", h.text)
+                    })
+                }
+                val answer = when {
+                    totalIndexed == 0 -> "No transcript indexed yet for this book. Import a .srt file or run Live AI Subtitles first."
+                    hits.isEmpty() -> "No matches found strictly before your current position (spoiler-guarded)."
+                    else -> "Found ${hits.size} spoiler-free moment${if (hits.size == 1) "" else "s"} from earlier playback."
+                }
+                call.resolve(JSObject().apply {
+                    put("supported", true)
+                    put("totalIndexed", totalIndexed)
+                    put("answer", answer)
+                    put("hits", arr)
                 })
+            } catch (e: Throwable) {
+                call.reject("Search error: ${e.message ?: e.javaClass.simpleName}")
             }
-            val answer = when {
-                totalIndexed == 0 -> "No transcript indexed yet for this book. Import a .srt file or run Live AI Subtitles first."
-                hits.isEmpty() -> "No matches found strictly before your current position (spoiler-guarded)."
-                else -> "Found ${hits.size} spoiler-free moment${if (hits.size == 1) "" else "s"} from earlier playback."
-            }
-            call.resolve(JSObject().apply {
-                put("supported", true)
-                put("totalIndexed", totalIndexed)
-                put("answer", answer)
-                put("hits", arr)
-            })
         }
     }
 
     @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
     override fun handleOnDestroy() {
-        isPluginAlive = false
         asrWorker.release()
-        // Keep activeDenoiser alive if Media3AudioService is still running in the background;
-        // Media3AudioService.onDestroy() will release it when playback service exits.
-        if (com.vibeaudio.app.Media3AudioService.instance == null) {
-            denoiser.release()
-            activeDenoiser = null
+        synchronized(denoiserLock) {
+            isPluginAlive = false
+            // Keep activeDenoiser alive if Media3AudioService is still running in the background;
+            // Media3AudioService.onDestroy() will release it under the same lock when playback exits.
+            if (com.vibeaudio.app.Media3AudioService.instance == null) {
+                denoiser.release()
+                activeDenoiser = null
+            }
         }
         scope.cancel()
         super.handleOnDestroy()
     }
 
     companion object {
+        val denoiserLock = Any()
         @Volatile var activeDenoiser: NeuralDenoiserEngine? = null
         @Volatile var isPluginAlive: Boolean = false
     }

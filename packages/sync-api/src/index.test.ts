@@ -44,9 +44,22 @@ function createFakeD1() {
     async run() {
       if (sql.includes('INSERT INTO book_progress')) {
         const [userId, bookId, sourceKind, fileFingerprint, chapterIndex, positionMs, durationMs, totalChapters, status, manualStatus, activeAudioLang, playbackSpeed, updatedAt] = params;
-        progress.set(`${userId}:${bookId}`, {
+        const key = `${userId}:${bookId}`;
+        const existing = progress.get(key);
+        if (existing) {
+          const exTs = String(existing.updatedAt);
+          const inTs = String(updatedAt);
+          const stale =
+            inTs < exTs ||
+            (inTs === exTs &&
+              (Number(chapterIndex) < Number(existing.chapterIndex) ||
+                (Number(chapterIndex) === Number(existing.chapterIndex) && Number(positionMs) < Number(existing.positionMs))));
+          if (stale) return { success: true, meta: { changes: 0 } };
+        }
+        progress.set(key, {
           userId, bookId, sourceKind, fileFingerprint, chapterIndex, positionMs, durationMs, totalChapters, status, manualStatus, activeAudioLang, playbackSpeed, updatedAt
         });
+        return { success: true, meta: { changes: 1 } };
       }
       if (sql.includes('INSERT INTO bookmarks')) {
         const [id, userId, bookId, chapterIndex, fileName, positionMs, label, note, quoteText, createdAt, updatedAt, deletedAt] = params;

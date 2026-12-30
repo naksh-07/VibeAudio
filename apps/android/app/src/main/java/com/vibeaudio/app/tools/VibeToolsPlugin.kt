@@ -309,15 +309,17 @@ class VibeToolsPlugin : Plugin() {
         }
     }
 
+    @Synchronized
     @PluginMethod
     fun startCastServer(call: PluginCall) {
         val fileUri = call.getString("fileUri") ?: return call.resolve(
             JSObject().put("ok", false).put("reason", "Open a local or offline-downloaded chapter to stream over LAN.")
         )
-        if (fileUri.startsWith("file://") && SafeUriResolver.resolveAllowedLocalFile(context, fileUri) == null) {
+        val lower = fileUri.lowercase(Locale.ROOT)
+        if (lower.startsWith("file://") && SafeUriResolver.resolveAllowedLocalFile(context, fileUri) == null) {
             return call.resolve(JSObject().put("ok", false).put("reason", "File path is outside app audiobook storage."))
         }
-        if (!fileUri.startsWith("file://") && !fileUri.startsWith("content://")) {
+        if (!lower.startsWith("file://") && !lower.startsWith("content://")) {
             return call.resolve(
                 JSObject().put("ok", false).put("reason", "Download chapter offline first to stream locally.")
             )
@@ -326,7 +328,7 @@ class VibeToolsPlugin : Plugin() {
         stopCastServerInternal()
         var srv: LocalCastHttpServer? = null
         try {
-            srv = LocalCastHttpServer(context, fileUri, mime)
+            srv = LocalCastHttpServer(context.applicationContext, fileUri, mime)
             srv.start(5000, true)
             val streamUrl = srv.buildStreamUrl()
                 ?: run {
@@ -341,12 +343,14 @@ class VibeToolsPlugin : Plugin() {
         }
     }
 
+    @Synchronized
     @PluginMethod
     fun stopCastServer(call: PluginCall) {
         stopCastServerInternal()
         call.resolve(JSObject().put("ok", true))
     }
 
+    @Synchronized
     private fun stopCastServerInternal() {
         try { castServer?.stop() } catch (_: Throwable) {}
         castServer = null
@@ -361,9 +365,18 @@ class VibeToolsPlugin : Plugin() {
         val lang = call.getString("lang") ?: "auto"
         val maxSec = (call.getInt("maxSec", 900) ?: 900).coerceIn(30, 1800)
 
-        if (!fileUri.startsWith("file://") && !fileUri.startsWith("content://")) {
+        val lower = fileUri.lowercase(Locale.ROOT)
+        if (!lower.startsWith("file://") && !lower.startsWith("content://")) {
             return call.resolve(JSObject().put("ok", false).put("reason", "Download this chapter offline first."))
         }
+        if (lower.startsWith("file://") && SafeUriResolver.resolveAllowedLocalFile(context, fileUri) == null) {
+            return call.resolve(JSObject().put("ok", false).put("reason", "File path is outside app audiobook storage."))
+        }
+        // Reset persisted offset when replacing scheduled job so changed model/lang/fileUri starts cleanly
+        context.getSharedPreferences("vibeaudio_overnight_srt", android.content.Context.MODE_PRIVATE)
+            .edit()
+            .remove("offset_${bookId}_$chapterIndex")
+            .apply()
 
         val input = Data.Builder()
             .putString(OvernightSrtWorker.KEY_BOOK_ID, bookId)

@@ -291,6 +291,7 @@ export class WebAudioEngine implements AudioEngineAdapter {
   }
 
   async setVolume(volume: number): Promise<void> {
+    if (!Number.isFinite(volume)) return;
     this.baseVolume = Math.min(1, Math.max(0, volume));
     this.audio.volume = this.baseVolume;
   }
@@ -364,6 +365,9 @@ export class WebAudioEngine implements AudioEngineAdapter {
     this.stopSilenceWatcher();
     this.audio.pause();
     this.audio.src = '';
+    this.snapshotListeners.clear();
+    this.endListeners.clear();
+    this.cmdListeners.clear();
     this.ctx?.close().catch(() => {});
   }
 }

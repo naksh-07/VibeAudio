@@ -5,18 +5,36 @@
 const DEFAULT_LIGHT_GLOW = 'rgba(184, 83, 30, 0.18)';
 const DEFAULT_DARK_GLOW = 'rgba(226, 146, 76, 0.24)';
 
+const MAX_PALETTE_CACHE = 100;
 const cache = new Map<string, { light: string; dark: string }>();
+
+function cacheSet<T>(map: Map<string, T>, key: string, value: T): void {
+  if (map.size >= MAX_PALETTE_CACHE) {
+    const oldest = map.keys().next().value;
+    if (oldest !== undefined) map.delete(oldest);
+  }
+  map.set(key, value);
+}
+
+function isAllowedImageScheme(raw: string): boolean {
+  return /^(https?:|data:image\/|blob:|file:|content:)/i.test(raw.trim());
+}
 
 export async function extractCoverAmbient(coverUrl: string): Promise<{ light: string; dark: string }> {
   const fallback = { light: DEFAULT_LIGHT_GLOW, dark: DEFAULT_DARK_GLOW };
-  if (!coverUrl || typeof document === 'undefined') return fallback;
+  if (!coverUrl || !isAllowedImageScheme(coverUrl) || typeof document === 'undefined') return fallback;
   const cached = cache.get(coverUrl);
   if (cached) return cached;
 
   return new Promise((resolve) => {
     const img = new Image();
     img.crossOrigin = 'anonymous';
-    const timer = setTimeout(() => resolve(fallback), 1600);
+    const timer = setTimeout(() => {
+      img.onload = null;
+      img.onerror = null;
+      img.src = '';
+      resolve(fallback);
+    }, 1600);
 
     img.onload = () => {
       clearTimeout(timer);
@@ -42,7 +60,7 @@ export async function extractCoverAmbient(coverUrl: string): Promise<{ light: st
           }
         }
         if (count === 0) {
-          cache.set(coverUrl, fallback);
+          cacheSet(cache, coverUrl, fallback);
           return resolve(fallback);
         }
         r = Math.round(r / count);
@@ -52,7 +70,7 @@ export async function extractCoverAmbient(coverUrl: string): Promise<{ light: st
           light: `rgba(${r}, ${g}, ${b}, 0.22)`,
           dark: `rgba(${r}, ${g}, ${b}, 0.34)`
         };
-        cache.set(coverUrl, result);
+        cacheSet(cache, coverUrl, result);
         resolve(result);
       } catch {
         resolve(fallback);
@@ -96,6 +114,6 @@ export function buildFallbackCoverSvg(title: string, author: string): string {
     <text x="150" y="224" text-anchor="middle" fill="#E2924C" font-family="sans-serif" font-size="13">${safeAuthor}</text>
   </svg>`;
   const uri = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
-  svgCoverCache.set(key, uri);
+  cacheSet(svgCoverCache, key, uri);
   return uri;
 }

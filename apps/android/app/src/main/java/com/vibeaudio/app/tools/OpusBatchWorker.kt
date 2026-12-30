@@ -6,11 +6,14 @@ import android.content.IntentFilter
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.BatteryManager
+import android.os.StatFs
 import android.provider.DocumentsContract
 import androidx.documentfile.provider.DocumentFile
 import com.arthenica.ffmpegkit.FFmpegKit
+import com.arthenica.ffmpegkit.FFmpegSession
 import com.arthenica.ffmpegkit.ReturnCode
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -81,7 +84,13 @@ class OpusBatchWorker(private val context: Context) {
         }
     }
 
-    private fun collectMp3Files(dir: DocumentFile, out: MutableList<Pair<DocumentFile, DocumentFile>>): Int {
+    private fun collectMp3Files(
+        dir: DocumentFile,
+        out: MutableList<Pair<DocumentFile, DocumentFile>>,
+        depth: Int = 0,
+        visited: MutableSet<String> = mutableSetOf()
+    ): Int {
+        if (depth > 6 || !visited.add(dir.uri.toString())) return 0
         var skippedCount = 0
         val children = try {
             dir.listFiles()
@@ -102,7 +111,7 @@ class OpusBatchWorker(private val context: Context) {
 
         for (child in children) {
             if (child.isDirectory) {
-                skippedCount += collectMp3Files(child, out)
+                skippedCount += collectMp3Files(child, out, depth + 1, visited)
             } else if (child.isFile) {
                 val name = child.name ?: continue
                 if (!name.endsWith(".mp3", ignoreCase = true)) continue
@@ -174,6 +183,12 @@ class OpusBatchWorker(private val context: Context) {
             var createdDoc: DocumentFile? = null
 
             try {
+                val estLen = mp3Doc.length().coerceAtLeast(0L)
+                val avail = runCatching { StatFs(workDir.absolutePath).availableBytes }.getOrDefault(Long.MAX_VALUE)
+                if (avail < (estLen * 2L + 16L * 1024 * 1024)) {
+                    throw IllegalStateException("Not enough free cache space to convert $name")
+                }
+
                 context.contentResolver.openInputStream(mp3Doc.uri)?.use { input ->
                     tmpIn.outputStream().use { out -> input.copyTo(out) }
                 } ?: throw IllegalStateException("Cannot read MP3")
@@ -181,7 +196,7 @@ class OpusBatchWorker(private val context: Context) {
                 val inBytes = tmpIn.length()
                 val inDur = probeDurationMs(tmpIn.absolutePath)
 
-                // Always use executeWithArguments + -vn so Ogg Opus muxing never crashes on embedded JPEGs
+                // Always use executeWithArgumentsAsync + -vn so cancel() interrupts running FFmpeg sessions
                 val args = arrayOf(
                     "-y", "-protocol_whitelist", "file",
                     "-i", tmpIn.absolutePath,
@@ -192,7 +207,15 @@ class OpusBatchWorker(private val context: Context) {
                     tmpOut.absolutePath
                 )
 
-                val session = FFmpegKit.executeWithArguments(args)
+                val done = CompletableDeferred<FFmpegSession>()
+                val asyncSession = FFmpegKit.executeWithArgumentsAsync(args) { completed ->
+                    done.complete(completed)
+                }
+                activeSessionId.set(asyncSession.sessionId)
+                if (cancelled.get()) {
+                    runCatching { FFmpegKit.cancel(asyncSession.sessionId) }
+                }
+                val session = done.await()
                 activeSessionId.set(-1L)
                 if (cancelled.get()) {
                     return@withContext OpusBatchResult(converted, skipped, failed, savedBytes, "Cancelled")
@@ -203,16 +226,21 @@ class OpusBatchWorker(private val context: Context) {
                     continue
                 }
 
-                // Strict duration verification before writing (fail closed when either duration is missing!)
+                // Strict duration verification before writing (fail closed when output duration is invalid)
                 val outDur = probeDurationMs(tmpOut.absolutePath)
-                if (inDur > 0L && outDur > 0L) {
+                if (outDur <= 0L) {
+                    failed += 1
+                    if (firstError == null) firstError = "Produced unreadable Opus output for $name"
+                    continue
+                }
+                if (inDur > 0L) {
                     if ((abs(outDur - inDur).toDouble() / inDur.toDouble()) > 0.03) {
                         failed += 1
                         if (firstError == null) firstError = "Duration mismatch on $name"
                         continue
                     }
                 } else if (!keepOriginals) {
-                    // Never delete original MP3 if duration could not be verified
+                    // Never delete original MP3 if source duration could not be verified
                     failed += 1
                     if (firstError == null) firstError = "Cannot verify duration safely for $name"
                     continue

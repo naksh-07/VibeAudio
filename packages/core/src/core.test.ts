@@ -117,7 +117,7 @@ describe('@vibeaudio/core', () => {
         totalChapters: 17,
         playbackSpeed: 1
       })
-    ).toBe('Ch 1 of 17');
+    ).toBe('File 1 of 17');
   });
 
   it('converts Kruti Dev #, :, }, | glyphs cleanly', () => {

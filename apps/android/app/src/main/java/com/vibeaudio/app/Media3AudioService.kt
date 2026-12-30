@@ -78,6 +78,7 @@ class Media3AudioService : MediaLibraryService() {
     @Volatile var skipBigBackSec: Int = 60
     @Volatile var skipBigForwardSec: Int = 120
     @Volatile var skipIntroSec: Int = 0
+    @Volatile var currentTrackDurationMs: Long = 0L
     @Volatile var skipOutroSec: Int = 0
     @Volatile var repeatModeStr: String = "off"
     @Volatile var repeatCountLimit: Int = 0 // 0 = infinite
@@ -459,11 +460,12 @@ class Media3AudioService : MediaLibraryService() {
                 val p = player
                 val skipOutroAllowed = repeatModeStr != "file" && !(sleepActive && sleepMode == "end_of_chapter")
                 if (p != null && p.isPlaying && skipOutroSec > 0 && skipOutroAllowed) {
-                    val dur = p.duration
-                    if (dur > skipOutroSec * 1000L + 5000L) {
-                        val threshold = dur - skipOutroSec * 1000L
-                        if (p.currentPosition >= threshold && lastOutroSkippedPos != dur) {
-                            lastOutroSkippedPos = dur
+                    val chapterEnd = if (currentTrackDurationMs > 0L) currentOffsetMs + currentTrackDurationMs else p.duration
+                    val chapterDur = if (currentTrackDurationMs > 0L) currentTrackDurationMs else p.duration
+                    if (chapterDur > skipOutroSec * 1000L + 5000L) {
+                        val threshold = chapterEnd - skipOutroSec * 1000L
+                        if (p.currentPosition >= threshold && lastOutroSkippedPos != chapterEnd) {
+                            lastOutroSkippedPos = chapterEnd
                             eventListener?.onChapterEnded()
                         }
                     }
@@ -670,18 +672,36 @@ class Media3AudioService : MediaLibraryService() {
         startOutroMonitor()
     }
 
+    private fun isAuthorizedServiceAction(intent: Intent, action: String): Boolean {
+        val prefs = getSharedPreferences(AUTO_PREFS, Context.MODE_PRIVATE)
+        val provided = intent.getStringExtra("token").orEmpty()
+        val providedBytes = provided.toByteArray(Charsets.UTF_8)
+        val internalSecret = prefs.getString("internal_widget_secret", "").orEmpty()
+        if (internalSecret.isNotEmpty() &&
+            java.security.MessageDigest.isEqual(providedBytes, internalSecret.toByteArray(Charsets.UTF_8))
+        ) {
+            return true
+        }
+        val requiredToken = prefs.getString("tasker_token", "").orEmpty().trim()
+        if (requiredToken.isNotEmpty()) {
+            return java.security.MessageDigest.isEqual(providedBytes, requiredToken.toByteArray(Charsets.UTF_8))
+        }
+        // Fail closed for destructive ACTION_EXIT when no tasker_token is configured
+        return action != ACTION_EXIT
+    }
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        val action = intent?.action
+        val isTaskerAction = action != null && action.startsWith("com.vibeaudio.app.ACTION_")
+        if (isTaskerAction && intent != null && !isAuthorizedServiceAction(intent, action!!)) {
+            return START_NOT_STICKY
+        }
+
         // Android 15 FGS crash guard: reuse Media3 slot 1001 so zero duplicate notification appears
         ensureForegroundPlaceholder()
 
-        val action = intent?.action
         val p = player
         if (action != null && p != null) {
-            val requiredToken = getSharedPreferences(AUTO_PREFS, Context.MODE_PRIVATE).getString("tasker_token", "").orEmpty()
-            val isTaskerAction = action.startsWith("com.vibeaudio.app.ACTION_")
-            if (isTaskerAction && requiredToken.isNotBlank() && intent.getStringExtra("token") != requiredToken) {
-                return super.onStartCommand(intent, flags, startId)
-            }
             when (action) {
                 ACTION_PLAY_PAUSE -> executeMappedAction("play_pause")
                 ACTION_PLAY -> applySmartResume()
@@ -817,7 +837,7 @@ class Media3AudioService : MediaLibraryService() {
             controller: MediaSession.ControllerInfo,
             mediaItems: MutableList<MediaItem>
         ): ListenableFuture<MutableList<MediaItem>> {
-            val catalog = readAutoLibraryItems(null).associateBy { it.mediaId }
+            val catalog = readAutoLibraryItems(null, null, 0, Int.MAX_VALUE).associateBy { it.mediaId }
             val resolved = mediaItems.map { item ->
                 if (item.localConfiguration?.uri != null && item.localConfiguration?.uri != Uri.EMPTY) item
                 else catalog[item.mediaId] ?: item
@@ -832,7 +852,7 @@ class Media3AudioService : MediaLibraryService() {
             startIndex: Int,
             startPositionMs: Long
         ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
-            val catalog = readAutoLibraryItems(null).associateBy { it.mediaId }
+            val catalog = readAutoLibraryItems(null, null, 0, Int.MAX_VALUE).associateBy { it.mediaId }
             val resolved = mediaItems.map { item ->
                 if (item.localConfiguration?.uri != null && item.localConfiguration?.uri != Uri.EMPTY) item
                 else catalog[item.mediaId] ?: item
@@ -897,7 +917,7 @@ class Media3AudioService : MediaLibraryService() {
             query: String,
             params: LibraryParams?
         ): ListenableFuture<LibraryResult<Void>> {
-            val count = readAutoLibraryItems(null, query, 0, 50).size
+            val count = readAutoLibraryItems(null, query, 0, Int.MAX_VALUE).size
             session.notifySearchResultChanged(browser, query, count, params)
             return Futures.immediateFuture(LibraryResult.ofVoid(params))
         }
@@ -937,7 +957,9 @@ class Media3AudioService : MediaLibraryService() {
                         try {
                             if (headsetWakeLock == null) {
                                 val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
-                                headsetWakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "vibeaudio:headset")
+                                headsetWakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "vibeaudio:headset").apply {
+                                    setReferenceCounted(false)
+                                }
                             }
                             headsetWakeLock?.acquire(600L)
                         } catch (_: Throwable) {}
@@ -1014,9 +1036,12 @@ class Media3AudioService : MediaLibraryService() {
             am.unregisterAudioDeviceCallback(audioDeviceCallback)
         } catch (_: Throwable) {}
         VibeServiceActions.denoiseResetHook = null
-        if (!VibeAiPlugin.isPluginAlive) {
-            VibeAiPlugin.activeDenoiser?.release()
-            VibeAiPlugin.activeDenoiser = null
+        synchronized(VibeAiPlugin.denoiserLock) {
+            if (!VibeAiPlugin.isPluginAlive) {
+                VibeAiPlugin.activeDenoiser?.release()
+                VibeAiPlugin.activeDenoiser = null
+            }
+            if (instance === this) instance = null
         }
         dsp.release()
         mediaLibrarySession?.release()
@@ -1024,7 +1049,6 @@ class Media3AudioService : MediaLibraryService() {
         player?.release()
         player = null
         isForegroundStarted = false
-        if (instance === this) instance = null
         super.onDestroy()
     }
 

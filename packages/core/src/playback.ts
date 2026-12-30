@@ -72,7 +72,8 @@ export function createDefaultBookRules(bookId: string): PerBookRules {
  */
 export function computeAutoRewindMs(pauseGapMs: number, enabled = true, maxSec = 30): number {
   if (!enabled || !Number.isFinite(pauseGapMs) || pauseGapMs < 15_000) return 0;
-  const capMs = Math.max(2, Math.min(60, Math.round(maxSec))) * 1000;
+  const safeMax = Number.isFinite(maxSec) ? maxSec : 30;
+  const capMs = Math.max(2, Math.min(60, Math.round(safeMax))) * 1000;
   if (pauseGapMs < 120_000) return Math.min(capMs, 3_000);
   if (pauseGapMs < 1_800_000) return Math.min(capMs, 10_000);
   return capMs;
@@ -80,7 +81,8 @@ export function computeAutoRewindMs(pauseGapMs: number, enabled = true, maxSec =
 
 /** Converts semitones (-6..+6) to ExoPlayer/Media3 PlaybackParameters pitch ratio. */
 export function semitonesToPitchRatio(semitones: number): number {
-  const clamped = Math.max(-6, Math.min(6, semitones));
+  const safe = Number.isFinite(semitones) ? semitones : 0;
+  const clamped = Math.max(-6, Math.min(6, safe));
   return Number(Math.pow(2, clamped / 12).toFixed(4));
 }
 
@@ -90,8 +92,8 @@ export function computeTimeSavedMs(
   speed: number,
   skipSilence: SkipSilenceLevel
 ): { savedBySpeedMs: number; savedBySilenceMs: number } {
-  const safeMs = Math.max(0, listenedRealMs);
-  const safeSpeed = Math.max(0.5, Math.min(3.0, speed || 1));
+  const safeMs = Number.isFinite(listenedRealMs) ? Math.max(0, listenedRealMs) : 0;
+  const safeSpeed = Number.isFinite(speed) && speed > 0 ? Math.max(0.5, Math.min(3.0, speed)) : 1;
   const savedBySpeedMs = safeSpeed > 1 ? Math.round(safeMs * (safeSpeed - 1)) : 0;
   const silenceFactor =
     skipSilence === 'aggressive' ? 0.1 : skipSilence === 'normal' ? 0.06 : skipSilence === 'gentle' ? 0.03 : 0;
@@ -128,7 +130,7 @@ export function formatProgressReadout(params: {
   const speedSuffix = Math.abs(speed - 1) > 0.04 ? ` · ${speed.toFixed(2).replace(/\.?0+$/, '')}×` : '';
 
   if (mode === 'files' || durationMs <= 0) {
-    return `Ch ${safeChapter + 1} of ${safeTotalCh}${speedSuffix}`;
+    return `File ${safeChapter + 1} of ${safeTotalCh}${speedSuffix}`;
   }
 
   const chLeftMs = Math.max(0, durationMs - positionMs) / speed;

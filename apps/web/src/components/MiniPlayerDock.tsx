@@ -1,6 +1,6 @@
 import { motion } from 'framer-motion';
 import { Haptics, ImpactStyle } from '@capacitor/haptics';
-import { formatProgressReadout } from '@vibeaudio/core';
+import { formatProgressReadout, formatShortChapterLabel } from '@vibeaudio/core';
 import { Pause, Play, RotateCcw } from 'lucide-react';
 import { HardcoverJacket } from './HardcoverJacket.tsx';
 import { WaveformBars } from './StudioControls.tsx';
@@ -32,11 +32,12 @@ export function MiniPlayerDock() {
     totalChapters: totalCh,
     playbackSpeed
   });
+  const chLabel = formatShortChapterLabel(ch?.name, currentChapterIndex);
   const subtitleText = readout
-    ? readout.startsWith('Ch ')
-      ? readout
-      : `Ch ${currentChapterIndex + 1} · ${readout}`
-    : ch?.name || `Ch ${currentChapterIndex + 1}`;
+    ? readout.startsWith('File ')
+      ? `${chLabel} · ${readout}`
+      : `${chLabel} · ${readout}`
+    : chLabel;
 
   return (
     <div
@@ -91,7 +92,7 @@ export function MiniPlayerDock() {
               Haptics.impact({ style: ImpactStyle.Light }).catch(() => {});
               skipBy(-skipBackSec);
             }}
-            className="flex h-11 w-11 flex-col items-center justify-center rounded-full text-[var(--ink-secondary)] transition active:scale-90"
+            className="flex h-12 w-12 flex-col items-center justify-center rounded-full text-[var(--ink-secondary)] transition active:scale-90"
             aria-label={`Rewind ${skipBackSec} seconds`}
           >
             <RotateCcw className="h-[18px] w-[18px] shrink-0" />
@@ -103,7 +104,7 @@ export function MiniPlayerDock() {
               Haptics.impact({ style: ImpactStyle.Light }).catch(() => {});
               togglePlayPause();
             }}
-            className="flex h-11 w-11 items-center justify-center rounded-full bg-[var(--accent)] text-[var(--accent-ink)] shadow-[0_6px_18px_var(--accent-glow)] transition active:scale-90"
+            className="flex h-12 w-12 items-center justify-center rounded-full bg-[var(--accent)] text-[var(--accent-ink)] shadow-[0_6px_18px_var(--accent-glow)] transition active:scale-90"
             aria-label={isPlaying ? 'Pause' : 'Play'}
           >
             {isPlaying ? <Pause className="h-5 w-5 shrink-0 fill-current" /> : <Play className="ml-0.5 h-5 w-5 shrink-0 fill-current" />}

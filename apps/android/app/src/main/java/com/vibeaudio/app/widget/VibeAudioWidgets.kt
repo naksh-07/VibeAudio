@@ -264,8 +264,17 @@ class VibeWidgetActionReceiver : BroadcastReceiver() {
             "seekForward" -> VibeServiceActions.ACTION_FWD_SMALL
             else -> return
         }
+        val prefs = context.getSharedPreferences("vibeaudio_auto_library", Context.MODE_PRIVATE)
+        val internalSecret = prefs.getString("internal_widget_secret", "").orEmpty().ifEmpty {
+            val bytes = ByteArray(16)
+            java.security.SecureRandom().nextBytes(bytes)
+            val generated = bytes.joinToString("") { "%02x".format(it) }
+            prefs.edit().putString("internal_widget_secret", generated).apply()
+            generated
+        }
         val svcIntent = Intent(context, Class.forName("com.vibeaudio.app.Media3AudioService")).apply {
             this.action = action
+            putExtra("token", internalSecret)
         }
         try {
             ContextCompat.startForegroundService(context, svcIntent)

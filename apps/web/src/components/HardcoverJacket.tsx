@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { motion } from 'framer-motion';
 import { Check, FolderOpen } from 'lucide-react';
 import { buildFallbackCoverSvg } from '../domain/cover-palette.ts';
@@ -34,6 +35,7 @@ export function HardcoverJacket({
   className = ''
 }: HardcoverJacketProps) {
   const coverSrc = src || buildFallbackCoverSvg(title, author);
+  const [fitContain, setFitContain] = useState(false);
   const clamped = Math.min(1, Math.max(0, progressRatio));
   const showRibbon = clamped > 0.02 && clamped < 0.99 && size !== 'thumb';
   const isLarge = size === 'hero' || size === 'player';
@@ -42,7 +44,9 @@ export function HardcoverJacket({
     size === 'thumb'
       ? 'h-11 w-8 rounded-[3px_6px_6px_3px]'
       : size === 'player'
-        ? 'aspect-[2/3] w-[min(52vw,204px)] max-h-[33dvh]'
+        ? fitContain
+          ? 'aspect-square h-[min(27dvh,220px)] w-auto'
+          : 'aspect-[2/3] h-[min(28dvh,256px)] w-auto'
         : size === 'hero'
           ? 'aspect-[2/3] w-[108px] shrink-0'
           : 'aspect-[2/3] w-full';
@@ -58,13 +62,20 @@ export function HardcoverJacket({
           src={coverSrc}
           alt={title}
           loading={isLarge ? 'eager' : 'lazy'}
+          onLoad={(e) => {
+            if (size !== 'player') return;
+            const img = e.currentTarget;
+            if (img.naturalWidth > 0 && img.naturalHeight > 0) {
+              setFitContain(img.naturalWidth / img.naturalHeight >= 0.85);
+            }
+          }}
           onError={(e) => {
             const img = e.currentTarget;
             if (!img.src.startsWith('data:')) {
               img.src = buildFallbackCoverSvg(title, author);
             }
           }}
-          className="h-full w-full object-cover"
+          className={`h-full w-full ${size === 'player' && fitContain ? 'object-contain bg-[#181512]' : 'object-cover'}`}
         />
 
         {(isLocal || isDownloaded || isFinished) && size !== 'thumb' && (

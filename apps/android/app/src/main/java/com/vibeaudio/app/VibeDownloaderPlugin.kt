@@ -92,12 +92,18 @@ class VibeDownloaderPlugin : Plugin() {
             }
             is Inet6Address -> {
                 val b0 = bytes[0].toInt() and 0xFF
-                // fc00::/7 (Unique Local Address)
+                val b1 = bytes[1].toInt() and 0xFF
+                // fc00::/7 (Unique Local Address), 2002::/16 (6to4), 2001:0000::/32 (Teredo)
                 if ((b0 and 0xFE) == 0xFC) return true
-                // ::ffff:a.b.c.d IPv4-mapped IPv6
-                val isV4Mapped = (0 until 10).all { bytes[it] == 0.toByte() } &&
-                    bytes[10] == 0xFF.toByte() && bytes[11] == 0xFF.toByte()
-                if (isV4Mapped) {
+                if (b0 == 0x20 && b1 == 0x02) return true
+                if (b0 == 0x20 && b1 == 0x01 && bytes[2] == 0.toByte() && bytes[3] == 0.toByte()) return true
+                // 64:ff9b::/96 & 64:ff9b:1::/48 (NAT64)
+                if (b0 == 0x00 && b1 == 0x64 && bytes[2] == 0xFF.toByte() && bytes[3] == 0x9B.toByte()) return true
+                // ::ffff:a.b.c.d IPv4-mapped IPv6 and ::a.b.c.d IPv4-compatible IPv6
+                val prefixZero = (0 until 10).all { bytes[it] == 0.toByte() }
+                val isV4Mapped = prefixZero && bytes[10] == 0xFF.toByte() && bytes[11] == 0xFF.toByte()
+                val isV4Compat = prefixZero && bytes[10] == 0.toByte() && bytes[11] == 0.toByte()
+                if (isV4Mapped || isV4Compat) {
                     val v4 = InetAddress.getByAddress(bytes.copyOfRange(12, 16))
                     return isDisallowedAddress(v4)
                 }
@@ -337,20 +343,35 @@ class VibeDownloaderPlugin : Plugin() {
         val bookId = call.getString("bookId") ?: return call.resolve(JSObject().put("deleted", false))
         val chapterIndex = call.getInt("chapterIndex", 0) ?: 0
         val dir = resolveSafeBookDir(bookId) ?: return call.resolve(JSObject().put("deleted", false))
-        val matched = dir.listFiles()?.filter { matchesChapterIndex(it.name, chapterIndex) } ?: emptyList()
-        var deleted = false
-        matched.forEach { if (it.delete()) deleted = true }
-        call.resolve(JSObject().put("deleted", deleted))
+        val dlKey = "${dir.name}:$chapterIndex"
+        cancelledKeys.add(dlKey)
+        activeCalls.remove(dlKey)?.cancel()
+        scope.launch {
+            cacheMutex.withLock {
+                val matched = dir.listFiles()?.filter { matchesChapterIndex(it.name, chapterIndex) } ?: emptyList()
+                var deleted = false
+                matched.forEach { if (it.delete()) deleted = true }
+                call.resolve(JSObject().put("deleted", deleted))
+            }
+        }
     }
 
     @PluginMethod
     fun deleteBookFiles(call: PluginCall) {
         val bookId = call.getString("bookId") ?: return call.resolve(JSObject().put("deletedCount", 0))
         val dir = resolveSafeBookDir(bookId) ?: return call.resolve(JSObject().put("deletedCount", 0))
-        var count = 0
-        dir.listFiles()?.forEach { if (it.delete()) count += 1 }
-        dir.delete()
-        call.resolve(JSObject().put("deletedCount", count))
+        activeCalls.keys.filter { it.startsWith("${dir.name}:") }.forEach {
+            cancelledKeys.add(it)
+            activeCalls.remove(it)?.cancel()
+        }
+        scope.launch {
+            cacheMutex.withLock {
+                var count = 0
+                dir.listFiles()?.forEach { if (it.delete()) count += 1 }
+                dir.delete()
+                call.resolve(JSObject().put("deletedCount", count))
+            }
+        }
     }
 
     @PluginMethod
@@ -382,7 +403,7 @@ class VibeDownloaderPlugin : Plugin() {
             cacheMutex.withLock {
                 val root = offlineRoot()
                 val files = root.walkTopDown()
-                    .filter { it.isFile && !it.name.endsWith(".part") && !it.name.endsWith(".etag") }
+                    .filter { it.isFile }
                     .sortedBy { it.lastModified() }
                     .toList()
                 var total = files.sumOf { it.length() }
@@ -393,7 +414,9 @@ class VibeDownloaderPlugin : Plugin() {
                     for (f in files) {
                         if (total <= maxBytes) break
                         val dirName = f.parentFile?.name ?: continue
-                        val chIdx = CHAPTER_SUFFIX_REGEX.find(f.name)?.groupValues?.get(1)?.toIntOrNull()
+                        val baseName = f.name.removeSuffix(".part").removeSuffix(".etag")
+                        val isTemp = baseName != f.name
+                        val chIdx = CHAPTER_SUFFIX_REGEX.find(baseName)?.groupValues?.get(1)?.toIntOrNull()
                         val isActive = chIdx != null && activeKeys.contains("$dirName:$chIdx")
                         val isProtected = protectBookDirName.isNotEmpty() &&
                             dirName == protectBookDirName &&
@@ -403,12 +426,14 @@ class VibeDownloaderPlugin : Plugin() {
                         if (f.delete()) {
                             total -= len
                             freedBytes += len
-                            evicted += 1
-                            if (chIdx != null) {
-                                evictedItems.put(JSObject().apply {
-                                    put("bookIdDir", dirName)
-                                    put("chapterIndex", chIdx)
-                                })
+                            if (!isTemp) {
+                                evicted += 1
+                                if (chIdx != null) {
+                                    evictedItems.put(JSObject().apply {
+                                        put("bookIdDir", dirName)
+                                        put("chapterIndex", chIdx)
+                                    })
+                                }
                             }
                         }
                     }

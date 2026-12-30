@@ -25,6 +25,24 @@ class NeuralDenoiserEngine(private val downloader: ModelPackDownloader) {
     private var denoiserLeft: OfflineSpeechDenoiser? = null
     private var denoiserRight: OfflineSpeechDenoiser? = null
     @Volatile private var mode: String = "off" // "off" | "light" | "studio"
+    // Reusable per-channel scratch buffers & LPF state to avoid GC churn/clicks on ExoPlayer's audio thread
+    private var lpfPrevL = 0f
+    private var lpfPrevR = 0f
+    private var lpfInitL = false
+    private var lpfInitR = false
+    private var scratchFiltL = FloatArray(0)
+    private var scratchFiltR = FloatArray(0)
+    private var scratch16kL = FloatArray(0)
+    private var scratch16kR = FloatArray(0)
+    private var scratchOutL = FloatArray(0)
+    private var scratchOutR = FloatArray(0)
+
+    fun resetFilterState() {
+        lpfInitL = false
+        lpfInitR = false
+        lpfPrevL = 0f
+        lpfPrevR = 0f
+    }
 
     fun isReady(targetMode: String = "light"): Boolean = when (targetMode) {
         "studio" -> downloader.isPackReady("dpdfnet-denoise")
@@ -75,13 +93,14 @@ class NeuralDenoiserEngine(private val downloader: ModelPackDownloader) {
             denoiserRight = null
             return@write true
         }
-        if (mode == normalized && denoiserLeft != null) {
+        if (mode == normalized && denoiserLeft != null && denoiserRight != null) {
             return@write true
         }
         runCatching { denoiserLeft?.release() }
         runCatching { denoiserRight?.release() }
         denoiserLeft = null
         denoiserRight = null
+        resetFilterState()
 
         val cfg = buildModelConfig(normalized) ?: run {
             mode = "off"
@@ -106,51 +125,79 @@ class NeuralDenoiserEngine(private val downloader: ModelPackDownloader) {
 
     fun getMode(): String = mode
 
-    private fun resampleToLength(src: FloatArray, targetLen: Int): FloatArray {
-        if (src.isEmpty() || targetLen <= 0) return FloatArray(0)
-        if (src.size == targetLen) return src
-        if (src.size == 1) return FloatArray(targetLen) { src[0] }
-        val dst = FloatArray(targetLen)
-        val scale = (src.size - 1).toDouble() / (targetLen - 1).coerceAtLeast(1).toDouble()
+    private fun resampleInto(src: FloatArray, srcLen: Int, dst: FloatArray, targetLen: Int) {
+        if (srcLen <= 0 || targetLen <= 0) return
+        if (srcLen == targetLen) {
+            System.arraycopy(src, 0, dst, 0, targetLen)
+            return
+        }
+        if (srcLen == 1) {
+            dst.fill(src[0], 0, targetLen)
+            return
+        }
+        val scale = (srcLen - 1).toDouble() / (targetLen - 1).coerceAtLeast(1).toDouble()
         for (i in 0 until targetLen) {
             val pos = i * scale
-            val i0 = floor(pos).toInt().coerceIn(0, src.size - 1)
-            val i1 = (i0 + 1).coerceAtMost(src.size - 1)
+            val i0 = floor(pos).toInt().coerceIn(0, srcLen - 1)
+            val i1 = (i0 + 1).coerceAtMost(srcLen - 1)
             val frac = (pos - i0).toFloat()
             dst[i] = src[i0] + (src[i1] - src[i0]) * frac
         }
-        return dst
     }
 
-    private fun downsampleTo16k(src: FloatArray, sampleRate: Int): FloatArray {
-        if (src.isEmpty() || sampleRate <= 16_000) return src
-        // Lightweight 1-pole low-pass anti-aliasing filter (~7 kHz cutoff) before downsampling
-        val dt = 1.0 / sampleRate.toDouble()
-        val rc = 1.0 / (2.0 * Math.PI * 7_000.0)
-        val alpha = (dt / (rc + dt)).toFloat()
-        val filtered = FloatArray(src.size)
-        var prev = src[0]
-        filtered[0] = prev
-        for (i in 1 until src.size) {
-            prev += alpha * (src[i] - prev)
-            filtered[i] = prev
-        }
-        val targetLen = (src.size.toLong() * 16_000L / sampleRate.toLong()).toInt().coerceAtLeast(1)
-        return resampleToLength(filtered, targetLen)
-    }
-
-    private fun runSingle(instance: OfflineSpeechDenoiser?, samples: FloatArray, sampleRate: Int): FloatArray {
-        val active = instance ?: return samples
-        // Feed 16 kHz directly so sherpa-onnx never allocates a new C++ resampler per audio chunk
-        val input16k = if (sampleRate > 16_000) downsampleTo16k(samples, sampleRate) else samples
-        val feedRate = if (sampleRate > 16_000) 16_000 else sampleRate
-        val out = active.run(input16k, feedRate)
-        if (out.samples.isEmpty()) return samples
-        return if (out.samples.size != samples.size) {
-            resampleToLength(out.samples, samples.size)
+    private fun prepare16k(samples: FloatArray, sampleRate: Int, isLeft: Boolean): FloatArray {
+        if (sampleRate == 16_000 || samples.isEmpty()) return samples
+        val targetLen = (samples.size.toLong() * 16_000L / sampleRate.toLong()).toInt().coerceAtLeast(1)
+        val input16k = if (isLeft) {
+            if (scratch16kL.size != targetLen) scratch16kL = FloatArray(targetLen)
+            scratch16kL
         } else {
-            out.samples
+            if (scratch16kR.size != targetLen) scratch16kR = FloatArray(targetLen)
+            scratch16kR
         }
+        if (sampleRate > 16_000) {
+            val filt = if (isLeft) {
+                if (scratchFiltL.size < samples.size) scratchFiltL = FloatArray(samples.size)
+                scratchFiltL
+            } else {
+                if (scratchFiltR.size < samples.size) scratchFiltR = FloatArray(samples.size)
+                scratchFiltR
+            }
+            val dt = 1.0 / sampleRate.toDouble()
+            val rc = 1.0 / (2.0 * Math.PI * 6_500.0)
+            val alpha = (dt / (rc + dt)).toFloat()
+            var prev = if (isLeft) {
+                if (lpfInitL) lpfPrevL else samples[0]
+            } else {
+                if (lpfInitR) lpfPrevR else samples[0]
+            }
+            for (i in samples.indices) {
+                prev += alpha * (samples[i] - prev)
+                filt[i] = prev
+            }
+            if (isLeft) { lpfPrevL = prev; lpfInitL = true } else { lpfPrevR = prev; lpfInitR = true }
+            resampleInto(filt, samples.size, input16k, targetLen)
+        } else {
+            // Upsample < 16 kHz audio too so sherpa-onnx never allocates a C++ resampler per chunk
+            resampleInto(samples, samples.size, input16k, targetLen)
+        }
+        return input16k
+    }
+
+    private fun runSingle(instance: OfflineSpeechDenoiser, samples: FloatArray, sampleRate: Int, isLeft: Boolean): FloatArray {
+        val input16k = prepare16k(samples, sampleRate, isLeft)
+        val out = instance.run(input16k, 16_000)
+        if (out.samples.isEmpty()) return samples
+        if (out.samples.size == samples.size) return out.samples
+        val dst = if (isLeft) {
+            if (scratchOutL.size < samples.size) scratchOutL = FloatArray(samples.size)
+            scratchOutL
+        } else {
+            if (scratchOutR.size < samples.size) scratchOutR = FloatArray(samples.size)
+            scratchOutR
+        }
+        resampleInto(out.samples, out.samples.size, dst, samples.size)
+        return dst
     }
 
     /** Enhance mono PCM float chunk under read lock; always preserves exact `samples.size`. */
@@ -158,20 +205,20 @@ class NeuralDenoiserEngine(private val downloader: ModelPackDownloader) {
         if (mode == "off" || samples.isEmpty()) return@read samples
         val active = denoiserLeft ?: return@read samples
         return@read try {
-            runSingle(active, samples, sampleRate)
+            runSingle(active, samples, sampleRate, isLeft = true)
         } catch (_: Throwable) {
             samples
         }
     }
 
-    /** Enhance stereo L/R independently (preserves stereo imaging) under read lock. */
+    /** Enhance stereo L/R independently (never shares mutable native state between channels). */
     fun processStereo(left: FloatArray, right: FloatArray, sampleRate: Int): Pair<FloatArray, FloatArray> = lock.read {
         if (mode == "off" || left.isEmpty() || right.isEmpty()) return@read left to right
         val dL = denoiserLeft ?: return@read left to right
-        val dR = denoiserRight ?: dL
+        val dR = denoiserRight ?: return@read left to right
         return@read try {
-            val outL = runSingle(dL, left, sampleRate)
-            val outR = runSingle(dR, right, sampleRate)
+            val outL = runSingle(dL, left, sampleRate, isLeft = true)
+            val outR = runSingle(dR, right, sampleRate, isLeft = false)
             outL to outR
         } catch (_: Throwable) {
             left to right

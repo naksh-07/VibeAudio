@@ -98,7 +98,8 @@ class AudioTagEditor(private val context: Context) {
                 val estLen = runCatching {
                     context.contentResolver.openAssetFileDescriptor(uri, "r")?.use { it.length } ?: 0L
                 }.getOrDefault(0L)
-                if (estLen > 0L && !hasFreeSpace(tmpDir, estLen)) {
+                val checkLen = if (estLen > 0L) (estLen * 3L) / 2L else 32L * 1024 * 1024
+                if (!hasFreeSpace(tmpDir, checkLen)) {
                     throw IllegalStateException("Not enough free storage to edit tags safely")
                 }
                 context.contentResolver.openInputStream(uri)?.use { input ->
@@ -109,6 +110,7 @@ class AudioTagEditor(private val context: Context) {
             if (!tmpIn.exists() || tmpIn.length() == 0L) {
                 throw IllegalStateException("Source audio copy was empty")
             }
+            val origInBytes = tmpIn.length()
 
             val finalFile: File
             if (ext == "m4b" || ext == "m4a" || ext == "opus" || ext == "ogg") {
@@ -154,8 +156,9 @@ class AudioTagEditor(private val context: Context) {
                     runCatching { tag.setField(FieldKey.COMMENT, comment.trim()) }
                 }
                 audioFile.commit()
-                if (!tmpIn.exists() || tmpIn.length() < (estSafeMin(tmpIn.length()))) {
-                    throw IllegalStateException("Tag commit produced invalid file")
+                val minValid = (origInBytes * 0.5).toLong().coerceAtLeast(128L)
+                if (!tmpIn.exists() || tmpIn.length() < minValid) {
+                    throw IllegalStateException("Tag commit produced truncated or invalid file")
                 }
                 finalFile = tmpIn
             }
@@ -175,33 +178,43 @@ class AudioTagEditor(private val context: Context) {
                     sibling.delete()
                 }
             } else {
-                // Verify target byte count written via "rwt" (keep backup in cacheDir until verified!)
+                // Keep verified backup in cacheDir and restore on ANY write exception after "rwt" truncation
                 val origBackup = File(tmpDir, "orig_$id.$ext")
                 try {
+                    if (!hasFreeSpace(tmpDir, origInBytes)) {
+                        throw IllegalStateException("Not enough free storage to create safety backup")
+                    }
                     context.contentResolver.openInputStream(uri)?.use { input ->
                         origBackup.outputStream().use { out -> input.copyTo(out) }
+                    } ?: throw IllegalStateException("Could not read original file for safety backup")
+                    if (!origBackup.exists() || origBackup.length() <= 0L) {
+                        throw IllegalStateException("Safety backup was empty — aborting write")
                     }
+
                     var written = 0L
-                    context.contentResolver.openOutputStream(uri, "rwt")?.use { out ->
-                        finalFile.inputStream().use { input ->
-                            val buf = ByteArray(64 * 1024)
-                            while (true) {
-                                val n = input.read(buf)
-                                if (n < 0) break
-                                out.write(buf, 0, n)
-                                written += n
+                    try {
+                        context.contentResolver.openOutputStream(uri, "rwt")?.use { out ->
+                            finalFile.inputStream().use { input ->
+                                val buf = ByteArray(64 * 1024)
+                                while (true) {
+                                    val n = input.read(buf)
+                                    if (n < 0) break
+                                    out.write(buf, 0, n)
+                                    written += n
+                                }
+                                out.flush()
                             }
-                            out.flush()
+                        } ?: throw IllegalStateException("Folder did not allow write access to update tags")
+                        if (written != finalFile.length()) {
+                            throw IllegalStateException("Incomplete SAF write ($written/${finalFile.length()} bytes)")
                         }
-                    } ?: throw IllegalStateException("Folder did not allow write access to update tags")
-                    if (written != finalFile.length()) {
-                        // Restore original bytes from backup immediately!
-                        if (origBackup.exists() && origBackup.length() > 0L) {
+                    } catch (writeErr: Throwable) {
+                        runCatching {
                             context.contentResolver.openOutputStream(uri, "rwt")?.use { out ->
-                                origBackup.inputStream().use { it.copyTo(out) }
+                                origBackup.inputStream().use { it.copyTo(out); out.flush() }
                             }
                         }
-                        throw IllegalStateException("Incomplete SAF write — original audio restored")
+                        throw IllegalStateException("SAF write failed — original audio restored: ${writeErr.message}", writeErr)
                     }
                 } finally {
                     origBackup.delete()
@@ -215,6 +228,4 @@ class AudioTagEditor(private val context: Context) {
             tmpOut.delete()
         }
     }
-
-    private fun estSafeMin(len: Long): Long = if (len <= 0L) 1L else 128L
 }

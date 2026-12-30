@@ -63,7 +63,6 @@ const REPLACE_PAIRS: ReadonlyArray<readonly [string, string]> = [
   ['kW', 'ॉ'],
   ['aa', 'ा'],
   ['ZZ', 'र्'],
-  ['sas', 'से'],
   ['[k', 'ख'],
   ['?k', 'घ'],
   ['>k', 'झ'],
@@ -267,9 +266,9 @@ export function krutiDevToUnicode(raw: string): string {
     .replace(/\b(dk)\s+(sb)\s+(Z)\b/g, 'dksbZ')
     .replace(/([a-zA-Z])\s+([kShwqWaZ+¡~])(?=\s|$|[.,])/g, '$1$2');
 
-  // Preserve numeric times & percentages untouched (`12:30`, `10%`)
+  // Preserve numeric times, decimals & percentages untouched (`12:30`, `10%`, `12.5%`, `3.14`)
   const protectedTokens: string[] = [];
-  s = s.replace(/\b\d+:\d+\b|\b\d+%/g, (m) => {
+  s = s.replace(/\b\d+(?:\.\d+)?%|\b\d+:\d+\b|\b\d+\.\d+\b/g, (m) => {
     const idx = protectedTokens.push(m) - 1;
     return `\uE010${idx}\uE011`;
   });
@@ -307,7 +306,7 @@ export function krutiDevToUnicode(raw: string): string {
     .replace(/आै/g, 'औ')
     .replace(/एे/g, 'ऐ')
     .replace(/([कखगजडढफ])\u093E\u093C/g, '$1\u093C\u093E')
-    .replace(/([कखगजडढफ])\u094D\u093Cा/g, '$1\u093C')
+    .replace(/([कखगजडढफ])\u094D\u093Cा/g, '$1\u093C\u093E')
     .replace(/क\u093C/g, 'क़')
     .replace(/ख\u093C/g, 'ख़')
     .replace(/ग\u093C/g, 'ग़')

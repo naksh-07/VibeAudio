@@ -25,6 +25,9 @@ export function SubtitlesAiSheet() {
   } = useVibeStore();
 
   const [tab, setTab] = useState<'transcript' | 'ai'>(sheetSubTab === 'ai' ? 'ai' : 'transcript');
+  useEffect(() => {
+    if (sheetSubTab === 'transcript' || sheetSubTab === 'ai') setTab(sheetSubTab);
+  }, [sheetSubTab]);
   const [search, setSearch] = useState('');
   const [prompt, setPrompt] = useState('');
   const [showAllCues, setShowAllCues] = useState(false);
@@ -50,14 +53,18 @@ export function SubtitlesAiSheet() {
 
   useEffect(() => {
     if (!currentBook) return;
+    let cancelled = false;
     // Restore cached native .srt if Dexie has none yet
     if (vibeAiAdapter.supported && cues.length === 0) {
       vibeAiAdapter.getCachedSrt(currentBook.bookId, currentChapterIndex).then((res) => {
-        if (res.found && res.srt) {
+        if (!cancelled && res.found && res.srt) {
           importSrtText(currentBook.bookId, currentChapterIndex, res.srt, 'ai').catch(() => {});
         }
       });
     }
+    return () => {
+      cancelled = true;
+    };
   }, [currentBook?.bookId, currentChapterIndex]);
 
   useEffect(() => {

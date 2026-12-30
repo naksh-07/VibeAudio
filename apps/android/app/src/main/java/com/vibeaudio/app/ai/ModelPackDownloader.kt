@@ -152,6 +152,10 @@ class ModelPackDownloader(private val context: Context) {
             }
             val call = client.newCall(req.build())
             activeCalls[packId] = call
+            if (activeCancelled.contains(packId)) {
+                activeCalls.remove(packId)?.cancel()
+                throw CancellationException("Download cancelled")
+            }
             val resp = call.execute()
             if (resp.code in listOf(301, 302, 303, 307, 308)) {
                 val loc = resp.header("Location")

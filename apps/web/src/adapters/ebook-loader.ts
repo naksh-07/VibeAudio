@@ -106,10 +106,64 @@ function resolveZipPath(baseDir: string, relativeHref: string): string {
   return parts.join('/');
 }
 
+const MAX_OUTER_EBOOK_BYTES = 50 * 1024 * 1024;
+const MAX_OUTER_JSON_BYTES = 15 * 1024 * 1024;
+const MAX_PDF_PAGES = 2500;
+
 async function readZipTextSafe(
-  entry: { async: (type: 'uint8array') => Promise<Uint8Array> },
+  entry: {
+    async: (type: 'uint8array') => Promise<Uint8Array>;
+    internalStream?: (type: 'uint8array') => {
+      on: (event: string, cb: (data: unknown) => void) => unknown;
+      resume: () => void;
+      pause?: () => void;
+    };
+  },
   tracker: { totalBytes: number }
 ): Promise<string> {
+  if (typeof entry.internalStream === 'function') {
+    const chunks: Uint8Array[] = [];
+    let entryBytes = 0;
+    await new Promise<void>((resolve, reject) => {
+      let settled = false;
+      const stream = entry.internalStream!('uint8array');
+      const fail = (err: Error) => {
+        if (settled) return;
+        settled = true;
+        try { stream.pause?.(); } catch { /* ignore */ }
+        reject(err);
+      };
+      stream.on('data', (chunk) => {
+        if (settled || !(chunk instanceof Uint8Array)) return;
+        entryBytes += chunk.byteLength;
+        tracker.totalBytes += chunk.byteLength;
+        if (entryBytes > MAX_ZIP_ENTRY_BYTES) {
+          fail(new Error('EPUB entry exceeds 5 MB safety cap'));
+          return;
+        }
+        if (tracker.totalBytes > MAX_ZIP_TOTAL_BYTES) {
+          fail(new Error('EPUB uncompressed content exceeds 40 MB safety cap'));
+          return;
+        }
+        chunks.push(chunk);
+      });
+      stream.on('error', (e) => fail(e instanceof Error ? e : new Error('EPUB decompression error')));
+      stream.on('end', () => {
+        if (!settled) {
+          settled = true;
+          resolve();
+        }
+      });
+      stream.resume();
+    });
+    const merged = new Uint8Array(entryBytes);
+    let offset = 0;
+    for (const ch of chunks) {
+      merged.set(ch, offset);
+      offset += ch.byteLength;
+    }
+    return new TextDecoder('utf-8', { fatal: false }).decode(merged);
+  }
   const bytes = await entry.async('uint8array');
   if (bytes.byteLength > MAX_ZIP_ENTRY_BYTES) {
     throw new Error('EPUB entry exceeds 5 MB safety cap');
@@ -151,17 +205,25 @@ export async function importEbookBundle(
   const lower = file.name.toLowerCase();
 
   if (lower.endsWith('.json')) {
-    const raw = JSON.parse(await file.text()) as EbookDocument;
+    if (file.size > MAX_OUTER_JSON_BYTES) {
+      throw new Error('Ebook JSON exceeds 15 MB safety cap');
+    }
+    const raw = JSON.parse(await file.text()) as Partial<EbookDocument>;
     if (!raw || !Array.isArray(raw.chapters)) {
       throw new Error('Invalid .ebook.json file');
     }
     const lang: EbookLang = raw.lang === 'hi' ? 'hi' : 'en';
     return {
       doc: {
-        ...raw,
         id: `${bookId}:${lang}`,
         bookId,
         lang,
+        format: 'json',
+        title: typeof raw.title === 'string' && raw.title.trim() ? raw.title.trim() : fallbackTitle,
+        author: typeof raw.author === 'string' && raw.author.trim() ? raw.author.trim() : fallbackAuthor,
+        coverUrl: typeof raw.coverUrl === 'string' ? raw.coverUrl : undefined,
+        sourceName: typeof raw.sourceName === 'string' ? raw.sourceName : file.name,
+        chapters: raw.chapters,
         updatedAt: new Date().toISOString()
       },
       syncMap: null
@@ -169,6 +231,9 @@ export async function importEbookBundle(
   }
 
   if (lower.endsWith('.epub')) {
+    if (file.size > MAX_OUTER_EBOOK_BYTES) {
+      throw new Error('EPUB file exceeds 50 MB safety cap');
+    }
     const JSZip = (await import('jszip')).default;
     const zip = await JSZip.loadAsync(await file.arrayBuffer());
     const entryNames = Object.keys(zip.files);
@@ -252,7 +317,10 @@ export async function importEbookBundle(
       const { heading: rawHeading, text, doc: xdoc } = extractReadableHtmlText(html);
       if (text.length < 80) continue;
       const heading = rawHeading || `Chapter ${chNum}`;
-      const matched = matchChapterNumber(heading) ?? chNum;
+      const matchedNum = matchChapterNumber(heading);
+      const isFrontMatter = /\b(prologue|preface|foreword|introduction|copyright|dedication|contents)\b/i.test(heading) ||
+        heading.includes('प्रस्तावना') || heading.includes('परिचय');
+      const matched = matchedNum !== null ? matchedNum : (chapters.length === 0 && isFrontMatter ? 0 : chNum);
 
       let chapterPars: ParsedSmilPar[] = [];
       if (item.overlayId) {
@@ -323,28 +391,37 @@ export async function importEbookBundle(
   }
 
   if (lower.endsWith('.pdf')) {
+    if (file.size > MAX_OUTER_EBOOK_BYTES) {
+      throw new Error('PDF file exceeds 50 MB safety cap');
+    }
     const pdfjs = await import('pdfjs-dist');
     pdfjs.GlobalWorkerOptions.workerSrc = new URL(
       'pdfjs-dist/build/pdf.worker.min.mjs',
       import.meta.url
     ).toString();
-    const pdf = await pdfjs.getDocument({
+    const loadingTask = pdfjs.getDocument({
       data: new Uint8Array(await file.arrayBuffer()),
       isEvalSupported: false,
       cMapUrl: './pdfjs/cmaps/',
       cMapPacked: true,
       standardFontDataUrl: './pdfjs/standard_fonts/'
-    } as Parameters<typeof pdfjs.getDocument>[0]).promise;
+    } as Parameters<typeof pdfjs.getDocument>[0]);
+    const pdf = await loadingTask.promise;
     const rawPages: Array<{ pageNum: number; text: string }> = [];
-    for (let i = 1; i <= pdf.numPages; i += 1) {
-      const page = await pdf.getPage(i);
-      const tc = await page.getTextContent();
-      const text = tc.items
-        .map((it) => ('str' in it ? it.str : ''))
-        .join(' ')
-        .replace(/\s+/g, ' ')
-        .trim();
-      rawPages.push({ pageNum: i, text });
+    try {
+      const pageCount = Math.min(pdf.numPages, MAX_PDF_PAGES);
+      for (let i = 1; i <= pageCount; i += 1) {
+        const page = await pdf.getPage(i);
+        const tc = await page.getTextContent();
+        const text = tc.items
+          .map((it) => ('str' in it ? it.str : ''))
+          .join(' ')
+          .replace(/\s+/g, ' ')
+          .trim();
+        rawPages.push({ pageNum: i, text });
+      }
+    } finally {
+      await loadingTask.destroy();
     }
     const sample = rawPages.slice(0, 8).map((p) => p.text).join(' ');
     const isKruti = looksLikeKrutiDev(sample);
@@ -357,7 +434,7 @@ export async function importEbookBundle(
       if (!p.text) continue;
       const cleanText = isKruti ? krutiDevToUnicode(p.text) : p.text;
       const detectedNum = matchChapterNumber(cleanText.slice(0, 100));
-      if (detectedNum && (!current || detectedNum > current.chapterNum)) {
+      if (detectedNum !== null && (!current || detectedNum > current.chapterNum)) {
         if (current) chapters.push(current);
         current = { chapterNum: detectedNum, title: lang === 'hi' ? `अध्याय ${detectedNum}` : `Chapter ${detectedNum}`, sentences: [] };
       }
@@ -389,16 +466,20 @@ export async function importEbookBundle(
 }
 
 export async function importSyncMapFile(file: File, bookId: string, lang: EbookLang): Promise<EbookSyncMap> {
+  if (file.size > MAX_OUTER_JSON_BYTES) {
+    throw new Error('Sync map JSON exceeds 15 MB safety cap');
+  }
   const raw = JSON.parse(await file.text()) as Partial<EbookSyncMap>;
-  if (!raw || !raw.chapterAlignments) {
+  if (!raw || typeof raw.chapterAlignments !== 'object' || raw.chapterAlignments === null || Array.isArray(raw.chapterAlignments)) {
     throw new Error('Invalid .sync.json file');
   }
+  const src = raw.source === 'smil' || raw.source === 'forced_align' ? raw.source : 'imported';
   return {
     schemaVersion: 1,
     key: `${bookId}:${lang}`,
     bookId,
     lang,
-    source: raw.source || 'imported',
+    source: src,
     chapterAlignments: raw.chapterAlignments,
     updatedAt: new Date().toISOString()
   };

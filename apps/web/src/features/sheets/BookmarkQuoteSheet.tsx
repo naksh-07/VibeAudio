@@ -30,6 +30,9 @@ export function BookmarkQuoteSheet() {
   const [tab, setTab] = useState<'bookmark' | 'quote' | 'clip'>(
     sheetSubTab === 'quote' ? 'quote' : sheetSubTab === 'clip' ? 'clip' : 'bookmark'
   );
+  useEffect(() => {
+    if (sheetSubTab === 'bookmark' || sheetSubTab === 'quote' || sheetSubTab === 'clip') setTab(sheetSubTab);
+  }, [sheetSubTab]);
 
   const bookmarks = currentBook ? bookmarksMap[currentBook.bookId] || [] : [];
   const existing = editingBookmarkId ? bookmarks.find((b) => b.id === editingBookmarkId) : null;

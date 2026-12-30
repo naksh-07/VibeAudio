@@ -57,7 +57,7 @@ export interface EbookSyncMap {
 const WORD_NUMS: Record<string, number> = {
   one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10,
   eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16, seventeen: 17,
-  eighteen: 18, nineteen: 19, twenty: 20,
+  eighteen: 18, nineteen: 19, twenty: 20, thirty: 30, forty: 40, fifty: 50,
   एक: 1, दो: 2, तीन: 3, चार: 4, पांच: 5, पाँच: 5, छह: 6, छः: 6, सात: 7, आठ: 8, नौ: 9, दस: 10,
   ग्यारह: 11, बारह: 12, तेरह: 13, चौदह: 14, पंद्रह: 15, पन्द्रह: 15, सोलह: 16, सत्रह: 17, अठारह: 18, उन्नीस: 19, बीस: 20
 };
@@ -85,12 +85,36 @@ export function matchChapterNumber(rawName: string): number | null {
   const digitMatch = /^[—–\-*\s]*(?:\d+[.\s_-]+)?(?:chapter|ch|अध्याय|भाग)\.?\s*[-–—:]*\s*(\d{1,3})\b/i.exec(trimmed);
   if (digitMatch) return Number(digitMatch[1]);
 
-  const wordMatch = /^[—–\-*\s]*(?:chapter|अध्याय)\s*[-–—:]*\s*([a-z\u0900-\u097F]+)/i.exec(trimmed);
+  const wordMatch = /^[—–\-*\s]*(?:chapter|अध्याय)\s*[-–—:]*\s*([a-z\u0900-\u097F]+)(?:[-\s]+([a-z]+))?/i.exec(trimmed);
   if (wordMatch) {
     const key = wordMatch[1].toLowerCase();
-    if (WORD_NUMS[key] !== undefined) return WORD_NUMS[key];
+    const base = WORD_NUMS[key];
+    if (base !== undefined) {
+      const unitKey = wordMatch[2]?.toLowerCase();
+      const unit = unitKey && base >= 20 && base % 10 === 0 ? WORD_NUMS[unitKey] : undefined;
+      return unit && unit < 10 ? base + unit : base;
+    }
   }
   return null;
+}
+
+/**
+ * Consistent short chapter label across MiniPlayerDock, DriveModeView, HomeView, and bookmarks.
+ * Avoids showing `Ch 2` when index 0 is Opening Credits and index 1 is `"Chapter 1: ..."`.
+ */
+export function formatShortChapterLabel(chapterName: string | undefined | null, chapterIndex: number): string {
+  const safeIdx = Number.isFinite(chapterIndex) ? Math.max(0, Math.floor(chapterIndex)) : 0;
+  const raw = String(chapterName ?? '').trim();
+  if (raw) {
+    const lower = raw.toLowerCase();
+    if (lower.includes('opening credit')) return 'Opening Credits';
+    if (lower.includes('end credit')) return 'End Credits';
+    if (/\bprologue\b/i.test(raw) || raw.includes('प्रस्तावना')) return 'Prologue';
+    if (/\bepilogue\b/i.test(raw) || raw.includes('उपसंहार')) return 'Epilogue';
+    const num = matchChapterNumber(raw);
+    if (num !== null) return `Ch ${num}`;
+  }
+  return `Ch ${safeIdx + 1}`;
 }
 
 const ABBREV_PROTECT_RE = /\b(Mr|Mrs|Ms|Dr|Prof|St|Jr|Sr|vs|etc|e\.g|i\.e)\./gi;
@@ -208,8 +232,17 @@ export function findActiveSentence(
       }
     }
     if (candidate >= 0) {
+      const hit = timed[candidate];
+      const hasUntimedAfter = hit.idx < sentences.length - 1 && candidate === timed.length - 1 && safePos > hit.endMs + 2000;
+      if (!hasUntimedAfter) {
+        return {
+          index: hit.idx,
+          tier: syncSource === 'smil' ? 'exact_smil' : 'exact_aligned'
+        };
+      }
+    } else if (safePos < timed[0].startMs) {
       return {
-        index: timed[candidate].idx,
+        index: timed[0].idx,
         tier: syncSource === 'smil' ? 'exact_smil' : 'exact_aligned'
       };
     }

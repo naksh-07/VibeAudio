@@ -71,7 +71,9 @@ class Media3AudioPlugin : Plugin() {
         }
 
         override fun onHistoryEvent(entry: Media3AudioService.HistoryRecord) {
-            val iso = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US).format(Date(entry.timestamp))
+            val iso = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US).apply {
+                timeZone = java.util.TimeZone.getTimeZone("UTC")
+            }.format(Date(entry.timestamp))
             mainHandler.post {
                 notifyListeners("historyEvent", JSObject().apply {
                     put("bookId", entry.bookId)
@@ -273,6 +275,7 @@ class Media3AudioPlugin : Plugin() {
                     it.currentBookId = bookId
                     it.currentChapterIndex = chapterIndex
                     it.currentOffsetMs = startOffsetMs
+                    it.currentTrackDurationMs = durationMs
                     it.clearPauseTimestamp()
                     it.resetOutroGuard()
                 }
@@ -280,7 +283,9 @@ class Media3AudioPlugin : Plugin() {
                     .setTitle(title)
                     .setArtist(author)
                     .setAlbumTitle(chapterName)
-                if (coverUrl.startsWith("https://") || coverUrl.startsWith("content://") || coverUrl.startsWith("file://")) {
+                if (coverUrl.startsWith("https://") || coverUrl.startsWith("content://") ||
+                    (coverUrl.startsWith("file://") && SafeUriResolver.resolveAllowedCoverFile(context, coverUrl) != null)
+                ) {
                     metaBuilder.setArtworkUri(Uri.parse(coverUrl))
                 }
                 val item = MediaItem.Builder()
@@ -291,9 +296,11 @@ class Media3AudioPlugin : Plugin() {
                 p.setMediaItem(item, (startOffsetMs + startMs).coerceAtLeast(0L))
                 p.prepare()
                 p.playWhenReady = autoPlay
-                pendingEffects?.let { fn ->
-                    pendingEffects = null
-                    fn()
+                if (Media3AudioService.instance != null) {
+                    pendingEffects?.let { fn ->
+                        pendingEffects = null
+                        fn()
+                    }
                 }
                 emitPlaybackState()
                 if (pendingLoadCall === call) pendingLoadCall = null

@@ -86,6 +86,28 @@ export function App() {
     };
   }, []);
 
+  // Centralized top-down Escape key dispatcher (matches Android backButton hierarchy)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      const s = useVibeStore.getState();
+      if (s.readerOpen) {
+        s.setReaderOpen(false);
+      } else if (s.driveModeOpen) {
+        s.setDriveModeOpen(false);
+      } else if (s.activeSheet) {
+        s.closeSheet();
+      } else if (s.playerOpen) {
+        s.setPlayerOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
+  const hasOverlay = playerOpen || Boolean(activeSheet) || driveModeOpen || readerOpen;
+  const fallback = <div className="min-h-[24vh]" aria-busy="true" />;
+
   return (
     <VibeErrorBoundary>
       <MotionConfig reducedMotion="user">
@@ -105,22 +127,22 @@ export function App() {
           )}
 
           {/* No stacking context z-index on <main> so LibraryView fixed menus escape dock/tab bar cleanly */}
-          <main className="relative">
+          <main className="relative" inert={hasOverlay} aria-hidden={hasOverlay || undefined}>
             <div className={activeTab === 'listen' ? '' : 'hidden'}>
               <HomeView />
             </div>
             {activeTab === 'library' && (
-              <Suspense fallback={null}>
+              <Suspense fallback={fallback}>
                 <LibraryView />
               </Suspense>
             )}
             {activeTab === 'notes' && (
-              <Suspense fallback={null}>
+              <Suspense fallback={fallback}>
                 <NotesView />
               </Suspense>
             )}
             {activeTab === 'you' && (
-              <Suspense fallback={null}>
+              <Suspense fallback={fallback}>
                 <StatsSettingsView />
               </Suspense>
             )}
@@ -138,20 +160,34 @@ export function App() {
             />
           )}
 
-          {!playerOpen && !driveModeOpen && <MiniPlayerDock />}
-          {!playerOpen && !driveModeOpen && <FloatingTabBar />}
+          {!playerOpen && !driveModeOpen && (
+            <div inert={hasOverlay} aria-hidden={hasOverlay || undefined}>
+              <MiniPlayerDock />
+              <FloatingTabBar />
+            </div>
+          )}
 
           <AnimatePresence>
             {playerOpen && (
               <Suspense fallback={null}>
-                <NowPlayingView />
+                <div
+                  inert={Boolean(activeSheet || driveModeOpen || readerOpen)}
+                  aria-hidden={Boolean(activeSheet || driveModeOpen || readerOpen) || undefined}
+                >
+                  <NowPlayingView />
+                </div>
               </Suspense>
             )}
           </AnimatePresence>
           <AnimatePresence>
             {activeSheet && (
               <Suspense fallback={null}>
-                <PlayerSheets />
+                <div
+                  inert={Boolean(driveModeOpen || readerOpen)}
+                  aria-hidden={Boolean(driveModeOpen || readerOpen) || undefined}
+                >
+                  <PlayerSheets />
+                </div>
               </Suspense>
             )}
           </AnimatePresence>
@@ -176,7 +212,7 @@ export function App() {
               style={
                 readerOpen || driveModeOpen
                   ? { bottom: 'calc(84px + var(--safe-bottom))' }
-                  : playerOpen
+                  : playerOpen || activeSheet
                     ? { top: 'calc(66px + var(--safe-top))' }
                     : { bottom: 'calc(162px + var(--safe-bottom))' }
               }

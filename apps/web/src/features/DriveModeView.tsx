@@ -1,6 +1,5 @@
-import { useEffect } from 'react';
 import { motion } from 'framer-motion';
-import { formatProgressReadout } from '@vibeaudio/core';
+import { formatProgressReadout, formatShortChapterLabel } from '@vibeaudio/core';
 import { Bookmark, Pause, Play, RotateCcw, RotateCw, Undo2, X } from 'lucide-react';
 import { AuroraBackdrop } from '../components/AuroraBackdrop.tsx';
 import { useVibeStore } from '../stores/useVibeStore.ts';
@@ -23,16 +22,10 @@ export function DriveModeView() {
   const addBookmark = useVibeStore((s) => s.addBookmark);
   const undoLastJump = useVibeStore((s) => s.undoLastJump);
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setDriveModeOpen(false);
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [setDriveModeOpen]);
-
   if (!currentBook) return null;
 
+  const ch = currentBook.chapters[currentChapterIndex];
+  const chLabel = formatShortChapterLabel(ch?.name, currentChapterIndex);
   const totalCh = Math.max(currentBook.chapters.length, currentBook.totalChapters || 1);
   const readout = formatProgressReadout({
     mode: readoutMode,
@@ -60,7 +53,9 @@ export function DriveModeView() {
         paddingBottom: 'calc(20px + var(--safe-bottom))'
       }}
     >
-      <AuroraBackdrop coverUrl={currentBook.cover} theme="dark" paused={!isPlaying} className="opacity-45" />
+      {resolvedTheme !== 'amoled' && (
+        <AuroraBackdrop coverUrl={currentBook.cover} theme="dark" paused={!isPlaying} className="opacity-45" />
+      )}
 
       <header className="relative z-10 shrink-0 text-center">
         <p className="inline-flex items-center gap-1.5 text-[11px] font-bold tracking-[0.16em] text-[#E89B54] uppercase">
@@ -70,9 +65,9 @@ export function DriveModeView() {
         <button
           type="button"
           onClick={cycleReadoutMode}
-          className="font-mono-num mt-1 inline-flex min-h-[44px] items-center rounded-full bg-white/10 px-4 text-[13px] text-[#B6ACA2]"
+          className="font-mono-num mt-1 inline-flex min-h-[48px] items-center rounded-full bg-white/10 px-4 text-[13px] text-[#B6ACA2]"
         >
-          {readout.startsWith('Ch ') ? readout : `Ch ${currentChapterIndex + 1} · ${readout}`}
+          {chLabel} · {readout}
         </button>
       </header>
 

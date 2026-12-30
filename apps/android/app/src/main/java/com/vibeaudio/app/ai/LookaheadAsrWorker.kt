@@ -40,6 +40,8 @@ class LookaheadAsrWorker(
     private var loadedModelKey: String? = null
     private var vad: Vad? = null
 
+    private val runGeneration = java.util.concurrent.atomic.AtomicInteger(0)
+
     @Volatile var isRunning: Boolean = false
         private set
 
@@ -228,17 +230,18 @@ class LookaheadAsrWorker(
         prevJob?.cancel()
         val cappedLookaheadMs = lookaheadSec.coerceIn(15, 3600) * 1000L
         val endMs = startMs + cappedLookaheadMs
+        val myGen = runGeneration.incrementAndGet()
         isRunning = true
 
         activeJob = scope.launch {
             // Always join the previous worker before touching native sherpa-onnx handles!
             prevJob?.cancelAndJoin()
             asrMutex.withLock {
-                if (!isActive || !isRunning) return@withLock
+                if (!isActive || !isRunning || runGeneration.get() != myGen) return@withLock
                 onStatus("running", "Loading $modelId (4 CPU threads)...")
                 val rec = ensureRecognizer(modelId, lang)
                 if (rec == null) {
-                    isRunning = false
+                    if (runGeneration.get() == myGen) isRunning = false
                     onStatus("error", "Failed to initialize sherpa-onnx recognizer.")
                     return@withLock
                 }
@@ -347,18 +350,24 @@ class LookaheadAsrWorker(
                             }
                         }
                         tmpFile.writeText(srt, Charsets.UTF_8)
-                        if (targetFile.exists()) targetFile.delete()
+                        // POSIX atomic rename replaces targetFile without deleting it first
                         if (!tmpFile.renameTo(targetFile)) {
                             tmpFile.copyTo(targetFile, overwrite = true)
                             tmpFile.delete()
                         }
                         ragIndex.indexChapterCues(bookId, chapterIndex, merged)
                     }
-                    onStatus("done", "Generated ${collected.size} new subtitle cues (merged offline).")
+                    if (isActive && isRunning && runGeneration.get() == myGen) {
+                        onStatus("done", "Generated ${collected.size} new subtitle cues (merged offline).")
+                    }
+                } catch (ce: kotlinx.coroutines.CancellationException) {
+                    throw ce
                 } catch (e: Exception) {
                     onStatus("error", "Transcription stopped: ${e.javaClass.simpleName}")
                 } finally {
-                    isRunning = false
+                    if (runGeneration.get() == myGen) {
+                        isRunning = false
+                    }
                 }
             }
         }

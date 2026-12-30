@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { computePageMatchTimestamp, formatTimecode } from '@vibeaudio/core';
 import { BookOpen, Check, Download, Loader2, Trash2 } from 'lucide-react';
 import { isAndroidNative } from '../../adapters/capacitor-native-adapter.ts';
@@ -40,6 +40,11 @@ export function ChaptersDocsSheet() {
   const [tab, setTab] = useState<'chapters' | 'files' | 'match'>(
     sheetSubTab === 'files' ? 'files' : sheetSubTab === 'match' ? 'match' : 'chapters'
   );
+  useEffect(() => {
+    if (sheetSubTab === 'chapters' || sheetSubTab === 'files' || sheetSubTab === 'match') {
+      setTab(sheetSubTab);
+    }
+  }, [sheetSubTab]);
   const [search, setSearch] = useState('');
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
   const [includeBookmarked, setIncludeBookmarked] = useState(false); // Unchecked safety default!
@@ -270,7 +275,7 @@ export function ChaptersDocsSheet() {
                     );
                     setDeleteConfirmOpen(false);
                   }}
-                  className="h-11 flex-1 rounded-full bg-[#B4382A] text-[12.5px] font-semibold text-[#FAF6EE]"
+                  className="h-11 flex-1 rounded-full bg-[var(--danger)] text-[12.5px] font-semibold text-[var(--danger-ink)]"
                 >
                   Confirm Delete
                 </button>

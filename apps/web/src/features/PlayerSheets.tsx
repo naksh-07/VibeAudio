@@ -1,7 +1,31 @@
-import { lazy, Suspense, useEffect } from 'react';
+import { Component, lazy, Suspense, useEffect, useRef, type ReactNode } from 'react';
 import { motion, useDragControls } from 'framer-motion';
 import { X } from 'lucide-react';
 import { useVibeStore, type SheetKind } from '../stores/useVibeStore.ts';
+
+class SheetErrorBoundary extends Component<{ onClose: () => void; children: ReactNode }, { error: string | null }> {
+  state = { error: null as string | null };
+  static getDerivedStateFromError(err: Error) {
+    return { error: err.message || 'Could not display this panel' };
+  }
+  render() {
+    if (this.state.error) {
+      return (
+        <div className="flex flex-col items-center gap-3 py-10 text-center">
+          <p className="text-[13px] text-[var(--ink-secondary)]">{this.state.error}</p>
+          <button
+            type="button"
+            onClick={() => { this.setState({ error: null }); this.props.onClose(); }}
+            className="min-h-[44px] rounded-full bg-[var(--accent)] px-5 text-[13px] font-semibold text-[var(--accent-ink)]"
+          >
+            Close
+          </button>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
 
 const AudioStudioSheet = lazy(() => import('./sheets/AudioStudioSheet.tsx').then((m) => ({ default: m.AudioStudioSheet })));
 const BookDetailsSheet = lazy(() => import('./sheets/BookDetailsSheet.tsx').then((m) => ({ default: m.BookDetailsSheet })));
@@ -33,15 +57,11 @@ export function PlayerSheets() {
   const activeSheet = useVibeStore((s) => s.activeSheet);
   const closeSheet = useVibeStore((s) => s.closeSheet);
   const dragControls = useDragControls();
+  const dialogRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if (!activeSheet) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') closeSheet();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [activeSheet, closeSheet]);
+    if (activeSheet) dialogRef.current?.focus();
+  }, [activeSheet]);
 
   if (!activeSheet) return null;
   const meta = SHEET_META[activeSheet];
@@ -59,6 +79,8 @@ export function PlayerSheets() {
       />
 
       <motion.div
+        ref={dialogRef}
+        tabIndex={-1}
         role="dialog"
         aria-modal="true"
         aria-label={meta.title}
@@ -95,7 +117,7 @@ export function PlayerSheets() {
               type="button"
               onPointerDown={(e) => e.stopPropagation()}
               onClick={closeSheet}
-              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[var(--surface-sunken)] text-[var(--ink-secondary)]"
+              className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-[var(--surface-sunken)] text-[var(--ink-secondary)]"
               aria-label={`Close ${meta.title}`}
             >
               <X className="h-4.5 w-4.5 shrink-0" />
@@ -104,20 +126,22 @@ export function PlayerSheets() {
         </div>
 
         <div className="no-scrollbar flex-1 overflow-y-auto pb-4">
-          <Suspense fallback={<p className="py-10 text-center text-[13px] text-[var(--ink-tertiary)]">Loading…</p>}>
-            {activeSheet === 'audio' && <AudioStudioSheet />}
-            {activeSheet === 'sleep' && <SleepGesturesSheet />}
-            {activeSheet === 'subai' && <SubtitlesAiSheet />}
-            {activeSheet === 'mark' && <BookmarkQuoteSheet />}
-            {activeSheet === 'characters' && <CharactersSheet />}
-            {activeSheet === 'history' && <HistoryRescueSheet />}
-            {activeSheet === 'chapters' && <ChaptersDocsSheet />}
-            {activeSheet === 'details' && <BookDetailsSheet />}
-            {activeSheet === 'models' && <ModelPacksSheet />}
-            {activeSheet === 'opus' && <PowerToolsSheet mode="opus" />}
-            {activeSheet === 'integrations' && <PowerToolsSheet mode="integrations" />}
-            {activeSheet === 'backup' && <PowerToolsSheet mode="backup" />}
-          </Suspense>
+          <SheetErrorBoundary onClose={closeSheet}>
+            <Suspense fallback={<p className="py-10 text-center text-[13px] text-[var(--ink-tertiary)]">Loading…</p>}>
+              {activeSheet === 'audio' && <AudioStudioSheet />}
+              {activeSheet === 'sleep' && <SleepGesturesSheet />}
+              {activeSheet === 'subai' && <SubtitlesAiSheet />}
+              {activeSheet === 'mark' && <BookmarkQuoteSheet />}
+              {activeSheet === 'characters' && <CharactersSheet />}
+              {activeSheet === 'history' && <HistoryRescueSheet />}
+              {activeSheet === 'chapters' && <ChaptersDocsSheet />}
+              {activeSheet === 'details' && <BookDetailsSheet />}
+              {activeSheet === 'models' && <ModelPacksSheet />}
+              {activeSheet === 'opus' && <PowerToolsSheet mode="opus" />}
+              {activeSheet === 'integrations' && <PowerToolsSheet mode="integrations" />}
+              {activeSheet === 'backup' && <PowerToolsSheet mode="backup" />}
+            </Suspense>
+          </SheetErrorBoundary>
         </div>
       </motion.div>
     </div>

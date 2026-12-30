@@ -18,23 +18,25 @@ function utf8ToBase64(raw: string): string {
   return btoa(bin);
 }
 
-function resolveHref(baseUrl: string, href?: string | null): string | undefined {
+function resolveHref(baseUrl: string, href?: string | null, allowLanHttp = false): string | undefined {
   if (!href) return undefined;
   try {
     const resolved = new URL(href.trim(), baseUrl);
-    if (resolved.protocol !== 'https:' && resolved.protocol !== 'http:') return undefined;
+    if (!isValidServerUrl(resolved.toString(), allowLanHttp)) return undefined;
     return resolved.toString();
   } catch {
     return undefined;
   }
 }
 
+const MAX_OPDS_BYTES = 5 * 1024 * 1024;
+
 function firstChildLocal(parent: Element, localName: string): Element | undefined {
   return Array.from(parent.getElementsByTagName('*')).find((el) => el.localName === localName);
 }
 
 /** Parses OPDS 1.2 Atom XML feed (handles default & `atom:` namespaces cleanly). */
-export function parseOpds1Xml(xml: string, baseUrl: string): OpdsEntry[] {
+export function parseOpds1Xml(xml: string, baseUrl: string, allowLanHttp = false): OpdsEntry[] {
   if (!xml?.trim()) return [];
   const doc = new DOMParser().parseFromString(xml, 'application/xml');
   if (doc.querySelector('parsererror')) return [];
@@ -55,10 +57,10 @@ export function parseOpds1Xml(xml: string, baseUrl: string): OpdsEntry[] {
       const href = l.getAttribute('href');
       if (!href) continue;
       if (!coverUrl && (rel.includes('image') || type.startsWith('image/'))) {
-        coverUrl = resolveHref(baseUrl, href);
+        coverUrl = resolveHref(baseUrl, href, allowLanHttp);
       }
       if (!downloadUrl && (rel.includes('acquisition') || type.startsWith('audio/'))) {
-        downloadUrl = resolveHref(baseUrl, href);
+        downloadUrl = resolveHref(baseUrl, href, allowLanHttp);
         mimeType = l.getAttribute('type') || undefined;
       }
     }
@@ -67,7 +69,7 @@ export function parseOpds1Xml(xml: string, baseUrl: string): OpdsEntry[] {
 }
 
 /** Parses OPDS 2.0 JSON catalog publication entries. */
-export function parseOpds2Json(raw: unknown, baseUrl: string): OpdsEntry[] {
+export function parseOpds2Json(raw: unknown, baseUrl: string, allowLanHttp = false): OpdsEntry[] {
   const obj = raw as {
     publications?: Array<{
       metadata?: { identifier?: string; title?: string; author?: { name?: string } | Array<{ name?: string }>; description?: string };
@@ -92,8 +94,8 @@ export function parseOpds2Json(raw: unknown, baseUrl: string): OpdsEntry[] {
       title: meta.title || `Item ${idx + 1}`,
       author,
       summary: meta.description,
-      coverUrl: resolveHref(baseUrl, p.images?.[0]?.href),
-      downloadUrl: resolveHref(baseUrl, acq?.href),
+      coverUrl: resolveHref(baseUrl, p.images?.[0]?.href, allowLanHttp),
+      downloadUrl: resolveHref(baseUrl, acq?.href, allowLanHttp),
       mimeType: acq?.type
     };
   });
@@ -116,13 +118,16 @@ export async function fetchOpdsFeed(cfg: RemoteServerConfig, token?: string): Pr
   }
   if (!res.ok) throw new Error(`OPDS feed failed (HTTP ${res.status})`);
   const ct = (res.headers.get('Content-Type') || '').toLowerCase();
+  const len = Number(res.headers.get('Content-Length') || '0');
+  if (Number.isFinite(len) && len > MAX_OPDS_BYTES) throw new Error('OPDS feed too large');
   const text = await res.text();
+  if (text.length > MAX_OPDS_BYTES) throw new Error('OPDS feed too large');
   if (ct.includes('json') || text.trim().startsWith('{')) {
     try {
-      return parseOpds2Json(JSON.parse(text), url);
+      return parseOpds2Json(JSON.parse(text), url, cfg.allowLanHttp);
     } catch {
       throw new Error('OPDS server returned invalid JSON');
     }
   }
-  return parseOpds1Xml(text, url);
+  return parseOpds1Xml(text, url, cfg.allowLanHttp);
 }

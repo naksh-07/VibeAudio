@@ -1,14 +1,16 @@
-import type {
-  BackupPayload,
-  BookmarkItem,
-  BookProgress,
-  CharacterEntry,
-  EbookDocument,
-  EbookSyncMap,
-  HistoryJumpEntry,
-  ListeningSession,
-  PerBookRules,
-  RemoteServerConfig
+import {
+  formatSrt,
+  parseSrt,
+  type BackupPayload,
+  type BookmarkItem,
+  type BookProgress,
+  type CharacterEntry,
+  type EbookDocument,
+  type EbookSyncMap,
+  type HistoryJumpEntry,
+  type ListeningSession,
+  type PerBookRules,
+  type RemoteServerConfig
 } from '@vibeaudio/core';
 import { db, getSetting, setSetting, type SubtitleTrackRecord } from './local-db.ts';
 
@@ -30,11 +32,12 @@ function isPrivateLanHost(hostname: string): boolean {
   if (h === '[::1]' || h === '::1') return true;
   const v4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(h);
   if (v4) {
-    const [a, b] = [Number(v4[1]), Number(v4[2])];
+    const octs = [Number(v4[1]), Number(v4[2]), Number(v4[3]), Number(v4[4])];
+    if (octs.some((o) => !Number.isInteger(o) || o < 0 || o > 255)) return false;
+    const [a, b] = octs;
     return (
       a === 10 ||
       a === 127 ||
-      (a === 169 && b === 254) ||
       (a === 172 && b >= 16 && b <= 31) ||
       (a === 192 && b === 168)
     );
@@ -155,7 +158,7 @@ export async function pushProgressToCloud(progress: BookProgress): Promise<{ ok:
       await db.syncQueue.delete(`progress:${progress.bookId}`);
       return { ok: true, status: res.status };
     }
-    if (res.status !== 401 && res.status !== 403 && res.status !== 400) {
+    if (res.status !== 400) {
       await db.syncQueue.put({
         id: `progress:${progress.bookId}`,
         kind: 'progress',
@@ -242,7 +245,7 @@ export async function pushAnnotationsToCloud(
       await db.syncQueue.delete(`annotations:${bookId}`);
       return { ok: true, status: res.status };
     }
-    if (res.status !== 400 && res.status !== 401 && res.status !== 403) {
+    if (res.status !== 400) {
       await enqueue();
     }
     return { ok: false, status: res.status };
@@ -278,37 +281,42 @@ export async function pushSessionsToCloud(sessions: ListeningSession[]): Promise
 
 export async function pullSessionsFromCloud(): Promise<ListeningSession[]> {
   const res = await authedFetch('/v1/sessions');
-  if (!res.ok) return [];
-  const data = (await res.json()) as { sessions?: ListeningSession[] };
-  return Array.isArray(data.sessions) ? data.sessions : [];
+  if (!res.ok) throw new Error(`Sessions pull failed (${res.status})`);
+  const data = (await res.json()) as { sessions?: unknown[] };
+  return Array.isArray(data.sessions) ? data.sessions.filter(isValidSessionRow) : [];
 }
 
-export async function flushSyncQueue(): Promise<{ flushed: number; authFailed: boolean }> {
+export async function flushSyncQueue(): Promise<{ flushed: number; authFailed: boolean; transientError: boolean }> {
   const { passkey } = await getSyncConfig();
   if (!passkey || (typeof navigator !== 'undefined' && !navigator.onLine)) {
-    return { flushed: 0, authFailed: false };
+    return { flushed: 0, authFailed: false, transientError: true };
   }
   const items = await db.syncQueue.toArray();
   let flushed = 0;
+  let transientError = false;
   for (const item of items) {
     if (item.kind === 'progress') {
       const res = await pushProgressToCloud(item.payload as BookProgress);
       if (res.ok) flushed += 1;
-      else if (res.status === 401 || res.status === 403 || res.status === 503) {
-        return { flushed, authFailed: true };
+      else if (res.status === 401 || res.status === 403) {
+        return { flushed, authFailed: true, transientError: false };
+      } else {
+        transientError = true;
       }
     } else if (item.kind === 'annotations') {
       const data = item.payload as { bookId: string; bookmarks: BookmarkItem[]; characters: CharacterEntry[] };
       if (data?.bookId) {
         const res = await pushAnnotationsToCloud(data.bookId, data.bookmarks || [], data.characters || []);
         if (res.ok) flushed += 1;
-        else if (res.status === 401 || res.status === 403 || res.status === 503) {
-          return { flushed, authFailed: true };
+        else if (res.status === 401 || res.status === 403) {
+          return { flushed, authFailed: true, transientError: false };
+        } else {
+          transientError = true;
         }
       }
     }
   }
-  return { flushed, authFailed: false };
+  return { flushed, authFailed: false, transientError };
 }
 
 export async function buildPortableBackup(): Promise<BackupPayload> {
@@ -343,7 +351,7 @@ export async function buildPortableBackup(): Promise<BackupPayload> {
       bookId: s.bookId,
       chapterIndex: s.chapterIndex,
       lang: s.lang,
-      srtText: s.cues.map((c) => `${c.index}\n${c.startMs}-->${c.endMs}\n${c.text}`).join('\n\n'),
+      srtText: formatSrt(s.cues),
       updatedAt: s.updatedAt
     })),
     ebooks,
@@ -371,7 +379,23 @@ function isValidCharacterRow(row: unknown): row is CharacterEntry {
 }
 
 function isValidSessionRow(row: unknown): row is ListeningSession {
-  return isRecord(row) && typeof row.id === 'string' && typeof row.bookId === 'string' && typeof row.listenedMs === 'number';
+  return isRecord(row) && typeof row.id === 'string' && typeof row.bookId === 'string' && typeof row.listenedMs === 'number' && Number.isFinite(row.listenedMs);
+}
+
+function rowTimestamp(row: { updatedAt?: string | null; deletedAt?: string | null; createdAt?: string | null }): number {
+  return Date.parse(row.updatedAt || row.deletedAt || row.createdAt || '') || 0;
+}
+
+export function shouldApplyAnnotationRow(
+  existing: { updatedAt?: string | null; deletedAt?: string | null; createdAt?: string | null } | undefined,
+  incoming: { updatedAt?: string | null; deletedAt?: string | null; createdAt?: string | null }
+): boolean {
+  if (!existing) return true;
+  const exTs = rowTimestamp(existing);
+  const inTs = rowTimestamp(incoming);
+  if (inTs !== exTs) return inTs > exTs;
+  // Tie-break: tombstone wins so deletions don't resurrect
+  return Boolean(incoming.deletedAt) && !existing.deletedAt;
 }
 
 export async function restorePortableBackup(
@@ -388,10 +412,21 @@ export async function restorePortableBackup(
 
   await db.transaction(
     'rw',
-    [db.progress, db.bookmarks, db.characters, db.sessions, db.bookRules, db.subtitles, db.ebooks, db.ebookSyncMaps, db.history, db.servers, db.settings],
+    [db.progress, db.bookmarks, db.characters, db.sessions, db.bookRules, db.subtitles, db.ebooks, db.ebookSyncMaps, db.history, db.servers, db.syncQueue, db.settings],
     async () => {
       if (mode === 'replace') {
-        await Promise.all([db.progress.clear(), db.bookmarks.clear(), db.characters.clear(), db.sessions.clear(), db.bookRules.clear()]);
+        await Promise.all([
+          db.progress.clear(),
+          db.bookmarks.clear(),
+          db.characters.clear(),
+          db.sessions.clear(),
+          db.bookRules.clear(),
+          db.subtitles.clear(),
+          db.ebooks.clear(),
+          db.ebookSyncMaps.clear(),
+          db.history.clear(),
+          db.syncQueue.clear()
+        ]);
       }
       if (progRows.length) {
         if (mode === 'merge') {
@@ -405,9 +440,46 @@ export async function restorePortableBackup(
           await db.progress.bulkPut(progRows);
         }
       }
-      if (bmRows.length) await db.bookmarks.bulkPut(bmRows);
-      if (chRows.length) await db.characters.bulkPut(chRows);
-      if (sessRows.length) await db.sessions.bulkPut(sessRows);
+      if (bmRows.length) {
+        if (mode === 'merge') {
+          for (const row of bmRows) {
+            const cur = await db.bookmarks.get(row.id);
+            if (shouldApplyAnnotationRow(cur, row)) await db.bookmarks.put(row);
+          }
+        } else {
+          await db.bookmarks.bulkPut(bmRows);
+        }
+      }
+      if (chRows.length) {
+        if (mode === 'merge') {
+          for (const row of chRows) {
+            const cur = await db.characters.get(row.id);
+            if (shouldApplyAnnotationRow(cur, row)) await db.characters.put(row);
+          }
+        } else {
+          await db.characters.bulkPut(chRows);
+        }
+      }
+      if (sessRows.length) {
+        if (mode === 'merge') {
+          for (const row of sessRows) {
+            const cur = await db.sessions.get(row.id);
+            if (!cur) {
+              await db.sessions.put(row);
+            } else {
+              await db.sessions.put({
+                ...row,
+                listenedMs: Math.max(cur.listenedMs, row.listenedMs),
+                savedBySpeedMs: Math.max(cur.savedBySpeedMs ?? 0, row.savedBySpeedMs ?? 0),
+                savedBySilenceMs: Math.max(cur.savedBySilenceMs ?? 0, row.savedBySilenceMs ?? 0),
+                updatedAt: rowTimestamp(row) >= rowTimestamp(cur) ? row.updatedAt : cur.updatedAt
+              });
+            }
+          }
+        } else {
+          await db.sessions.bulkPut(sessRows);
+        }
+      }
       if (Array.isArray(payload.bookRules)) {
         const rules = payload.bookRules.filter((r): r is PerBookRules => isRecord(r) && typeof r.bookId === 'string');
         if (rules.length) await db.bookRules.bulkPut(rules);
@@ -426,20 +498,31 @@ export async function restorePortableBackup(
       }
       if (Array.isArray(payload.servers)) {
         const srvs = payload.servers.filter((s): s is RemoteServerConfig => isRecord(s) && typeof s.id === 'string' && typeof s.baseUrl === 'string' && isValidServerUrl(s.baseUrl, Boolean(s.allowLanHttp)));
-        if (srvs.length) await db.servers.bulkPut(srvs);
+        const existingTokensRow = await db.settings.get('serverTokens');
+        const tokensMap = existingTokensRow && isRecord(existingTokensRow.value) ? { ...(existingTokensRow.value as Record<string, string>) } : {};
+        let tokensChanged = false;
+        for (const srv of srvs) {
+          const cur = await db.servers.get(srv.id);
+          if (cur) {
+            const curOrigin = (() => { try { return new URL(cur.baseUrl).origin; } catch { return ''; } })();
+            const nextOrigin = (() => { try { return new URL(srv.baseUrl).origin; } catch { return ''; } })();
+            const endpointChanged = curOrigin !== nextOrigin || (!cur.allowLanHttp && Boolean(srv.allowLanHttp));
+            // Prevent backup-import credential exfiltration: never overwrite existing server endpoint onto victim's token
+            if (mode === 'merge' && endpointChanged) continue;
+            if (endpointChanged && srv.id in tokensMap) {
+              delete tokensMap[srv.id];
+              tokensChanged = true;
+            }
+          }
+          await db.servers.put(srv);
+        }
+        if (tokensChanged) await db.settings.put({ key: 'serverTokens', value: tokensMap });
       }
       if (Array.isArray(payload.subtitles)) {
         const subs: SubtitleTrackRecord[] = [];
         for (const s of payload.subtitles) {
           if (!isRecord(s) || typeof s.key !== 'string' || typeof s.srtText !== 'string') continue;
-          const cues = s.srtText.split(/\n\n+/).map((block, i) => {
-            const lines = block.split('\n');
-            const times = (lines[1] || '').split('-->');
-            const startMs = Number(times[0]) || 0;
-            const endMs = Number(times[1]) || startMs;
-            const text = lines.slice(2).join('\n').trim();
-            return text ? { index: i + 1, startMs, endMs, text } : null;
-          }).filter((x): x is { index: number; startMs: number; endMs: number; text: string } => x !== null);
+          const cues = parseSrt(s.srtText);
           if (cues.length) {
             subs.push({ key: s.key, bookId: String(s.bookId || ''), chapterIndex: Number(s.chapterIndex) || 0, lang: String(s.lang || 'auto'), source: 'imported', cues, updatedAt: String(s.updatedAt || new Date().toISOString()) });
           }

@@ -88,7 +88,7 @@ function parseNeroChpl(view: DataView, start: number, end: number, totalDuration
   const version = view.getUint8(start);
   const countOffset = version === 1 ? start + 8 : start + 4;
   if (countOffset + 1 > end) return [];
-  const count = version === 1 ? view.getUint8(countOffset) : view.getUint8(countOffset);
+  const count = view.getUint8(countOffset);
   let pos = countOffset + 1;
   const decoder = new TextDecoder('utf-8', { fatal: false });
   const rawEntries: Array<{ startMs: number; title: string }> = [];
@@ -104,7 +104,7 @@ function parseNeroChpl(view: DataView, start: number, end: number, totalDuration
     pos += titleLen;
     rawEntries.push({
       startMs: Math.max(0, Math.round(start100ns / 10_000)),
-      title: decoder.decode(titleBytes).trim() || `Chapter ${i + 1}`
+      title: decoder.decode(titleBytes).replace(/\0+$/, '').trim() || `Chapter ${i + 1}`
     });
   }
 
@@ -123,7 +123,8 @@ function parseNeroChpl(view: DataView, start: number, end: number, totalDuration
 function parseMvhdDurationMs(view: DataView, start: number, end: number): number {
   if (start + 20 > end) return 0;
   const version = view.getUint8(start);
-  if (version === 1 && start + 32 <= end) {
+  if (version === 1) {
+    if (start + 32 > end) return 0;
     const timescale = view.getUint32(start + 20, false);
     const dur = view.getUint32(start + 24, false) * 0x100000000 + view.getUint32(start + 28, false);
     return timescale > 0 ? (dur / timescale) * 1000 : 0;
@@ -172,7 +173,7 @@ export async function extractM4bChapters(file: Blob, knownDurationMs = 0): Promi
     const MAX_MOOV_BYTES = 16 * 1024 * 1024;
     while (offset < file.size) {
       const box = await readBoxHeader(file, offset);
-      if (!box || box.boxSize < box.headerSize) break;
+      if (!box || box.boxSize < box.headerSize || offset + box.boxSize > file.size) break;
       if (box.type === 'moov') {
         if (box.boxSize > MAX_MOOV_BYTES) return [];
         const moovBuf = await file.slice(offset + box.headerSize, offset + box.boxSize).arrayBuffer();
@@ -201,7 +202,7 @@ export async function extractM4bChapters(file: Blob, knownDurationMs = 0): Promi
 export async function parseLocalFilesToBook(
   files: File[],
   folderLabel?: string
-): Promise<{ book: AudiobookItem; blobs: Record<string, Blob> } | null> {
+): Promise<{ book: AudiobookItem; blobs: Record<string, Blob>; blobSlotByChapterUrl: Record<string, string> } | null> {
   const audioFiles = files.filter((f) => isAudioFilename(f.name)).sort((a, b) => naturalCompare(a.name, b.name));
   if (!audioFiles.length) return null;
 
@@ -211,9 +212,12 @@ export async function parseLocalFilesToBook(
   let cover = '';
   let durationMs = 0;
   const blobs: Record<string, Blob> = {};
+  const blobSlotByChapterUrl: Record<string, string> = {};
   const registerBlob = (key: string, blob: Blob): string => {
     blobs[key] = blob;
-    return URL.createObjectURL(blob);
+    const url = URL.createObjectURL(blob);
+    blobSlotByChapterUrl[url] = key;
+    return url;
   };
 
   let embeddedOverDriveXml = '';
@@ -395,6 +399,7 @@ export async function parseLocalFilesToBook(
       chapters,
       addedAt: new Date().toISOString()
     },
-    blobs
+    blobs,
+    blobSlotByChapterUrl
   };
 }

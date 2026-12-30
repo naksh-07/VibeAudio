@@ -12,13 +12,15 @@ function parseFlexibleTimeMs(raw: string): number {
   const cleaned = raw.trim().replace(',', '.');
   const parts = cleaned.split(':').map((p) => Number(p));
   if (parts.some((n) => !Number.isFinite(n))) return 0;
+  let ms = 0;
   if (parts.length === 3) {
-    return Math.round((parts[0] * 3600 + parts[1] * 60 + parts[2]) * 1000);
+    ms = Math.round((parts[0] * 3600 + parts[1] * 60 + parts[2]) * 1000);
+  } else if (parts.length === 2) {
+    ms = Math.round((parts[0] * 60 + parts[1]) * 1000);
+  } else {
+    ms = Math.round((parts[0] || 0) * 1000);
   }
-  if (parts.length === 2) {
-    return Math.round((parts[0] * 60 + parts[1]) * 1000);
-  }
-  return Math.round((parts[0] || 0) * 1000);
+  return Math.max(0, ms);
 }
 
 /** Parses `.cue` sheet chapter tracks (MM:SS:FF at 75 frames/sec), preserving multi-file `FILE` directives. */
@@ -32,7 +34,7 @@ export function parseCueSheet(raw: string): ParsedChapterMarker[] {
 
   for (const line of lines) {
     const trimmed = line.trim();
-    const fileMatch = /^FILE\s+"?(.+?)"?(?:\s+(?:MP3|WAVE|AIFF|BINARY|MOTOROLA))?$/i.exec(trimmed);
+    const fileMatch = /^FILE\s+"?(.+?)"?(?:\s+(?:MP3|WAVE|WAV|AIFF|FLAC|OGG|M4B|MP4|BINARY|MOTOROLA))?$/i.exec(trimmed);
     if (fileMatch) {
       currentFile = fileMatch[1].trim();
       continue;
@@ -64,17 +66,21 @@ export function parseCueSheet(raw: string): ParsedChapterMarker[] {
     }
   }
   for (let i = 0; i < out.length - 1; i += 1) {
-    if (out[i].fileName === out[i + 1].fileName) {
+    if ((out[i].fileName || '').toLowerCase() === (out[i + 1].fileName || '').toLowerCase()) {
       out[i].durationMs = Math.max(0, out[i + 1].startMs - out[i].startMs);
     }
   }
   return out;
 }
 
+function safeCodePoint(code: number): string {
+  return Number.isFinite(code) && code >= 0 && code <= 0x10ffff ? String.fromCodePoint(code) : '';
+}
+
 function unescapeXml(s: string): string {
   return s
-    .replace(/&#x([0-9a-fA-F]+);/g, (_, hex) => String.fromCodePoint(parseInt(hex, 16)))
-    .replace(/&#(\d+);/g, (_, dec) => String.fromCodePoint(parseInt(dec, 10)))
+    .replace(/&#x([0-9a-fA-F]+);/g, (_, hex) => safeCodePoint(parseInt(hex, 16)))
+    .replace(/&#(\d+);/g, (_, dec) => safeCodePoint(parseInt(dec, 10)))
     .replace(/&lt;/g, '<')
     .replace(/&gt;/g, '>')
     .replace(/&quot;/g, '"')
@@ -94,7 +100,10 @@ function escapeXml(s: string): string {
 function extractTagValue(block: string, tag: string): string {
   const re = new RegExp(`<${tag}>([\\s\\S]*?)</${tag}>`, 'i');
   const m = re.exec(block);
-  return m ? unescapeXml(m[1].trim()) : '';
+  if (!m) return '';
+  const inner = m[1].trim();
+  const cdata = /^<!\[CDATA\[([\s\S]*?)\]\]>$/.exec(inner);
+  return cdata ? cdata[1].trim() : unescapeXml(inner);
 }
 
 /** Parses OverDrive ID3 `TXXX:OverDrive MediaMarkers` XML blocks. */
@@ -131,9 +140,17 @@ export function parseLibbyChapters(rawJson: string): ParsedChapterMarker[] {
     if (!Array.isArray(toc) || toc.length === 0) return [];
     const spineMap = new Map<string, number>();
     let offsetSec = 0;
+    const normPath = (p: string): string => {
+      const stripped = p.replace(/^\/+/, '').replace(/^\.\//, '');
+      try {
+        return decodeURIComponent(stripped);
+      } catch {
+        return stripped;
+      }
+    };
     if (Array.isArray(data.spine)) {
       for (const item of data.spine) {
-        if (item.path) spineMap.set(item.path, offsetSec);
+        if (item.path) spineMap.set(normPath(item.path), offsetSec);
         const dur = Number(item.duration);
         if (Number.isFinite(dur) && dur > 0) offsetSec += dur;
       }
@@ -141,14 +158,15 @@ export function parseLibbyChapters(rawJson: string): ParsedChapterMarker[] {
     const out: ParsedChapterMarker[] = toc.map((entry, idx) => {
       const rawPath = String(entry.path || '');
       const [filePart, hashPart] = rawPath.split('#');
-      const baseSec = spineMap.get(filePart) ?? 0;
+      const baseSec = spineMap.get(normPath(filePart)) ?? 0;
       let hashSec = 0;
       if (hashPart) {
-        if (hashPart.includes(':')) {
-          hashSec = parseFlexibleTimeMs(hashPart) / 1000;
+        const cleanedHash = hashPart.replace(/^t=/i, '');
+        if (cleanedHash.includes(':')) {
+          hashSec = parseFlexibleTimeMs(cleanedHash) / 1000;
         } else {
-          const parsed = Number(hashPart);
-          hashSec = Number.isFinite(parsed) ? parsed : 0;
+          const parsed = Number(cleanedHash);
+          hashSec = Number.isFinite(parsed) && parsed >= 0 ? parsed : 0;
         }
       }
       return {
@@ -157,6 +175,7 @@ export function parseLibbyChapters(rawJson: string): ParsedChapterMarker[] {
         sourceBadge: 'Libby'
       };
     });
+    out.sort((a, b) => a.startMs - b.startMs);
     for (let i = 0; i < out.length - 1; i += 1) {
       out[i].durationMs = Math.max(0, out[i + 1].startMs - out[i].startMs);
     }
@@ -244,6 +263,7 @@ export function parseSabpCharactersXml(xml: string, bookId: string): CharacterEn
 /** Serializes VibeAudio characters into exact SABP `characters.sabp.xml` format (4-space indent, CRLF). */
 export function serializeSabpCharactersXml(characters: CharacterEntry[]): string {
   const rows = characters
+    .filter((c) => !c.deletedAt)
     .map(
       (c) =>
         `    <character>\r\n` +

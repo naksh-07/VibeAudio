@@ -152,6 +152,7 @@ export function RulerScrubber({
         aria-valuemin={0}
         aria-valuemax={Math.round(safeDur / 1000)}
         aria-valuenow={Math.round(activeMs / 1000)}
+        aria-valuetext={`${formatTimecode(activeMs)} of ${formatTimecode(safeDur)}`}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
@@ -192,11 +193,11 @@ export function RulerScrubber({
         )}
 
         {/* Bookmark amber pin markers */}
-        {bookmarkPositionsMs.map((posMs, idx) => {
+        {bookmarkPositionsMs.map((posMs) => {
           const pinPct = Math.min(99, Math.max(1, (posMs / safeDur) * 100));
           return (
             <span
-              key={idx}
+              key={Math.round(posMs)}
               aria-hidden="true"
               className="pointer-events-none absolute top-0.5 h-2 w-2 -translate-x-1/2 rounded-full bg-[var(--warning)] shadow-sm ring-1 ring-[var(--canvas)]"
               style={{ left: `${pinPct}%` }}
@@ -205,7 +206,7 @@ export function RulerScrubber({
         })}
 
         {/* 48-tick ruler strip */}
-        <div className="pointer-events-none flex w-full items-center justify-between px-0.5">
+        <div aria-hidden="true" className="pointer-events-none flex w-full items-center justify-between px-0.5">
           {Array.from({ length: TOTAL_TICKS }).map((_, i) => {
             const tickPct = (i / (TOTAL_TICKS - 1)) * 100;
             const isMajor = i % 8 === 0;
@@ -227,6 +228,7 @@ export function RulerScrubber({
 
         {/* Luminous tall needle playhead */}
         <div
+          aria-hidden="true"
           className="pointer-events-none absolute top-1/2 -translate-x-1/2 -translate-y-1/2 transition-[height] duration-150"
           style={{ left: `${pct}%`, height: dragging ? '32px' : '24px' }}
         >
@@ -245,7 +247,7 @@ export function RulerScrubber({
         <button
           type="button"
           onClick={onCycleReadout}
-          className="min-h-[34px] rounded-full bg-[var(--surface-sunken)] px-3 py-1 text-[11px] font-semibold text-[var(--ink-secondary)] transition active:scale-95"
+          className="min-h-[40px] rounded-full bg-[var(--surface-sunken)] px-3.5 py-1.5 text-[11px] font-semibold text-[var(--ink-secondary)] transition active:scale-95"
           title="Tap to cycle Chapter left / Book left / % / Elapsed / Files"
         >
           {readoutText}
