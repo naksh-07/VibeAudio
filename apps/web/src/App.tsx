@@ -80,6 +80,8 @@ export function App() {
         s.setDriveModeOpen(false);
       } else if (s.activeSheet) {
         s.closeSheet();
+      } else if (s.playerTrayOpen) {
+        s.setPlayerTrayOpen(false);
       } else if (s.playerOpen) {
         s.setPlayerOpen(false);
       } else if (s.activeTab !== 'listen') {
@@ -104,6 +106,8 @@ export function App() {
         s.setDriveModeOpen(false);
       } else if (s.activeSheet) {
         s.closeSheet();
+      } else if (s.playerTrayOpen) {
+        s.setPlayerTrayOpen(false);
       } else if (s.playerOpen) {
         s.setPlayerOpen(false);
       }

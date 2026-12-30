@@ -15,6 +15,7 @@ interface RulerScrubberProps {
   skipIntroSec?: number;
   skipOutroSec?: number;
   disabled?: boolean;
+  includeSpeed?: boolean;
   onSeek: (ms: number) => void;
   onCycleReadout: () => void;
   onScrubbingChange?: (active: boolean) => void;
@@ -35,6 +36,7 @@ export function RulerScrubber({
   skipIntroSec = 0,
   skipOutroSec = 0,
   disabled = false,
+  includeSpeed = true,
   onSeek,
   onCycleReadout,
   onScrubbingChange
@@ -173,16 +175,20 @@ export function RulerScrubber({
     onScrubbingChange?.(false);
   };
 
-  const readoutText = formatProgressReadout({
-    mode: readoutMode,
-    positionMs: activeMs,
-    durationMs: safeDur,
-    chapterIndex,
-    totalChapters: chapterCount,
-    playbackSpeed,
-    bookElapsedMs,
-    bookTotalMs
-  });
+  const readoutText =
+    readoutMode === 'elapsed_total' && hasDuration
+      ? `of ${formatTimecode(safeDur)}`
+      : formatProgressReadout({
+          mode: readoutMode,
+          positionMs: activeMs,
+          durationMs: safeDur,
+          chapterIndex,
+          totalChapters: chapterCount,
+          playbackSpeed,
+          bookElapsedMs,
+          bookTotalMs,
+          includeSpeed
+        });
 
   return (
     <div className={`relative flex flex-col gap-1.5 select-none ${isDisabled ? 'opacity-50' : ''}`}>
@@ -285,11 +291,14 @@ export function RulerScrubber({
           })}
         </div>
 
-        {/* Luminous tall needle playhead */}
+        {/* Luminous tall needle playhead (GPU scaleY only, zero height reflow) */}
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute top-1/2 -translate-x-1/2 -translate-y-1/2 transition-[height] duration-150"
-          style={{ left: `${pct}%`, height: dragging ? '32px' : '24px' }}
+          className="pointer-events-none absolute top-1/2 h-[24px] -translate-x-1/2 -translate-y-1/2 transition-transform duration-150"
+          style={{
+            left: `${pct}%`,
+            transform: `scaleY(${dragging ? 1.33 : 1})`
+          }}
         >
           <div
             className="h-full w-[3.5px] rounded-full bg-[var(--accent)]"
@@ -300,14 +309,14 @@ export function RulerScrubber({
         </div>
       </div>
 
-      {/* Tap-toggle remaining time pill */}
+      {/* Tap-toggle remaining time pill (no duplicate elapsed timestamp) */}
       <div className="font-mono-num flex items-center justify-between text-[12px] font-medium text-[var(--ink-secondary)]">
         <span>{formatTimecode(activeMs)}</span>
         <button
           type="button"
           onClick={onCycleReadout}
-          className="min-h-[40px] rounded-full bg-[var(--surface-sunken)] px-3.5 py-1.5 text-[11px] font-semibold text-[var(--ink-secondary)] transition active:scale-95"
-          title="Tap to cycle Chapter left / Book left / % / Elapsed / Files"
+          className="min-h-[44px] rounded-full bg-[var(--surface-sunken)] px-3.5 text-[11.5px] font-semibold text-[var(--ink-secondary)] transition active:scale-95"
+          title="Tap to cycle Chapter left / Book left / % / Total / Files"
         >
           {readoutText}
         </button>

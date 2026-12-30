@@ -1,0 +1,161 @@
+import { useRef } from 'react';
+import { motion, useReducedMotion } from 'framer-motion';
+import type { AudiobookItem, SubtitleCue } from '@vibeaudio/core';
+import { ChevronRight } from 'lucide-react';
+import { HardcoverJacket } from '../../components/HardcoverJacket.tsx';
+import { LiveCaptionBand } from './LiveCaptionBand.tsx';
+import { STAGE_MORPH_SPRING, pickMotion } from './playerMotion.ts';
+
+interface PlayerHeroStageProps {
+  book: AudiobookItem;
+  chapterLabel: string;
+  isPlaying: boolean;
+  subtitleOverlayOpen: boolean;
+  cues: SubtitleCue[];
+  syncNudgeMs: number;
+  nudgeOpen: boolean;
+  controlsLocked: boolean;
+  scrubbing: boolean;
+  onWakeHud: () => void;
+  onOpenTray: () => void;
+  onOpenChapters: () => void;
+  onOpenTranscript: () => void;
+  onToggleNudge: () => void;
+  onNudge: (ms: number) => void;
+}
+
+/**
+ * Fixed-height GPU-layered Hero Stage (`min-h-0 flex-1`).
+ * Cross-fades full 3D hardcover <-> large 3-line editorial CC stage inside the exact same box
+ * with zero vertical reflow, zero cover overlap, and inline 36×52 micro-cover when CC is active.
+ */
+export function PlayerHeroStage({
+  book,
+  chapterLabel,
+  isPlaying,
+  subtitleOverlayOpen,
+  cues,
+  syncNudgeMs,
+  nudgeOpen,
+  controlsLocked,
+  scrubbing,
+  onWakeHud,
+  onOpenTray,
+  onOpenChapters,
+  onOpenTranscript,
+  onToggleNudge,
+  onNudge
+}: PlayerHeroStageProps) {
+  const reducedMotion = useReducedMotion();
+  const stageSpring = pickMotion(STAGE_MORPH_SPRING, reducedMotion);
+  const swipeStartRef = useRef<{ x: number; y: number } | null>(null);
+
+  return (
+    <div
+      className="relative z-10 mx-auto my-2 flex min-h-0 w-full max-w-[440px] flex-1 flex-col justify-between gap-3 overflow-hidden"
+      onPointerDown={(e) => {
+        if ((e.target as HTMLElement).closest('button')) return;
+        swipeStartRef.current = { x: e.clientX, y: e.clientY };
+        onWakeHud();
+      }}
+      onPointerUp={(e) => {
+        const start = swipeStartRef.current;
+        swipeStartRef.current = null;
+        if (!start || scrubbing || controlsLocked) return;
+        const dx = e.clientX - start.x;
+        const dy = e.clientY - start.y;
+        // Swipe up on empty stage opens ToolsTray; horizontal swipes intentionally ignored (edge-back safe)
+        if (dy < -64 && Math.abs(dy) > Math.abs(dx) * 1.4) {
+          onOpenTray();
+        }
+      }}
+      onPointerCancel={() => {
+        swipeStartRef.current = null;
+      }}
+    >
+      {/* Fixed GPU swap slot: Full 3D Hardcover OR Big 3-Line CC Stage */}
+      <div className="relative flex min-h-0 w-full flex-1 items-center justify-center overflow-hidden">
+        <motion.div
+          animate={{
+            opacity: subtitleOverlayOpen ? 0 : 1,
+            scale: subtitleOverlayOpen ? 0.88 : isPlaying ? 1 : 0.94
+          }}
+          transition={stageSpring}
+          style={{ pointerEvents: subtitleOverlayOpen ? 'none' : 'auto' }}
+          aria-hidden={subtitleOverlayOpen || undefined}
+          className="absolute inset-0 flex items-center justify-center"
+        >
+          <HardcoverJacket
+            layoutId={subtitleOverlayOpen ? undefined : 'va-player-cover'}
+            src={book.cover}
+            title={book.title}
+            author={book.author}
+            size="player"
+            isLocal={book.sourceKind === 'local'}
+          />
+        </motion.div>
+
+        <motion.div
+          initial={false}
+          animate={{
+            opacity: subtitleOverlayOpen ? 1 : 0,
+            y: subtitleOverlayOpen ? 0 : 16
+          }}
+          transition={stageSpring}
+          style={{ pointerEvents: subtitleOverlayOpen ? 'auto' : 'none' }}
+          aria-hidden={!subtitleOverlayOpen || undefined}
+          className="absolute inset-0 flex items-center justify-center"
+        >
+          {subtitleOverlayOpen && (
+            <LiveCaptionBand
+              cues={cues}
+              syncNudgeMs={syncNudgeMs}
+              nudgeOpen={nudgeOpen}
+              onToggleNudge={onToggleNudge}
+              onNudge={onNudge}
+              onOpenTranscript={onOpenTranscript}
+            />
+          )}
+        </motion.div>
+      </div>
+
+      {/* Editorial Metadata Row (+ inline micro-cover when CC replaces the main jacket) */}
+      <div className="flex shrink-0 items-center gap-3 px-0.5 text-left">
+        {subtitleOverlayOpen && (
+          <button
+            type="button"
+            onClick={onOpenChapters}
+            className="shrink-0 overflow-hidden rounded-[8px] shadow-md transition active:scale-95"
+            aria-label="Show book chapters"
+          >
+            <img
+              src={book.cover || undefined}
+              alt=""
+              className="h-[52px] w-[36px] bg-[var(--surface-sunken)] object-cover"
+            />
+          </button>
+        )}
+        <div className="min-w-0 flex-1">
+          <motion.h1
+            layoutId="va-player-title"
+            className="font-display line-clamp-2 text-[22px] leading-[1.2] font-semibold text-[var(--ink-primary)]"
+          >
+            {book.title}
+          </motion.h1>
+          <div className="mt-1 flex min-w-0 items-center gap-1.5 text-[13.5px] leading-[1.25] text-[var(--ink-secondary)]">
+            <span className="font-display truncate italic">{book.author}</span>
+            <span aria-hidden="true" className="shrink-0 text-[var(--ink-tertiary)]">·</span>
+            <button
+              type="button"
+              onClick={onOpenChapters}
+              className="inline-flex min-h-[32px] max-w-[48%] shrink-0 items-center gap-0.5 font-medium text-[var(--accent)] transition active:opacity-70"
+            >
+              <span className="truncate">{chapterLabel}</span>
+              <ChevronRight className="h-3.5 w-3.5 shrink-0" />
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

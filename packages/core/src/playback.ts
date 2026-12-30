@@ -207,14 +207,16 @@ export function formatProgressReadout(params: {
   playbackSpeed: number;
   bookElapsedMs?: number;
   bookTotalMs?: number;
+  includeSpeed?: boolean;
 }): string {
   const { mode, chapterIndex, totalChapters } = params;
+  const includeSpeed = params.includeSpeed !== false;
   const positionMs = Number.isFinite(params.positionMs) ? Math.max(0, params.positionMs) : 0;
   const durationMs = Number.isFinite(params.durationMs) ? Math.max(0, params.durationMs) : 0;
   const safeChapter = Number.isFinite(chapterIndex) ? Math.max(0, Math.floor(chapterIndex)) : 0;
   const safeTotalCh = Number.isFinite(totalChapters) ? Math.max(1, Math.floor(totalChapters)) : 1;
   const speed = Number.isFinite(params.playbackSpeed) && params.playbackSpeed > 0 ? Math.max(0.5, Math.min(3, params.playbackSpeed)) : 1;
-  const speedSuffix = Math.abs(speed - 1) > 0.04 ? ` · ${speed.toFixed(2).replace(/\.?0+$/, '')}×` : '';
+  const speedSuffix = includeSpeed && Math.abs(speed - 1) > 0.04 ? ` · ${speed.toFixed(2).replace(/\.?0+$/, '')}×` : '';
 
   if (mode === 'files' || durationMs <= 0) {
     return `File ${safeChapter + 1} of ${safeTotalCh}${speedSuffix}`;

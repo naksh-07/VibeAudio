@@ -1,0 +1,79 @@
+import { motion, useReducedMotion, type DragControls } from 'framer-motion';
+import { ChevronDown, Lock, MoreHorizontal } from 'lucide-react';
+import { EFFECT_CALM_DIM, EFFECT_WAKE, pickMotion } from './playerMotion.ts';
+
+interface PlayerHeaderProps {
+  controlsLocked: boolean;
+  isDimmed: boolean;
+  dragControls: DragControls;
+  scrubbing: boolean;
+  onMinimize: () => void;
+  onUnlock: () => void;
+  onOpenDetails: () => void;
+}
+
+/**
+ * Keeps VibeAudio's signature round ceramic `.liquid-glass` top controls (v / conditional Lock / ...).
+ * Removes the duplicate `NOW LISTENING` pill and hides Lock until actually locked (also toggleable inside ToolsTray).
+ */
+export function PlayerHeader({
+  controlsLocked,
+  isDimmed,
+  dragControls,
+  scrubbing,
+  onMinimize,
+  onUnlock,
+  onOpenDetails
+}: PlayerHeaderProps) {
+  const reducedMotion = useReducedMotion();
+  const opacityTransition = pickMotion(isDimmed ? EFFECT_CALM_DIM : EFFECT_WAKE, reducedMotion);
+
+  return (
+    <div
+      className="relative z-10 mx-auto w-full max-w-[440px] shrink-0 touch-none"
+      onPointerDown={(e) => {
+        if (!scrubbing && !(e.target as HTMLElement).closest('button')) {
+          dragControls.start(e);
+        }
+      }}
+    >
+      <div className="mx-auto mb-2.5 h-[4px] w-10 rounded-full bg-[var(--ink-tertiary)]/35" />
+      <header className="flex items-center justify-between gap-2">
+        <motion.button
+          type="button"
+          onClick={onMinimize}
+          animate={{ opacity: isDimmed ? 0.5 : 1 }}
+          transition={opacityTransition}
+          className="liquid-glass flex h-12 w-12 items-center justify-center rounded-full text-[var(--ink-primary)] transition active:scale-90"
+          aria-label="Minimize player"
+        >
+          <ChevronDown className="h-5 w-5" />
+        </motion.button>
+
+        <div className="flex items-center gap-2">
+          {controlsLocked && (
+            <button
+              type="button"
+              onClick={onUnlock}
+              className="liquid-glass inline-flex h-12 items-center gap-1.5 rounded-full px-3.5 text-[12px] font-semibold text-[var(--accent)] ring-1 ring-[var(--accent)]/50 transition active:scale-95"
+              aria-label="Unlock seek controls"
+              aria-pressed="true"
+            >
+              <Lock className="h-4 w-4 shrink-0" /> Locked
+            </button>
+          )}
+          <motion.button
+            type="button"
+            onClick={onOpenDetails}
+            animate={{ opacity: isDimmed ? 0.5 : 1 }}
+            transition={opacityTransition}
+            className="liquid-glass flex h-12 w-12 items-center justify-center rounded-full text-[var(--ink-primary)] transition active:scale-90"
+            aria-label="Book details and metadata"
+          >
+            <MoreHorizontal className="h-5 w-5" />
+          </motion.button>
+        </div>
+      </header>
+    </div>
+  );
+}

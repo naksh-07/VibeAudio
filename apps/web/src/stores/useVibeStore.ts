@@ -113,6 +113,7 @@ interface VibeStoreState {
   blurEnabled: boolean;
   lockPortrait: boolean;
   playerOpen: boolean;
+  playerTrayOpen: boolean;
   driveModeOpen: boolean;
   readerOpen: boolean;
   activeSheet: SheetKind;
@@ -177,6 +178,7 @@ interface VibeStoreState {
   setBlurEnabled(enabled: boolean): void;
   setLockPortrait(locked: boolean): void;
   setPlayerOpen(open: boolean): void;
+  setPlayerTrayOpen(open: boolean): void;
   setDriveModeOpen(open: boolean): void;
   setReaderOpen(open: boolean): void;
   openSheet(sheet: Exclude<SheetKind, null>, subTab?: string): void;
@@ -538,6 +540,7 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
   blurEnabled: true,
   lockPortrait: true,
   playerOpen: false,
+  playerTrayOpen: false,
   driveModeOpen: false,
   readerOpen: false,
   activeSheet: null,
@@ -1515,7 +1518,11 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
   },
 
   setPlayerOpen(open) {
-    set({ playerOpen: open });
+    set(open ? { playerOpen: true } : { playerOpen: false, playerTrayOpen: false });
+  },
+
+  setPlayerTrayOpen(open) {
+    set({ playerTrayOpen: open });
   },
 
   setDriveModeOpen(open) {
