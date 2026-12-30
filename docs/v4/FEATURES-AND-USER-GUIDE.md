@@ -91,15 +91,15 @@ VibeAudio v4 uses a **4-tab floating navigation shell** ([`FloatingTabBar.tsx`](
 
 | Mode | Example Display |
 | --- | --- |
-| `chapter_left` | `-12:45 left · 1.5×` |
-| `book_left` | `-04:18:10 book · 1.5×` |
+| `chapter_left` | `12:45 left · 1.5×` *(speed omitted in `NowPlayingView` where the `Tools` handle displays live speed)* |
+| `book_left` | `04:18:10 book left · 1.5×` |
 | `percent` | `42% done · 1.5×` |
 | `elapsed_total` | `08:15 / 21:00 · 1.5×` |
 | `files` | `File 3 of 18 · 1.5×` |
 
-- **Transport Deck:** Previous Chapter, Rewind (**tap** `-skipBackSec` / **hold 480ms** `-skipBigBackSec`), Play/Pause with pulsing halo, Forward (**tap** `+skipForwardSec` / **hold 480ms** `+skipBigForwardSec`), Next Chapter.
-- **5-Pill Utility Strip:** `Studio` (shows live speed) · `Sleep` (shows remaining minutes or `End Ch`) · `CC` (shows subtitle language) · `Ask AI` · `Mark` (**tap** for instant bookmark / **hold 480ms** to open Bookmark & Quote editor).
-- **Footer Peek:** `Chapters · Files · Match` · `History` (50-event rescue log) · `Drive Mode`.
+- **Transport Deck:** Previous Chapter, Rewind (**tap** `-skipBackSec` / **hold 480ms** `-skipBigBackSec`), Play/Pause with radial halo, Forward (**tap** `+skipForwardSec` / **hold 480ms** `+skipBigForwardSec`), Next Chapter.
+- **4-Pill Ceramic Utility Strip:** `Sleep` (shows remaining minutes or `End Ch`) · `CC` (**1-Tap Smart Auto-CC**; shows subtitle language) · `Ask` · `Mark` (**tap** for instant bookmark / **hold 480ms** to open Bookmark & Quote editor).
+- **Tools Handle & Tray (`1× · Tools ▲`):** Opens `PlayerToolsTray` grouping `Studio` (`EQ · Voice Boost`), `Chapters` (`Files · Offline · Match`), `Read Ebook` (`Live ebook sync`), `Drive Mode` (`Big buttons · Awake`), `History`, `EN / हिंदी` audio switch, `Lock Seek`, and `Book Details`.
 
 ---
 
@@ -191,8 +191,12 @@ Read along live with synchronized audiobooks across English and Hindi editions:
 
 ## 9. Subtitles, On-Device AI & Model Manager
 
-### Live Transcript & Ask Book — [`SubtitlesAiSheet.tsx`](../../apps/web/src/features/sheets/SubtitlesAiSheet.tsx)
+### Live Transcript, 1-Tap Auto-CC & Ask Book — [`SubtitlesAiSheet.tsx`](../../apps/web/src/features/sheets/SubtitlesAiSheet.tsx) & [`LiveCaptionBand.tsx`](../../apps/web/src/features/player/LiveCaptionBand.tsx)
 
+- **1-Tap Smart Auto-CC (from `NowPlayingView` `CC` pill):**
+  - Checks cached native `.srt` first for instant display.
+  - Selects a ready language-aware on-device ASR pack (`indic-conformer-hi` for Hindi / `whisper-base-en-hi` for English), or displays a 1-tap speech pack download card right inside the player when no model is installed yet.
+  - Automatically downloads the current **cloud chapter** if it is not yet cached locally, then streams live lookahead captions directly inside `LiveCaptionBand` with inline `[ −0.25s | 0s | +0.25s | ✓ ]` sync nudge controls and chapter-switch auto-resume.
 - **Live Transcript (`.srt`) Tab:**
   - Import external `.srt` / `.vtt` subtitle files (up to 5 MB), or restore natively cached `.srt` tracks automatically.
   - **On-Device Lookahead ASR (`Generate +90s`):** Runs `sherpa-onnx` `v2.0.4` + Silero VAD locally on Android (`EN+HI`, `हिंदी`, `Small`, `Hinglish`), caching generated `.srt` files permanently on device.
