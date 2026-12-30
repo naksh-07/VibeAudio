@@ -647,12 +647,12 @@ export default function ImmersionReaderView() {
       />
 
       {/* Top Editorial Bar */}
-      <header className="flex shrink-0 items-center justify-between gap-2 border-b border-[var(--hairline)] px-3 py-2.5">
+      <header className="flex shrink-0 items-center justify-between gap-2 border-b border-[var(--hairline)] px-3 py-2">
         <button
           type="button"
           onClick={() => setReaderOpen(false)}
           aria-label="Close reader"
-          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[var(--surface-sunken)] text-[var(--ink-primary)]"
+          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[var(--surface-sunken)] text-[var(--ink-primary)]"
         >
           <ChevronDown className="h-5 w-5" />
         </button>
@@ -670,38 +670,40 @@ export default function ImmersionReaderView() {
           </p>
         </div>
 
-        <div className="flex shrink-0 items-center gap-1.5">
-          {docs.en && docs.hi && (
-            <div className="flex rounded-full bg-[var(--surface-sunken)] p-0.5" role="group" aria-label="Reader language">
-              {(['en', 'hi', 'both'] as const).map((m) => (
-                <button
-                  key={m}
-                  type="button"
-                  onClick={() => {
-                    setViewMode(m);
-                    if (m !== 'both') handleSwitchLang(m);
-                  }}
-                  className={`min-h-[38px] rounded-full px-2.5 text-[11px] font-bold transition ${
-                    viewMode === m
-                      ? 'bg-[var(--accent)] text-[var(--accent-ink)]'
-                      : 'text-[var(--ink-secondary)]'
-                  }`}
-                >
-                  {m === 'en' ? 'EN' : m === 'hi' ? 'हिंदी' : 'EN+HI'}
-                </button>
-              ))}
-            </div>
-          )}
-          <button
-            type="button"
-            onClick={() => setShowAa((v) => !v)}
-            aria-label="Typography settings"
-            className="font-display flex h-10 w-10 items-center justify-center rounded-full bg-[var(--surface-sunken)] text-[14px] font-semibold text-[var(--ink-primary)]"
-          >
-            Aa
-          </button>
-        </div>
+        <button
+          type="button"
+          onClick={() => setShowAa((v) => !v)}
+          aria-label="Typography settings"
+          className="font-display flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[var(--surface-sunken)] text-[14px] font-semibold text-[var(--ink-primary)]"
+        >
+          Aa
+        </button>
       </header>
+
+      {/* Symmetric bilingual language switcher sub-bar (keeps header centered on 360dp+) */}
+      {docs.en && docs.hi && (
+        <div className="flex shrink-0 justify-center border-b border-[var(--hairline)] px-4 py-1.5">
+          <div className="flex w-full max-w-[300px] rounded-full bg-[var(--surface-sunken)] p-1" role="group" aria-label="Reader language">
+            {(['en', 'hi', 'both'] as const).map((m) => (
+              <button
+                key={m}
+                type="button"
+                onClick={() => {
+                  setViewMode(m);
+                  if (m !== 'both') handleSwitchLang(m);
+                }}
+                className={`min-h-[38px] flex-1 rounded-full px-3 text-[11.5px] font-bold transition ${
+                  viewMode === m
+                    ? 'bg-[var(--accent)] text-[var(--accent-ink)]'
+                    : 'text-[var(--ink-secondary)]'
+                }`}
+              >
+                {m === 'en' ? 'EN' : m === 'hi' ? 'हिंदी' : 'EN+HI'}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Compact Aa Typography & Sync Popover */}
       {showAa && (

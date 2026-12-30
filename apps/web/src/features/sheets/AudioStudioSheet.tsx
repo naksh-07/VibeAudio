@@ -11,12 +11,34 @@ import { StudioEqualizer, SpeedRuler, VibeToggle } from '../../components/Studio
 import { VibeSelect } from '../../components/VibeSelect.tsx';
 import { useVibeStore } from '../../stores/useVibeStore.ts';
 
+function SpeedRulerLive({
+  speed,
+  savedAltSpeed,
+  onChange,
+  onSwap
+}: {
+  speed: number;
+  savedAltSpeed: number;
+  onChange: (sp: number) => void;
+  onSwap: () => void;
+}) {
+  const positionMs = useVibeStore((s) => s.positionMs);
+  const durationMs = useVibeStore((s) => s.durationMs);
+  return (
+    <SpeedRuler
+      speed={speed}
+      savedAltSpeed={savedAltSpeed}
+      remainingMs={Math.max(0, durationMs - positionMs)}
+      onChange={onChange}
+      onSwap={onSwap}
+    />
+  );
+}
+
 export function AudioStudioSheet() {
   const {
     sheetSubTab,
     currentBook,
-    positionMs,
-    durationMs,
     playbackSpeed,
     effects,
     bookRulesMap,
@@ -31,8 +53,6 @@ export function AudioStudioSheet() {
     useShallow((s) => ({
       sheetSubTab: s.sheetSubTab,
       currentBook: s.currentBook,
-      positionMs: s.positionMs,
-      durationMs: s.durationMs,
       playbackSpeed: s.playbackSpeed,
       effects: s.effects,
       bookRulesMap: s.bookRulesMap,
@@ -87,10 +107,9 @@ export function AudioStudioSheet() {
 
       {tab === 'voice' && (
         <div className="flex flex-col gap-3">
-          <SpeedRuler
+          <SpeedRulerLive
             speed={playbackSpeed}
             savedAltSpeed={effects.savedAltSpeed}
-            remainingMs={Math.max(0, durationMs - positionMs)}
             onChange={(sp) => setSpeed(sp)}
             onSwap={() => toggleSpeedSwap()}
           />
@@ -130,7 +149,7 @@ export function AudioStudioSheet() {
                 />
                 <span
                   aria-hidden="true"
-                  className="pointer-events-none absolute top-1/2 h-4 w-4 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-[var(--accent)] bg-[var(--surface-elevated)] shadow-sm"
+                  className="pointer-events-none absolute top-1/2 z-10 h-[20px] w-[20px] -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-[var(--accent)] bg-[var(--surface-elevated)] shadow-[0_2px_8px_rgba(0,0,0,0.25)]"
                   style={{ left: `${((effects.pitchSemitones + 6) / 12) * 100}%` }}
                 />
               </div>
@@ -226,7 +245,7 @@ export function AudioStudioSheet() {
                     setSavingPreset(false);
                   }
                 }}
-                className="h-8 rounded-full bg-[var(--accent)] px-3.5 text-[11.5px] font-semibold text-[var(--accent-ink)]"
+                className="h-10 rounded-full bg-[var(--accent)] px-4 text-[11.5px] font-semibold text-[var(--accent-ink)]"
               >
                 Save
               </button>
@@ -240,7 +259,7 @@ export function AudioStudioSheet() {
                 <button
                   type="button"
                   onClick={() => openSheet('models')}
-                  className="min-h-[36px] rounded-full bg-[var(--accent-soft)] px-3.5 text-[11.5px] font-semibold text-[var(--accent)]"
+                  className="min-h-[40px] rounded-full bg-[var(--accent-soft)] px-3.5 text-[11.5px] font-semibold text-[var(--accent)]"
                 >
                   Models
                 </button>
@@ -261,7 +280,7 @@ export function AudioStudioSheet() {
                       role="tab"
                       aria-selected={active}
                       onClick={() => setEffects({ denoiseMode: m.id })}
-                      className={`min-h-[36px] flex-1 rounded-full text-[11px] font-semibold transition ${
+                      className={`min-h-[42px] flex-1 rounded-full text-[11px] font-semibold transition ${
                         active
                           ? 'bg-[var(--accent)] text-[var(--accent-ink)] shadow-sm'
                           : 'text-[var(--ink-secondary)]'
@@ -323,7 +342,7 @@ export function AudioStudioSheet() {
                 />
                 <span
                   aria-hidden="true"
-                  className="pointer-events-none absolute top-1/2 h-4 w-4 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-[var(--accent)] bg-[var(--surface-elevated)] shadow-sm"
+                  className="pointer-events-none absolute top-1/2 z-10 h-[20px] w-[20px] -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-[var(--accent)] bg-[var(--surface-elevated)] shadow-[0_2px_8px_rgba(0,0,0,0.25)]"
                   style={{ left: `${((effects.balance + 1) / 2) * 100}%` }}
                 />
               </div>

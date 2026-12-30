@@ -3,6 +3,8 @@ import { Check, FolderTree, FolderPlus, LayoutGrid, List, MoreVertical, Search, 
 import { BookCard } from '../components/BookCard.tsx';
 import { VibeSelect } from '../components/VibeSelect.tsx';
 import { buildFallbackCoverSvg } from '../domain/cover-palette.ts';
+import { pushBackInterceptor } from '../domain/back-interceptor.ts';
+import { useDialogFocusTrap } from '../hooks/useDialogFocusTrap.ts';
 import { isAndroidNative } from '../adapters/capacitor-native-adapter.ts';
 import { useVibeStore } from '../stores/useVibeStore.ts';
 import { formatShortChapterLabel, type AudiobookItem } from '@vibeaudio/core';
@@ -33,6 +35,7 @@ export function LibraryView() {
   const setManualBookStatus = useVibeStore((s) => s.setManualBookStatus);
   const importLocalFiles = useVibeStore((s) => s.importLocalFiles);
   const pickAndScanSafFolder = useVibeStore((s) => s.pickAndScanSafFolder);
+  const showToast = useVibeStore((s) => s.showToast);
   const libraryIntent = useVibeStore((s) => s.libraryIntent);
   const consumeLibraryIntent = useVibeStore((s) => s.consumeLibraryIntent);
 
@@ -45,6 +48,8 @@ export function LibraryView() {
   const [menuBook, setMenuBook] = useState<AudiobookItem | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const menuDialogRef = useRef<HTMLDivElement>(null);
+  useDialogFocusTrap(Boolean(menuBook), menuDialogRef);
 
   useEffect(() => {
     if (!libraryIntent) return;
@@ -60,11 +65,18 @@ export function LibraryView() {
 
   useEffect(() => {
     if (!menuBook) return;
+    const removeBack = pushBackInterceptor(() => {
+      setMenuBook(null);
+      return true;
+    });
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') setMenuBook(null);
     };
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    return () => {
+      removeBack();
+      window.removeEventListener('keydown', onKey);
+    };
   }, [menuBook]);
 
   const books = useMemo(() => {
@@ -137,8 +149,15 @@ export function LibraryView() {
       style={{ paddingBottom: 'calc(196px + var(--safe-bottom))' }}
     >
       <header className="flex flex-col gap-3 pt-[var(--safe-top)]">
-        <div className="flex items-center justify-between gap-2">
-          <h1 className="font-display text-[32px] leading-none font-semibold text-[var(--ink-primary)]">Library</h1>
+        <div className="flex items-end justify-between gap-2">
+          <div>
+            <p className="text-[11px] font-bold tracking-[0.16em] text-[var(--ink-tertiary)] uppercase">
+              Your Collection
+            </p>
+            <h1 className="font-display mt-0.5 text-[32px] leading-none font-semibold text-[var(--ink-primary)]">
+              Library<span className="text-[var(--accent)]">.</span>
+            </h1>
+          </div>
           <div className="flex items-center gap-1.5">
             <VibeSelect
               label="Sort books"
@@ -154,7 +173,7 @@ export function LibraryView() {
             <button
               type="button"
               onClick={() => setLayout(layout === 'grid' ? 'list' : layout === 'list' ? 'folder' : 'grid')}
-              className="paper-card flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-[var(--ink-secondary)]"
+              className="paper-card flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-[var(--ink-secondary)]"
               aria-label="Cycle grid, list, or folder view"
               title={`View: ${layout}`}
             >
@@ -184,7 +203,7 @@ export function LibraryView() {
               role="tab"
               aria-selected={sourceTab === tab.id}
               onClick={() => setSourceTab(tab.id)}
-              className={`min-h-[38px] flex-1 rounded-full text-[12px] font-semibold transition ${
+              className={`min-h-[42px] flex-1 rounded-full text-[12px] font-semibold transition ${
                 sourceTab === tab.id
                   ? 'bg-[var(--surface-elevated)] text-[var(--ink-primary)] shadow-sm'
                   : 'text-[var(--ink-secondary)]'
@@ -212,7 +231,7 @@ export function LibraryView() {
               type="button"
               onClick={() => setQuery('')}
               aria-label="Clear search"
-              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-[var(--ink-tertiary)] transition active:bg-[var(--surface-elevated)]"
+              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-[var(--ink-tertiary)] transition active:bg-[var(--surface-elevated)]"
             >
               <X className="h-4 w-4 shrink-0" />
             </button>
@@ -230,7 +249,7 @@ export function LibraryView() {
                 role="tab"
                 aria-selected={active}
                 onClick={() => setStatusFilter(f.id)}
-                className={`min-h-[38px] flex-1 rounded-full text-[12px] font-semibold transition ${
+                className={`min-h-[42px] flex-1 rounded-full text-[12px] font-semibold transition ${
                   active
                     ? 'bg-[var(--accent)] text-[var(--accent-ink)]'
                     : 'bg-[var(--surface-sunken)] text-[var(--ink-secondary)]'
@@ -252,14 +271,26 @@ export function LibraryView() {
         className="hidden"
         onChange={(e) => {
           const list = e.target.files ? Array.from(e.target.files) : [];
-          if (list.length) importLocalFiles(list).catch(() => {});
+          if (list.length) {
+            importLocalFiles(list).catch((err) => {
+              showToast(err instanceof Error ? err.message : 'Failed to import local audio files');
+            });
+          }
           e.target.value = '';
         }}
       />
       {sourceTab !== 'cloud' && (
         <button
           type="button"
-          onClick={() => (isAndroidNative() ? pickAndScanSafFolder().catch(() => {}) : fileInputRef.current?.click())}
+          onClick={() => {
+            if (isAndroidNative()) {
+              pickAndScanSafFolder().catch((err) => {
+                showToast(err instanceof Error ? err.message : 'Could not scan selected folder');
+              });
+            } else {
+              fileInputRef.current?.click();
+            }
+          }}
           className="paper-card flex items-center gap-3 rounded-[18px] p-3.5 text-left transition active:scale-[0.98]"
         >
           <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[12px] bg-[var(--accent-soft)] text-[var(--accent)]">
@@ -267,10 +298,10 @@ export function LibraryView() {
           </div>
           <div className="min-w-0 flex-1">
             <p className="text-[13.5px] font-semibold text-[var(--ink-primary)]">
-              {isAndroidNative() ? 'Add Local Folder (.m4b / .mp3 / .opus / .srt)' : 'Import Local Audio (.m4b / .mp3 / .opus)'}
+              {isAndroidNative() ? 'Add Local Folder' : 'Import Local Audio'}
             </p>
             <p className="text-[11.5px] text-[var(--ink-secondary)]">
-              {isAndroidNative() ? 'Persistent SAF scan — zero duplicate space.' : 'Import audio files directly in browser.'}
+              {isAndroidNative() ? '.m4b, .mp3, .opus, .flac & .srt — zero duplicate space.' : 'Import .m4b, .mp3 & .opus directly in browser.'}
             </p>
           </div>
         </button>
@@ -382,7 +413,7 @@ export function LibraryView() {
                     <button
                       type="button"
                       onClick={() => setMenuBook(b)}
-                      className="flex h-10 w-10 items-center justify-center rounded-full text-[var(--ink-secondary)]"
+                      className="flex h-11 w-11 items-center justify-center rounded-full text-[var(--ink-secondary)]"
                       aria-label={`Options for ${b.title}`}
                     >
                       <MoreVertical className="h-4 w-4" />
@@ -445,6 +476,8 @@ export function LibraryView() {
         >
           <div className="absolute inset-0 bg-[var(--scrim)]" aria-hidden="true" />
           <div
+            ref={menuDialogRef}
+            tabIndex={-1}
             role="dialog"
             aria-modal="true"
             aria-label={`Options for ${menuBook.title}`}

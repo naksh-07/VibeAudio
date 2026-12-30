@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { formatShortChapterLabel, formatTimecode } from '@vibeaudio/core';
 import { BookOpen, Bookmark, Clock, Plus, Quote, Search, Sparkles, Users, X } from 'lucide-react';
 import { useVibeStore } from '../stores/useVibeStore.ts';
@@ -20,19 +20,29 @@ export function NotesView() {
   const [showAllCharacters, setShowAllCharacters] = useState(false);
   const [noteQuery, setNoteQuery] = useState('');
 
-  const allBooks = [...localBooks, ...catalog];
-  const bookById = (id: string) => allBooks.find((b) => b.bookId === id);
+  const bookMap = useMemo(
+    () => new Map([...localBooks, ...catalog].map((b) => [b.bookId, b])),
+    [localBooks, catalog]
+  );
   const nq = noteQuery.trim().toLowerCase();
 
-  const allBookmarks = Object.values(bookmarksMap)
-    .flat()
-    .filter((bm) => !nq || bm.label.toLowerCase().includes(nq) || (bm.note || '').toLowerCase().includes(nq) || (bm.quoteText || '').toLowerCase().includes(nq) || (bookById(bm.bookId)?.title || '').toLowerCase().includes(nq))
-    .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
+  const allBookmarks = useMemo(
+    () =>
+      Object.values(bookmarksMap)
+        .flat()
+        .filter((bm) => !nq || bm.label.toLowerCase().includes(nq) || (bm.note || '').toLowerCase().includes(nq) || (bm.quoteText || '').toLowerCase().includes(nq) || (bookMap.get(bm.bookId)?.title || '').toLowerCase().includes(nq))
+        .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)),
+    [bookmarksMap, bookMap, nq]
+  );
 
-  const allCharacters = Object.values(charactersMap)
-    .flat()
-    .filter((ch) => !nq || ch.name.toLowerCase().includes(nq) || (ch.roleNote || '').toLowerCase().includes(nq) || (bookById(ch.bookId)?.title || '').toLowerCase().includes(nq))
-    .sort((a, b) => a.name.localeCompare(b.name));
+  const allCharacters = useMemo(
+    () =>
+      Object.values(charactersMap)
+        .flat()
+        .filter((ch) => !nq || ch.name.toLowerCase().includes(nq) || (ch.roleNote || '').toLowerCase().includes(nq) || (bookMap.get(ch.bookId)?.title || '').toLowerCase().includes(nq))
+        .sort((a, b) => a.name.localeCompare(b.name)),
+    [charactersMap, bookMap, nq]
+  );
 
   const visibleBookmarks = showAllBookmarks ? allBookmarks : allBookmarks.slice(0, 20);
   const visibleCharacters = showAllCharacters ? allCharacters : allCharacters.slice(0, 12);
@@ -57,7 +67,7 @@ export function NotesView() {
         <h1 className="font-display mt-0.5 text-[32px] leading-none font-semibold text-[var(--ink-primary)]">
           Notes<span className="text-[var(--accent)]">.</span>
         </h1>
-        <div className="va-search-pill mt-3 flex h-10 items-center gap-2 rounded-full bg-[var(--surface-sunken)] pl-3.5 pr-1">
+        <div className="va-search-pill mt-3 flex h-11 items-center gap-2 rounded-full bg-[var(--surface-sunken)] pl-3.5 pr-1">
           <Search className="h-4 w-4 shrink-0 text-[var(--ink-tertiary)]" />
           <input
             type="search"
@@ -150,7 +160,7 @@ export function NotesView() {
             <button
               type="button"
               onClick={() => openBookmarkEditor(null)}
-              className="inline-flex min-h-[36px] items-center gap-1 rounded-full bg-[var(--accent-soft)] px-3.5 text-[11.5px] font-semibold text-[var(--accent)]"
+              className="inline-flex min-h-[42px] items-center gap-1 rounded-full bg-[var(--accent-soft)] px-3.5 text-[11.5px] font-semibold text-[var(--accent)]"
             >
               <Plus className="h-3.5 w-3.5 shrink-0" /> New
             </button>
@@ -164,7 +174,7 @@ export function NotesView() {
         ) : (
           <div className="flex flex-col gap-2">
             {visibleBookmarks.map((bm) => {
-              const book = bookById(bm.bookId);
+              const book = bookMap.get(bm.bookId);
               return (
                 <div key={bm.id} className="paper-card flex flex-col gap-1.5 rounded-[16px] p-3.5">
                   <div className="flex items-baseline justify-between gap-2">
@@ -194,14 +204,14 @@ export function NotesView() {
                     <button
                       type="button"
                       onClick={() => openBookmarkEditor(bm.id, bm.bookId)}
-                      className="min-h-[36px] rounded-full bg-[var(--surface-sunken)] px-3.5 text-[11.5px] font-semibold text-[var(--ink-primary)]"
+                      className="min-h-[42px] rounded-full bg-[var(--surface-sunken)] px-3.5 text-[11.5px] font-semibold text-[var(--ink-primary)]"
                     >
                       Edit Inline
                     </button>
                     <button
                       type="button"
                       onClick={() => openQuoteCard(bm.id, bm.bookId)}
-                      className="min-h-[36px] rounded-full bg-[var(--accent-soft)] px-3.5 text-[11.5px] font-semibold text-[var(--accent)]"
+                      className="min-h-[42px] rounded-full bg-[var(--accent-soft)] px-3.5 text-[11.5px] font-semibold text-[var(--accent)]"
                     >
                       Quote Card
                     </button>
@@ -213,7 +223,7 @@ export function NotesView() {
               <button
                 type="button"
                 onClick={() => setShowAllBookmarks((v) => !v)}
-                className="min-h-[40px] rounded-full bg-[var(--surface-sunken)] text-[12px] font-semibold text-[var(--ink-primary)]"
+                className="min-h-[44px] rounded-full bg-[var(--surface-sunken)] text-[12px] font-semibold text-[var(--ink-primary)]"
               >
                 {showAllBookmarks ? 'Show less' : `Show all ${allBookmarks.length} bookmarks`}
               </button>
@@ -250,7 +260,7 @@ export function NotesView() {
                     {ch.name}
                   </p>
                   <span className="max-w-[45%] shrink-0 truncate text-[11px] font-semibold text-[var(--ink-tertiary)]">
-                    {bookById(ch.bookId)?.title ?? ''}
+                    {bookMap.get(ch.bookId)?.title ?? ''}
                   </span>
                 </div>
                 {ch.roleNote && <p className="mt-0.5 text-[12.5px] text-[var(--ink-secondary)]">{ch.roleNote}</p>}
@@ -260,7 +270,7 @@ export function NotesView() {
               <button
                 type="button"
                 onClick={() => setShowAllCharacters((v) => !v)}
-                className="min-h-[40px] rounded-full bg-[var(--surface-sunken)] text-[12px] font-semibold text-[var(--ink-primary)]"
+                className="min-h-[44px] rounded-full bg-[var(--surface-sunken)] text-[12px] font-semibold text-[var(--ink-primary)]"
               >
                 {showAllCharacters ? 'Show less' : `Show all ${allCharacters.length} characters`}
               </button>

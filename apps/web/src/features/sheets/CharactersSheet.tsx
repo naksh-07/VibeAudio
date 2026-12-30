@@ -93,7 +93,7 @@ export function CharactersSheet() {
           value={charName}
           onChange={(e) => setCharName(e.target.value)}
           placeholder="Character name..."
-          className="h-10 rounded-full bg-[var(--surface-elevated)] px-3.5 text-[13px] text-[var(--ink-primary)] focus:outline-none"
+          className="h-10 rounded-full bg-[var(--surface-elevated)] px-3.5 text-[13px] text-[var(--ink-primary)]"
         />
         <div className="flex gap-2">
           <input
@@ -102,7 +102,7 @@ export function CharactersSheet() {
             value={charNote}
             onChange={(e) => setCharNote(e.target.value)}
             placeholder="Role or reminder..."
-            className="h-10 min-w-0 flex-1 rounded-full bg-[var(--surface-elevated)] px-3.5 text-[13px] text-[var(--ink-primary)] focus:outline-none"
+            className="h-10 min-w-0 flex-1 rounded-full bg-[var(--surface-elevated)] px-3.5 text-[13px] text-[var(--ink-primary)]"
           />
           <button
             type="button"
@@ -159,7 +159,7 @@ export function CharactersSheet() {
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           placeholder="Search characters..."
-          className="h-10 min-w-0 flex-1 rounded-full bg-[var(--surface-sunken)] px-3.5 text-[13px] text-[var(--ink-primary)] focus:outline-none"
+          className="h-10 min-w-0 flex-1 rounded-full bg-[var(--surface-sunken)] px-3.5 text-[13px] text-[var(--ink-primary)]"
         />
         <button
           type="button"

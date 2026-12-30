@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
-import { computePageMatchTimestamp, formatTimecode } from '@vibeaudio/core';
+import { computeBookElapsedTotal, computePageMatchTimestamp, formatTimecode } from '@vibeaudio/core';
 import { BookOpen, Check, Download, Loader2, Trash2 } from 'lucide-react';
 import { isAndroidNative, SafLibrary } from '../../adapters/capacitor-native-adapter.ts';
 import { VibeToggle, WaveformBars } from '../../components/StudioControls.tsx';
@@ -73,6 +73,7 @@ export function ChaptersDocsSheet() {
     }
   }, [sheetSubTab]);
   const [search, setSearch] = useState('');
+  const [showAllChapters, setShowAllChapters] = useState(false);
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
   const [includeBookmarked, setIncludeBookmarked] = useState(false); // Unchecked safety default!
   const [pageNum, setPageNum] = useState('120');
@@ -96,9 +97,10 @@ export function ChaptersDocsSheet() {
     : Boolean(currentBook.chaptersEn?.length && currentBook.chapters[0]?.url === currentBook.chaptersEn[0]?.url);
   const rules = bookRulesMap[currentBook.bookId];
   const showRawFilenames = rules ? !rules.showId3Titles : false;
-  const hasRealDurs = currentBook.chapters.length > 0 && currentBook.chapters.every((c) => (c.durationMs ?? 0) > 0);
-  const totalBookDurationMs = hasRealDurs
-    ? currentBook.chapters.reduce((sum, c) => sum + (c.durationMs ?? 0), 0)
+  const { bookTotalMs } = computeBookElapsedTotal(currentBook.chapters, currentChapterIndex, 0);
+  const hasRealDurs = bookTotalMs !== undefined;
+  const totalBookDurationMs = bookTotalMs !== undefined
+    ? bookTotalMs
     : Math.max((durationMs || 600_000) * Math.max(1, currentBook.chapters.length), 3_600_000);
   const parsedPage = Math.max(1, Number(pageNum) || 1);
   const parsedTotal = Math.max(1, Number(totalPages) || 1);
@@ -183,9 +185,15 @@ export function ChaptersDocsSheet() {
             />
           </div>
           <div className="flex flex-col divide-y divide-[var(--hairline)]">
-            {currentBook.chapters
-              .filter((c) => !search.trim() || c.name.toLowerCase().includes(search.trim().toLowerCase()))
-              .map((c) => {
+            {(() => {
+              const q = search.trim().toLowerCase();
+              const matched = currentBook.chapters.filter((c) => !q || c.name.toLowerCase().includes(q));
+              const needsWindow = !q && !showAllChapters && matched.length > 80;
+              const startIdx = needsWindow ? Math.max(0, Math.min(currentChapterIndex - 20, matched.length - 80)) : 0;
+              const visible = needsWindow ? matched.slice(startIdx, startIdx + 80) : matched;
+              return (
+                <>
+                  {visible.map((c) => {
                 const active = c.index === currentChapterIndex;
                 const offState = offlineMap[`${currentBook.bookId}:${c.index}`];
                 const dl = offState?.status === 'downloaded';
@@ -245,6 +253,18 @@ export function ChaptersDocsSheet() {
                   </div>
                 );
               })}
+                  {needsWindow && (
+                    <button
+                      type="button"
+                      onClick={() => setShowAllChapters(true)}
+                      className="mt-2 min-h-[44px] rounded-full bg-[var(--surface-sunken)] text-[12px] font-semibold text-[var(--ink-primary)]"
+                    >
+                      Show all {matched.length} chapters
+                    </button>
+                  )}
+                </>
+              );
+            })()}
           </div>
         </div>
       )}
@@ -348,7 +368,7 @@ export function ChaptersDocsSheet() {
                   min={1}
                   value={pageNum}
                   onChange={(e) => setPageNum(e.target.value)}
-                  className="font-mono-num h-10 rounded-full bg-[var(--surface-sunken)] px-3.5 text-[14px] text-[var(--ink-primary)] focus:outline-none"
+                  className="font-mono-num h-10 rounded-full bg-[var(--surface-sunken)] px-3.5 text-[14px] text-[var(--ink-primary)]"
                 />
               </label>
               <label className="flex flex-col gap-1 text-[11px] font-semibold text-[var(--ink-secondary)]">
@@ -358,7 +378,7 @@ export function ChaptersDocsSheet() {
                   min={1}
                   value={totalPages}
                   onChange={(e) => setTotalPages(e.target.value)}
-                  className="font-mono-num h-10 rounded-full bg-[var(--surface-sunken)] px-3.5 text-[14px] text-[var(--ink-primary)] focus:outline-none"
+                  className="font-mono-num h-10 rounded-full bg-[var(--surface-sunken)] px-3.5 text-[14px] text-[var(--ink-primary)]"
                 />
               </label>
             </div>

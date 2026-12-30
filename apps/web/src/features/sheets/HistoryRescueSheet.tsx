@@ -1,3 +1,4 @@
+import { useMemo } from 'react';
 import { formatShortChapterLabel, formatTimecode } from '@vibeaudio/core';
 import { useVibeStore } from '../../stores/useVibeStore.ts';
 
@@ -18,7 +19,10 @@ export function HistoryRescueSheet() {
   const localBooks = useVibeStore((s) => s.localBooks);
   const openBook = useVibeStore((s) => s.openBook);
   const closeSheet = useVibeStore((s) => s.closeSheet);
-  const allBooks = [...localBooks, ...catalog];
+  const bookMap = useMemo(
+    () => new Map([...localBooks, ...catalog].map((b) => [b.bookId, b])),
+    [localBooks, catalog]
+  );
 
   if (historyStack.length === 0) {
     return (
@@ -31,7 +35,7 @@ export function HistoryRescueSheet() {
   return (
     <div className="flex flex-col gap-2">
       {historyStack.map((ev) => {
-        const book = allBooks.find((b) => b.bookId === ev.bookId);
+        const book = bookMap.get(ev.bookId);
         return (
           <div key={ev.id} className="paper-card flex items-center justify-between gap-3 rounded-[16px] px-3.5 py-3">
             <div className="min-w-0 flex-1">

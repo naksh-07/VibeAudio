@@ -600,34 +600,48 @@ export async function restorePortableBackup(
         if (Array.isArray(payload.history) && payload.history.length > 0) clears.push(db.history.clear());
         await Promise.all(clears);
       }
+      const queuedProgRows: BookProgress[] = [];
+      const queuedBmRows: BookmarkItem[] = [];
+      const queuedChRows: CharacterEntry[] = [];
       if (progRows.length) {
         if (mode === 'merge') {
           for (const row of progRows) {
             const cur = await db.progress.get(row.bookId);
-            await db.progress.put(cur ? mergeProgress(cur, row) : row);
+            const merged = cur ? mergeProgress(cur, row) : row;
+            await db.progress.put(merged);
+            if (!cur || merged !== cur) queuedProgRows.push(merged);
           }
         } else {
           await db.progress.bulkPut(progRows);
+          queuedProgRows.push(...progRows);
         }
       }
       if (bmRows.length) {
         if (mode === 'merge') {
           for (const row of bmRows) {
             const cur = await db.bookmarks.get(row.id);
-            if (shouldApplyAnnotationRow(cur, row)) await db.bookmarks.put(row);
+            if (shouldApplyAnnotationRow(cur, row)) {
+              await db.bookmarks.put(row);
+              queuedBmRows.push(row);
+            }
           }
         } else {
           await db.bookmarks.bulkPut(bmRows);
+          queuedBmRows.push(...bmRows);
         }
       }
       if (chRows.length) {
         if (mode === 'merge') {
           for (const row of chRows) {
             const cur = await db.characters.get(row.id);
-            if (shouldApplyAnnotationRow(cur, row)) await db.characters.put(row);
+            if (shouldApplyAnnotationRow(cur, row)) {
+              await db.characters.put(row);
+              queuedChRows.push(row);
+            }
           }
         } else {
           await db.characters.bulkPut(chRows);
+          queuedChRows.push(...chRows);
         }
       }
       if (sessRows.length) {
@@ -706,29 +720,30 @@ export async function restorePortableBackup(
           await db.settings.put({ key, value });
         }
       }
-      if (mode === 'replace' && (progRows.length > 0 || bmRows.length > 0 || chRows.length > 0)) {
+      if (queuedProgRows.length > 0 || queuedBmRows.length > 0 || queuedChRows.length > 0) {
         const passkeyRow = await db.settings.get('syncPasskey');
         if (typeof passkeyRow?.value === 'string' && passkeyRow.value.trim()) {
+          const stamp = mode === 'replace' ? restoreNowIso : new Date().toISOString();
           const queueEntries: Array<{
             id: string;
             kind: 'progress' | 'annotations';
             bookId: string;
             payload: unknown;
             updatedAt: string;
-          }> = progRows.map((row) => ({
+          }> = queuedProgRows.map((row) => ({
             id: `progress:${row.bookId}`,
             kind: 'progress' as const,
             bookId: row.bookId,
             payload: row,
-            updatedAt: restoreNowIso
+            updatedAt: mode === 'replace' ? stamp : (row.updatedAt || stamp)
           }));
           const annByBook = new Map<string, { bookmarks: BookmarkItem[]; characters: CharacterEntry[] }>();
-          for (const bm of bmRows) {
+          for (const bm of queuedBmRows) {
             const bucket = annByBook.get(bm.bookId) ?? { bookmarks: [], characters: [] };
             bucket.bookmarks.push(bm);
             annByBook.set(bm.bookId, bucket);
           }
-          for (const ch of chRows) {
+          for (const ch of queuedChRows) {
             const bucket = annByBook.get(ch.bookId) ?? { bookmarks: [], characters: [] };
             bucket.characters.push(ch);
             annByBook.set(ch.bookId, bucket);
@@ -739,7 +754,7 @@ export async function restorePortableBackup(
               kind: 'annotations',
               bookId,
               payload: { bookId, bookmarks: group.bookmarks, characters: group.characters },
-              updatedAt: restoreNowIso
+              updatedAt: stamp
             });
           }
           await db.syncQueue.bulkPut(queueEntries);

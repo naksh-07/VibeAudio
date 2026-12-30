@@ -108,7 +108,7 @@ export function StudioEqualizer({
           <button
             type="button"
             onClick={onSavePreset}
-            className="min-h-[34px] shrink-0 rounded-full bg-[var(--accent-soft)] px-3.5 py-1 text-[11px] font-bold text-[var(--accent)]"
+            className="min-h-[40px] shrink-0 rounded-full bg-[var(--accent-soft)] px-3.5 py-1 text-[11px] font-bold text-[var(--accent)]"
           >
             + Save Current
           </button>
@@ -129,7 +129,7 @@ export function StudioEqualizer({
                   Haptics.impact({ style: ImpactStyle.Light }).catch(() => {});
                   onSelectPreset(p.id);
                 }}
-                className={`min-h-[36px] shrink-0 rounded-full px-3.5 text-[12px] font-semibold transition ${
+                className={`min-h-[40px] shrink-0 rounded-full px-3.5 text-[12px] font-semibold transition ${
                   active
                     ? 'bg-[var(--accent)] text-[var(--accent-ink)] shadow-[0_4px_12px_var(--accent-glow)]'
                     : 'bg-[var(--surface-sunken)] text-[var(--ink-secondary)]'
@@ -181,7 +181,7 @@ export function StudioEqualizer({
                   {db > 0 ? `+${db}` : db}
                 </span>
                 <div className="relative flex h-[88px] w-full items-center justify-center">
-                  <div className="relative h-[76px] w-[4px] rounded-full bg-[var(--surface-sunken)]">
+                  <div className="relative h-[76px] w-[3px] rounded-full bg-[var(--surface-sunken)]">
                     <div
                       className="absolute right-0 left-0 rounded-full bg-[var(--accent)]"
                       style={{
@@ -190,7 +190,7 @@ export function StudioEqualizer({
                       }}
                     />
                     <div
-                      className="absolute left-1/2 h-[18px] w-[18px] -translate-x-1/2 translate-y-1/2 rounded-full border-2 border-[var(--accent)] bg-[var(--surface-elevated)] shadow-md"
+                      className="absolute left-1/2 z-10 h-[20px] w-[20px] -translate-x-1/2 translate-y-1/2 rounded-full border-2 border-[var(--accent)] bg-[var(--surface-elevated)] shadow-[0_2px_8px_rgba(0,0,0,0.25)]"
                       style={{ bottom: `${pct}%` }}
                     />
                   </div>
@@ -364,7 +364,7 @@ export function SpeedRuler({
           <button
             type="button"
             onClick={onSwap}
-            className="font-mono-num inline-flex min-h-[36px] shrink-0 items-center gap-1 rounded-full bg-[var(--accent-soft)] px-3 text-[11.5px] font-bold text-[var(--accent)]"
+            className="font-mono-num inline-flex min-h-[40px] shrink-0 items-center gap-1 rounded-full bg-[var(--accent-soft)] px-3 text-[11.5px] font-bold text-[var(--accent)]"
           >
             <ArrowLeftRight className="h-3.5 w-3.5 shrink-0" /> {savedAltSpeed.toFixed(2).replace(/\.?0+$/, '')}×
           </button>
@@ -403,7 +403,7 @@ export function SpeedRuler({
             aria-hidden="true"
           >
             <div
-              className="h-[18px] w-[18px] -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-[var(--accent)] bg-[var(--surface-elevated)] shadow-md"
+              className="z-10 h-[20px] w-[20px] -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-[var(--accent)] bg-[var(--surface-elevated)] shadow-[0_2px_8px_rgba(0,0,0,0.25)]"
               style={{ position: 'absolute', left: `${pct}%`, top: 0 }}
             />
           </div>
@@ -430,7 +430,7 @@ export function SpeedRuler({
                 Haptics.impact({ style: ImpactStyle.Light }).catch(() => {});
                 onChange(p);
               }}
-              className={`font-mono-num min-h-[36px] rounded-full px-1 text-[11px] font-semibold transition ${
+              className={`font-mono-num min-h-[40px] rounded-full px-1 text-[11px] font-semibold transition ${
                 active
                   ? 'bg-[var(--accent)] text-[var(--accent-ink)]'
                   : 'bg-[var(--surface-sunken)] text-[var(--ink-secondary)]'

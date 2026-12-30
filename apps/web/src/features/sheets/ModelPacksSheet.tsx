@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Download, Loader2, Trash2, X } from 'lucide-react';
 import { vibeAiAdapter } from '../../adapters/capacitor-native-adapter.ts';
 import type { ModelPackState } from '../../adapters/contracts.ts';
@@ -12,6 +12,8 @@ export function ModelPacksSheet() {
   const [states, setStates] = useState<Record<string, ModelPackState>>({});
   const [confirmDownloadId, setConfirmDownloadId] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const statesRef = useRef(states);
+  statesRef.current = states;
 
   useEffect(() => {
     let active = true;
@@ -88,23 +90,22 @@ export function ModelPacksSheet() {
     const timer = window.setInterval(() => {
       vibeAiAdapter.listModelPacks().then((snap) => {
         if (!alive) return;
+        const prev = statesRef.current;
         const transitionedToReady: ModelPackState[] = [];
-        setStates((prev) => {
-          let changed = false;
-          const next = { ...prev };
-          for (const [id, st] of Object.entries(prev)) {
-            const remote = snap.states[id];
-            if (st.status === 'downloading' && remote && remote.status !== 'downloading') {
-              next[id] = remote;
-              changed = true;
-              if (remote.status === 'ready') transitionedToReady.push(remote);
-            } else if (st.status === 'downloading' && !remote) {
-              next[id] = { id, status: 'not_downloaded', downloadedBytes: 0 };
-              changed = true;
-            }
+        let changed = false;
+        const next = { ...prev };
+        for (const [id, st] of Object.entries(prev)) {
+          const remote = snap.states[id];
+          if (st.status === 'downloading' && remote && remote.status !== 'downloading') {
+            next[id] = remote;
+            changed = true;
+            if (remote.status === 'ready') transitionedToReady.push(remote);
+          } else if (st.status === 'downloading' && !remote) {
+            next[id] = { id, status: 'not_downloaded', downloadedBytes: 0 };
+            changed = true;
           }
-          return changed ? next : prev;
-        });
+        }
+        if (changed) setStates(next);
         for (const r of transitionedToReady) {
           db.modelPacks
             .put({
@@ -204,7 +205,7 @@ export function ModelPacksSheet() {
                     <button
                       type="button"
                       onClick={() => setConfirmDeleteId(null)}
-                      className="min-h-[40px] rounded-full bg-[var(--surface-sunken)] px-3 text-[11.5px] font-semibold text-[var(--ink-primary)]"
+                      className="min-h-[44px] rounded-full bg-[var(--surface-sunken)] px-3.5 text-[11.5px] font-semibold text-[var(--ink-primary)]"
                     >
                       Cancel
                     </button>
@@ -214,7 +215,7 @@ export function ModelPacksSheet() {
                         setConfirmDeleteId(null);
                         handleDelete(m.id);
                       }}
-                      className="inline-flex min-h-[40px] items-center gap-1 rounded-full bg-[var(--danger)] px-3 text-[11.5px] font-semibold text-[var(--danger-ink)]"
+                      className="inline-flex min-h-[44px] items-center gap-1 rounded-full bg-[var(--danger)] px-3.5 text-[11.5px] font-semibold text-[var(--danger-ink)]"
                     >
                       <Trash2 className="h-3.5 w-3.5 shrink-0" /> Confirm Delete
                     </button>
@@ -223,7 +224,7 @@ export function ModelPacksSheet() {
                   <button
                     type="button"
                     onClick={() => setConfirmDeleteId(m.id)}
-                    className="inline-flex min-h-[40px] items-center gap-1 rounded-full bg-[var(--danger-soft)] px-3 text-[11.5px] font-semibold text-[var(--danger)]"
+                    className="inline-flex min-h-[44px] items-center gap-1 rounded-full bg-[var(--danger-soft)] px-3.5 text-[11.5px] font-semibold text-[var(--danger)]"
                   >
                     <Trash2 className="h-3.5 w-3.5 shrink-0" /> Delete
                   </button>
@@ -238,7 +239,7 @@ export function ModelPacksSheet() {
                       [m.id]: { id: m.id, status: 'not_downloaded', downloadedBytes: 0 }
                     }));
                   }}
-                  className="inline-flex min-h-[40px] items-center gap-1.5 rounded-full bg-[var(--surface-sunken)] px-3 text-[11.5px] font-semibold text-[var(--ink-primary)]"
+                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full bg-[var(--surface-sunken)] px-3.5 text-[11.5px] font-semibold text-[var(--ink-primary)]"
                 >
                   <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" />
                   <span className="font-mono-num">
@@ -255,7 +256,7 @@ export function ModelPacksSheet() {
                     <button
                       type="button"
                       onClick={() => setConfirmDownloadId(null)}
-                      className="min-h-[40px] rounded-full bg-[var(--surface-elevated)] px-3 text-[11.5px] font-semibold text-[var(--ink-primary)]"
+                      className="min-h-[44px] rounded-full bg-[var(--surface-elevated)] px-3.5 text-[11.5px] font-semibold text-[var(--ink-primary)]"
                     >
                       Cancel
                     </button>

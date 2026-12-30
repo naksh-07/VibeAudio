@@ -294,6 +294,7 @@ export function pushHistoryJump(
   stack: HistoryJumpEntry[],
   entry: Omit<HistoryJumpEntry, 'id' | 'timestamp'>
 ): HistoryJumpEntry[] {
+  const nowIso = new Date().toISOString();
   const top = stack[0];
   // Deduplicate near-identical consecutive snapshots on same chapter (< 2s apart & same reason)
   if (
@@ -305,10 +306,31 @@ export function pushHistoryJump(
   ) {
     return stack;
   }
+  // Coalesce rapid alternating play/pause bursts within 5s of audio & 15s wall-clock
+  const isPlayPause = (r: HistoryJumpEntry['reason']) => r === 'play' || r === 'pause';
+  const topAgeMs = top ? Date.now() - Date.parse(top.timestamp) : Infinity;
+  if (
+    top &&
+    top.bookId === entry.bookId &&
+    top.chapterIndex === entry.chapterIndex &&
+    isPlayPause(top.reason) &&
+    isPlayPause(entry.reason) &&
+    Math.abs(top.positionMs - entry.positionMs) < 5_000 &&
+    Number.isFinite(topAgeMs) &&
+    topAgeMs >= 0 &&
+    topAgeMs < 15_000
+  ) {
+    const merged: HistoryJumpEntry = {
+      ...top,
+      ...entry,
+      timestamp: nowIso
+    };
+    return [merged, ...stack.slice(1)];
+  }
   const next: HistoryJumpEntry = {
     ...entry,
     id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-    timestamp: new Date().toISOString()
+    timestamp: nowIso
   };
   return [next, ...stack].slice(0, MAX_HISTORY_ENTRIES);
 }

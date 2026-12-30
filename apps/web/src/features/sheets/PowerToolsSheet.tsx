@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import type { AudiobookItem, BackupPayload, HeadsetAction, RemoteServerConfig, ServerKind } from '@vibeaudio/core';
+import { computeBookElapsedTotal, type AudiobookItem, type BackupPayload, type HeadsetAction, type RemoteServerConfig, type ServerKind } from '@vibeaudio/core';
 import {
   Cast,
   Copy,
@@ -511,13 +511,11 @@ export function PowerToolsSheet({ mode }: { mode: 'opus' | 'integrations' | 'bac
         const tokens = await getSetting<Record<string, string>>('serverTokens', {});
         const liveState = useVibeStore.getState();
         const chs = currentBook.chapters;
-        const hasAllDurs = chs.length > 0 && chs.every((c) => (c.durationMs ?? 0) > 0);
-        const totalMs = hasAllDurs
-          ? chs.reduce((sum, c) => sum + (c.durationMs ?? 0), 0)
+        const { bookTotalMs, bookElapsedMs } = computeBookElapsedTotal(chs, currentChapterIndex, liveState.positionMs);
+        const totalMs = bookTotalMs !== undefined
+          ? bookTotalMs
           : Math.max(liveState.durationMs || 1, (chs[currentChapterIndex]?.durationMs ?? 0));
-        const elapsedMs = hasAllDurs
-          ? chs.slice(0, currentChapterIndex).reduce((sum, c) => sum + (c.durationMs ?? 0), 0) + liveState.positionMs
-          : liveState.positionMs;
+        const elapsedMs = bookElapsedMs !== undefined ? bookElapsedMs : liveState.positionMs;
         const durSec = Math.max(1, totalMs / 1000);
         const curSec = Math.max(0, Math.min(durSec, elapsedMs / 1000));
         const isLastChapter = currentChapterIndex >= Math.max(0, chs.length - 1);
@@ -919,10 +917,15 @@ export function PowerToolsSheet({ mode }: { mode: 'opus' | 'integrations' | 'bac
                   showToast(res.reason || 'Could not start stream');
                 }
               }}
-              className="h-10 rounded-full bg-[var(--surface-sunken)] text-[12.5px] font-semibold text-[var(--ink-primary)] disabled:opacity-40"
+              className="h-11 rounded-full bg-[var(--surface-sunken)] text-[12.5px] font-semibold text-[var(--ink-primary)] disabled:text-[var(--ink-tertiary)]"
             >
               Start Local Stream
             </button>
+          )}
+          {!castUrl && (!vibeToolsAdapter.supported || !currentBook || !resolveCurrentUri()) && (
+            <p className="text-center text-[11px] text-[var(--ink-tertiary)]">
+              Open a local or offline chapter to enable LAN streaming.
+            </p>
           )}
         </div>
 
@@ -943,6 +946,7 @@ export function PowerToolsSheet({ mode }: { mode: 'opus' | 'integrations' | 'bac
               <span className="text-[13px] font-medium text-[var(--ink-primary)]">{row.label}</span>
               <VibeSelect
                 label={row.label}
+                className="w-[158px] shrink-0"
                 value={effects.headsetMap[row.key]}
                 onChange={(e) =>
                   setEffects({ headsetMap: { ...effects.headsetMap, [row.key]: e.target.value as HeadsetAction } })
@@ -1224,7 +1228,7 @@ export function PowerToolsSheet({ mode }: { mode: 'opus' | 'integrations' | 'bac
                 if (!started) setUsbRunning(false);
               }
             }}
-            className="inline-flex h-10 flex-1 items-center justify-center gap-1.5 rounded-full bg-[var(--accent)] text-[12.5px] font-semibold text-[var(--accent-ink)] disabled:opacity-40"
+            className="inline-flex h-11 flex-1 items-center justify-center gap-1.5 rounded-full bg-[var(--accent)] text-[12.5px] font-semibold text-[var(--accent-ink)] disabled:bg-[var(--surface-sunken)] disabled:text-[var(--ink-tertiary)]"
           >
             {usbRunning && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
             {usbRunning ? 'Backing up…' : 'Run Incremental Backup'}

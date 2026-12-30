@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { findActiveCueIndex, type SubtitleCue } from '@vibeaudio/core';
 import { Check, SlidersHorizontal } from 'lucide-react';
+import { pushBackInterceptor } from '../../domain/back-interceptor.ts';
 import { useSyncClock } from '../../hooks/useSyncClock.ts';
 import { CUE_CROSSFADE, pickMotion } from './playerMotion.ts';
 
@@ -47,9 +48,13 @@ export function LiveCaptionBand({
       ? 'Sync'
       : `${syncNudgeMs > 0 ? '+' : ''}${(syncNudgeMs / 1000).toFixed(2).replace(/\.?0+$/, '')}s`;
 
-  // Close inline nudge controls cleanly on Escape before minimizing NowPlayingView
+  // Close inline nudge controls cleanly on Escape or Android hardware Back before minimizing NowPlayingView
   useEffect(() => {
     if (!nudgeOpen) return;
+    const removeBack = pushBackInterceptor(() => {
+      onCloseNudge();
+      return true;
+    });
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.stopImmediatePropagation();
@@ -57,7 +62,10 @@ export function LiveCaptionBand({
       }
     };
     window.addEventListener('keydown', onKeyDown, true);
-    return () => window.removeEventListener('keydown', onKeyDown, true);
+    return () => {
+      removeBack();
+      window.removeEventListener('keydown', onKeyDown, true);
+    };
   }, [nudgeOpen, onCloseNudge]);
 
   return (
@@ -81,8 +89,16 @@ export function LiveCaptionBand({
       ) : (
         <div className="liquid-glass flex h-full w-full flex-col items-center justify-between gap-1.5 rounded-[26px] px-4 py-3 text-center">
           <div
-            role="region"
+            role="button"
+            tabIndex={0}
             aria-label="Live caption — tap for full transcript"
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                onWakeHud();
+                onOpenTranscript();
+              }
+            }}
             onPointerDown={(e) => {
               onWakeHud();
               tapStartRef.current = { x: e.clientX, y: e.clientY, scrollTop: e.currentTarget.scrollTop };
@@ -142,7 +158,7 @@ export function LiveCaptionBand({
                   disabled={syncNudgeMs <= -MAX_NUDGE_MS}
                   onClick={() => onNudge(syncNudgeMs - 250)}
                   aria-label="Captions 0.25 seconds earlier"
-                  className="font-mono-num min-h-[38px] min-w-[58px] rounded-full bg-[var(--surface-elevated)] px-2 text-[11.5px] font-semibold text-[var(--ink-primary)] transition active:scale-95 disabled:opacity-35"
+                  className="font-mono-num min-h-[44px] min-w-[60px] rounded-full bg-[var(--surface-elevated)] px-2.5 text-[11.5px] font-semibold text-[var(--ink-primary)] transition active:scale-95 disabled:opacity-35"
                 >
                   −0.25s
                 </button>
@@ -150,7 +166,7 @@ export function LiveCaptionBand({
                   type="button"
                   onClick={() => onNudge(0)}
                   aria-label={`Reset caption sync offset, currently ${formattedOffset}`}
-                  className="font-mono-num min-h-[38px] min-w-[48px] rounded-full px-2 text-[11.5px] font-semibold text-[var(--accent)] transition active:scale-95"
+                  className="font-mono-num min-h-[44px] min-w-[48px] rounded-full px-2 text-[11.5px] font-semibold text-[var(--accent)] transition active:scale-95"
                 >
                   0s
                 </button>
@@ -159,7 +175,7 @@ export function LiveCaptionBand({
                   disabled={syncNudgeMs >= MAX_NUDGE_MS}
                   onClick={() => onNudge(syncNudgeMs + 250)}
                   aria-label="Captions 0.25 seconds later"
-                  className="font-mono-num min-h-[38px] min-w-[58px] rounded-full bg-[var(--surface-elevated)] px-2 text-[11.5px] font-semibold text-[var(--ink-primary)] transition active:scale-95 disabled:opacity-35"
+                  className="font-mono-num min-h-[44px] min-w-[60px] rounded-full bg-[var(--surface-elevated)] px-2.5 text-[11.5px] font-semibold text-[var(--ink-primary)] transition active:scale-95 disabled:opacity-35"
                 >
                   +0.25s
                 </button>
@@ -167,7 +183,7 @@ export function LiveCaptionBand({
                   type="button"
                   onClick={onCloseNudge}
                   aria-label="Done adjusting caption sync"
-                  className="flex h-[38px] w-[38px] items-center justify-center rounded-full bg-[var(--accent)] text-[var(--accent-ink)] transition active:scale-95"
+                  className="flex h-11 w-11 items-center justify-center rounded-full bg-[var(--accent)] text-[var(--accent-ink)] transition active:scale-95"
                 >
                   <Check className="h-4 w-4 shrink-0" />
                 </button>

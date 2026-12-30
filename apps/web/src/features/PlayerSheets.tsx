@@ -58,9 +58,50 @@ export function PlayerSheets() {
   const closeSheet = useVibeStore((s) => s.closeSheet);
   const dragControls = useDragControls();
   const dialogRef = useRef<HTMLDivElement>(null);
+  const triggerElRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
-    if (activeSheet) dialogRef.current?.focus();
+    if (!activeSheet) return;
+    triggerElRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const raf = window.requestAnimationFrame(() => dialogRef.current?.focus());
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Tab') return;
+      const root = dialogRef.current;
+      if (!root) return;
+      const focusable = Array.from(
+        root.querySelectorAll<HTMLElement>(
+          'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+        )
+      ).filter((el) => el.offsetParent !== null || el === document.activeElement);
+      if (focusable.length === 0) {
+        e.preventDefault();
+        root.focus();
+        return;
+      }
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (e.shiftKey) {
+        if (document.activeElement === first || document.activeElement === root) {
+          e.preventDefault();
+          last.focus();
+        }
+      } else if (document.activeElement === last) {
+        e.preventDefault();
+        first.focus();
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.cancelAnimationFrame(raf);
+      window.removeEventListener('keydown', onKeyDown);
+      const prev = triggerElRef.current;
+      triggerElRef.current = null;
+      if (prev && prev.isConnected) {
+        window.requestAnimationFrame(() => prev.focus());
+      }
+    };
   }, [activeSheet]);
 
   if (!activeSheet) return null;
@@ -68,14 +109,13 @@ export function PlayerSheets() {
 
   return (
     <div className="fixed inset-0 z-[60] flex flex-col justify-end">
-      <motion.button
-        type="button"
+      <motion.div
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
         exit={{ opacity: 0 }}
         onClick={closeSheet}
         className="absolute inset-0 bg-[var(--scrim)]"
-        aria-label="Close sheet backdrop"
+        aria-hidden="true"
       />
 
       <motion.div
@@ -125,23 +165,30 @@ export function PlayerSheets() {
           </div>
         </div>
 
-        <div className="no-scrollbar flex-1 overflow-y-auto pb-4">
-          <SheetErrorBoundary onClose={closeSheet}>
-            <Suspense fallback={<p className="py-10 text-center text-[13px] text-[var(--ink-tertiary)]">Loading…</p>}>
-              {activeSheet === 'audio' && <AudioStudioSheet />}
-              {activeSheet === 'sleep' && <SleepGesturesSheet />}
-              {activeSheet === 'subai' && <SubtitlesAiSheet />}
-              {activeSheet === 'mark' && <BookmarkQuoteSheet />}
-              {activeSheet === 'characters' && <CharactersSheet />}
-              {activeSheet === 'history' && <HistoryRescueSheet />}
-              {activeSheet === 'chapters' && <ChaptersDocsSheet />}
-              {activeSheet === 'details' && <BookDetailsSheet />}
-              {activeSheet === 'models' && <ModelPacksSheet />}
-              {activeSheet === 'opus' && <PowerToolsSheet mode="opus" />}
-              {activeSheet === 'integrations' && <PowerToolsSheet mode="integrations" />}
-              {activeSheet === 'backup' && <PowerToolsSheet mode="backup" />}
-            </Suspense>
-          </SheetErrorBoundary>
+        <div className="relative flex min-h-0 flex-1 flex-col">
+          <div className="no-scrollbar flex-1 overflow-y-auto pb-6">
+            <SheetErrorBoundary onClose={closeSheet}>
+              <Suspense fallback={<p className="py-10 text-center text-[13px] text-[var(--ink-tertiary)]">Loading…</p>}>
+                {activeSheet === 'audio' && <AudioStudioSheet />}
+                {activeSheet === 'sleep' && <SleepGesturesSheet />}
+                {activeSheet === 'subai' && <SubtitlesAiSheet />}
+                {activeSheet === 'mark' && <BookmarkQuoteSheet />}
+                {activeSheet === 'characters' && <CharactersSheet />}
+                {activeSheet === 'history' && <HistoryRescueSheet />}
+                {activeSheet === 'chapters' && <ChaptersDocsSheet />}
+                {activeSheet === 'details' && <BookDetailsSheet />}
+                {activeSheet === 'models' && <ModelPacksSheet />}
+                {activeSheet === 'opus' && <PowerToolsSheet mode="opus" />}
+                {activeSheet === 'integrations' && <PowerToolsSheet mode="integrations" />}
+                {activeSheet === 'backup' && <PowerToolsSheet mode="backup" />}
+              </Suspense>
+            </SheetErrorBoundary>
+          </div>
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-x-0 bottom-0 h-6"
+            style={{ background: 'linear-gradient(180deg, transparent 0%, var(--glass-sheet) 100%)' }}
+          />
         </div>
       </motion.div>
     </div>

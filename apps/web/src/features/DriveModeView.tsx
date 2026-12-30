@@ -1,9 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
-import { formatProgressReadout, formatShortChapterLabel } from '@vibeaudio/core';
+import { computeBookElapsedTotal, formatProgressReadout, formatShortChapterLabel } from '@vibeaudio/core';
 import { Bookmark, Pause, Play, RotateCcw, RotateCw, Undo2, X } from 'lucide-react';
 import { isAndroidNative } from '../adapters/capacitor-native-adapter.ts';
 import { AuroraBackdrop } from '../components/AuroraBackdrop.tsx';
+import { useDialogFocusTrap } from '../hooks/useDialogFocusTrap.ts';
 import { useVibeStore } from '../stores/useVibeStore.ts';
 
 export function DriveModeView() {
@@ -25,6 +26,9 @@ export function DriveModeView() {
   const addBookmark = useVibeStore((s) => s.addBookmark);
   const undoLastJump = useVibeStore((s) => s.undoLastJump);
   const [webWakeActive, setWebWakeActive] = useState(false);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const exitBtnRef = useRef<HTMLButtonElement>(null);
+  useDialogFocusTrap(Boolean(currentBook), dialogRef, exitBtnRef);
 
   // Request Screen Wake Lock on Web/PWA (Android uses FLAG_KEEP_SCREEN_ON natively)
   useEffect(() => {
@@ -83,13 +87,11 @@ export function DriveModeView() {
   const ch = currentBook.chapters[currentChapterIndex];
   const chLabel = formatShortChapterLabel(ch?.name, currentChapterIndex);
   const totalCh = Math.max(currentBook.chapters.length, currentBook.totalChapters || 1);
-  const hasAllChapterDurs = currentBook.chapters.length > 0 && currentBook.chapters.every((c) => (c.durationMs ?? 0) > 0);
-  const bookTotalMs = hasAllChapterDurs
-    ? currentBook.chapters.reduce((sum, c) => sum + (c.durationMs ?? 0), 0)
-    : undefined;
-  const bookElapsedMs = hasAllChapterDurs
-    ? currentBook.chapters.slice(0, currentChapterIndex).reduce((sum, c) => sum + (c.durationMs ?? 0), 0) + positionMs
-    : undefined;
+  const { bookTotalMs, bookElapsedMs } = computeBookElapsedTotal(
+    currentBook.chapters,
+    currentChapterIndex,
+    positionMs
+  );
   const readout = formatProgressReadout({
     mode: readoutMode,
     positionMs,
@@ -104,6 +106,8 @@ export function DriveModeView() {
 
   return (
     <motion.div
+      ref={dialogRef}
+      tabIndex={-1}
       role="dialog"
       aria-modal="true"
       aria-label="Drive Mode"
@@ -126,7 +130,7 @@ export function DriveModeView() {
         <p className="inline-flex items-center gap-1.5 text-[11px] font-bold tracking-[0.16em] text-[#E89B54] uppercase">
           <span className="h-2 w-2 rounded-full bg-[#E89B54]" /> Drive Mode{webWakeActive ? ' · Screen Awake' : ''}
         </p>
-        <h1 className="font-display mt-1 truncate px-2 text-[clamp(22px,6vw,28px)] leading-[1.24] font-semibold">{currentBook.title}</h1>
+        <h1 className="font-display mt-1 line-clamp-2 px-2 py-0.5 text-[clamp(20px,5.2vw,25px)] leading-[1.35] font-semibold">{currentBook.title}</h1>
         <button
           type="button"
           onClick={cycleReadoutMode}
@@ -185,6 +189,7 @@ export function DriveModeView() {
       </div>
 
       <button
+        ref={exitBtnRef}
         type="button"
         onClick={() => setDriveModeOpen(false)}
         className="relative z-10 mx-auto inline-flex min-h-[48px] shrink-0 items-center gap-2 rounded-full border border-white/15 bg-[#26221F] px-7 text-[14px] font-semibold"

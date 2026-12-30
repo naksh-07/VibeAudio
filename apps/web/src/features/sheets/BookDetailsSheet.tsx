@@ -63,13 +63,28 @@ export function BookDetailsSheet() {
   const xmlRef = useRef<HTMLInputElement>(null);
   const enrichSeqRef = useRef(0);
   const [confirmDeleteOffline, setConfirmDeleteOffline] = useState(false);
+  const deleteOfflineTimerRef = useRef<number | null>(null);
   const coverSeqRef = useRef(0);
   const activeBookIdRef = useRef(book?.bookId ?? '');
   activeBookIdRef.current = book?.bookId ?? '';
 
   useEffect(() => {
+    return () => {
+      if (deleteOfflineTimerRef.current !== null) {
+        window.clearTimeout(deleteOfflineTimerRef.current);
+        deleteOfflineTimerRef.current = null;
+      }
+    };
+  }, []);
+
+  useEffect(() => {
     enrichSeqRef.current += 1;
     coverSeqRef.current += 1;
+    if (deleteOfflineTimerRef.current !== null) {
+      window.clearTimeout(deleteOfflineTimerRef.current);
+      deleteOfflineTimerRef.current = null;
+    }
+    setConfirmDeleteOffline(false);
     setLoadingMeta(false);
     setLoadingCovers(false);
     setEditing(false);
@@ -204,9 +219,17 @@ export function BookDetailsSheet() {
               onClick={async () => {
                 if (!confirmDeleteOffline) {
                   setConfirmDeleteOffline(true);
-                  window.setTimeout(() => setConfirmDeleteOffline(false), 4000);
+                  if (deleteOfflineTimerRef.current !== null) window.clearTimeout(deleteOfflineTimerRef.current);
+                  deleteOfflineTimerRef.current = window.setTimeout(() => {
+                    deleteOfflineTimerRef.current = null;
+                    setConfirmDeleteOffline(false);
+                  }, 4000);
                   showToast('Tap again to delete offline files');
                   return;
+                }
+                if (deleteOfflineTimerRef.current !== null) {
+                  window.clearTimeout(deleteOfflineTimerRef.current);
+                  deleteOfflineTimerRef.current = null;
                 }
                 setConfirmDeleteOffline(false);
                 await deleteOfflineBook(book.bookId);
@@ -249,7 +272,7 @@ export function BookDetailsSheet() {
               role="tab"
               aria-selected={activeStatus === st}
               onClick={() => setManualBookStatus(book.bookId, st)}
-              className={`min-h-[38px] flex-1 rounded-full text-[12px] font-semibold capitalize ${
+              className={`min-h-[44px] flex-1 rounded-full text-[12px] font-semibold capitalize ${
                 activeStatus === st
                   ? 'bg-[var(--accent)] text-[var(--accent-ink)]'
                   : 'bg-[var(--surface-sunken)] text-[var(--ink-secondary)]'
@@ -262,34 +285,34 @@ export function BookDetailsSheet() {
         <button
           type="button"
           onClick={() => addToQueue(book.bookId)}
-          className="min-h-[38px] shrink-0 rounded-full bg-[var(--accent-soft)] px-3.5 text-[12px] font-bold text-[var(--accent)]"
+          className="min-h-[44px] shrink-0 rounded-full bg-[var(--accent-soft)] px-3.5 text-[12px] font-bold text-[var(--accent)]"
         >
           + Queue
         </button>
       </div>
 
       {/* Live OpenLibrary Metadata & Cover Art Enrichment */}
-      <div className="flex flex-wrap gap-2">
+      <div className="grid grid-cols-3 gap-2">
         <button
           type="button"
           disabled={loadingMeta}
           onClick={handleEnrich}
-          className="inline-flex h-11 flex-1 items-center justify-center gap-1.5 rounded-full bg-[var(--surface-sunken)] px-3 text-[12px] font-semibold text-[var(--ink-primary)] disabled:opacity-50"
+          className="inline-flex h-11 items-center justify-center gap-1.5 rounded-full bg-[var(--surface-sunken)] px-2 text-[12px] font-semibold text-[var(--ink-primary)] disabled:opacity-50"
         >
-          <Wand2 className="h-4 w-4 shrink-0 text-[var(--accent)]" /> {loadingMeta ? 'Fetching...' : 'Metadata'}
+          <Wand2 className="h-4 w-4 shrink-0 text-[var(--accent)]" /> {loadingMeta ? 'Fetching…' : 'Metadata'}
         </button>
         <button
           type="button"
           disabled={loadingCovers}
           onClick={handleFindCovers}
-          className="inline-flex h-11 flex-1 items-center justify-center gap-1.5 rounded-full bg-[var(--surface-sunken)] px-3 text-[12px] font-semibold text-[var(--ink-primary)] disabled:opacity-50"
+          className="inline-flex h-11 items-center justify-center gap-1.5 rounded-full bg-[var(--surface-sunken)] px-2 text-[12px] font-semibold text-[var(--ink-primary)] disabled:opacity-50"
         >
-          <ImageIcon className="h-4 w-4 shrink-0 text-[var(--accent)]" /> {loadingCovers ? 'Searching...' : 'Find Cover'}
+          <ImageIcon className="h-4 w-4 shrink-0 text-[var(--accent)]" /> {loadingCovers ? 'Searching…' : 'Find Cover'}
         </button>
         <button
           type="button"
           onClick={() => setEditing(!editing)}
-          className="h-11 rounded-full bg-[var(--surface-sunken)] px-4 text-[12px] font-semibold text-[var(--ink-primary)]"
+          className="h-11 rounded-full bg-[var(--surface-sunken)] px-2 text-[12px] font-semibold text-[var(--ink-primary)]"
         >
           {editing ? 'Cancel' : 'Edit Tags'}
         </button>
@@ -357,14 +380,14 @@ export function BookDetailsSheet() {
                 });
                 setPreview(null);
               }}
-              className="h-9 flex-1 rounded-full bg-[var(--accent)] text-[12px] font-semibold text-[var(--accent-ink)]"
+              className="h-11 flex-1 rounded-full bg-[var(--accent)] text-[12px] font-semibold text-[var(--accent-ink)]"
             >
               Apply Preview
             </button>
             <button
               type="button"
               onClick={() => setPreview(null)}
-              className="h-9 rounded-full bg-[var(--surface-sunken)] px-4 text-[12px] font-semibold text-[var(--ink-primary)]"
+              className="h-11 rounded-full bg-[var(--surface-sunken)] px-4 text-[12px] font-semibold text-[var(--ink-primary)]"
             >
               Dismiss
             </button>
@@ -378,7 +401,7 @@ export function BookDetailsSheet() {
           <input aria-label="Author" value={author} onChange={(e) => setAuthor(e.target.value)} placeholder="Author" className="h-10 rounded-full bg-[var(--surface-sunken)] px-3.5 text-[13px] text-[var(--ink-primary)]" />
           <input aria-label="Narrator" value={narrator} onChange={(e) => setNarrator(e.target.value)} placeholder="Narrator" className="h-10 rounded-full bg-[var(--surface-sunken)] px-3.5 text-[13px] text-[var(--ink-primary)]" />
           <input aria-label="Series name" value={series} onChange={(e) => setSeries(e.target.value)} placeholder="Series name" className="h-10 rounded-full bg-[var(--surface-sunken)] px-3.5 text-[13px] text-[var(--ink-primary)]" />
-          <textarea aria-label="Synopsis / info.txt" value={description} onChange={(e) => setDescription(e.target.value)} rows={3} placeholder="Book description (synced to info.txt on local folders)" className="rounded-[16px] bg-[var(--surface-sunken)] p-3 text-[12.5px] text-[var(--ink-primary)]" />
+          <textarea aria-label="Synopsis / info.txt" value={description} onChange={(e) => setDescription(e.target.value)} rows={3} placeholder="Book description (synced to info.txt on local folders)" className="resize-none rounded-[16px] bg-[var(--surface-sunken)] p-3 text-[12.5px] text-[var(--ink-primary)]" />
           <div className="flex gap-2">
             <button
               type="button"
@@ -456,14 +479,14 @@ export function BookDetailsSheet() {
           <button
             type="button"
             onClick={() => handleExportXml('bookmarks')}
-            className="inline-flex h-10 items-center justify-center gap-1 rounded-full bg-[var(--surface-sunken)] text-[12px] font-semibold text-[var(--ink-primary)]"
+            className="inline-flex h-11 items-center justify-center gap-1 rounded-full bg-[var(--surface-sunken)] text-[12px] font-semibold text-[var(--ink-primary)]"
           >
             <FileDown className="h-3.5 w-3.5 shrink-0" /> Bookmarks XML
           </button>
           <button
             type="button"
             onClick={() => handleExportXml('characters')}
-            className="inline-flex h-10 items-center justify-center gap-1 rounded-full bg-[var(--surface-sunken)] text-[12px] font-semibold text-[var(--ink-primary)]"
+            className="inline-flex h-11 items-center justify-center gap-1 rounded-full bg-[var(--surface-sunken)] text-[12px] font-semibold text-[var(--ink-primary)]"
           >
             <FileDown className="h-3.5 w-3.5 shrink-0" /> Characters XML
           </button>
@@ -495,7 +518,7 @@ export function BookDetailsSheet() {
         <button
           type="button"
           onClick={() => xmlRef.current?.click()}
-          className="inline-flex h-10 items-center justify-center gap-1.5 rounded-full bg-[var(--accent-soft)] text-[12px] font-semibold text-[var(--accent)]"
+          className="inline-flex h-11 items-center justify-center gap-1.5 rounded-full bg-[var(--accent-soft)] text-[12px] font-semibold text-[var(--accent)]"
         >
           <Upload className="h-3.5 w-3.5 shrink-0" /> Import *.sabp.xml
         </button>

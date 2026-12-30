@@ -1,4 +1,5 @@
-import { computeConsecutiveStreak, formatDurationCompact, formatProgressReadout, formatShortChapterLabel } from '@vibeaudio/core';
+import { useMemo } from 'react';
+import { computeBookElapsedTotal, computeConsecutiveStreak, formatDurationCompact, formatProgressReadout, formatShortChapterLabel } from '@vibeaudio/core';
 import {
   ArrowDown,
   ArrowUp,
@@ -54,14 +55,23 @@ export function HomeView() {
   const moveQueueItem = useVibeStore((s) => s.moveQueueItem);
   const removeFromQueue = useVibeStore((s) => s.removeFromQueue);
   const pickAndScanSafFolder = useVibeStore((s) => s.pickAndScanSafFolder);
+  const showToast = useVibeStore((s) => s.showToast);
 
-  const allBooks = [...localBooks, ...catalog];
-  const startedLocal = localBooks
-    .filter((b) => progressMap[b.bookId]?.status === 'started')
-    .sort((a, b) => (Date.parse(progressMap[b.bookId]?.updatedAt || '') || 0) - (Date.parse(progressMap[a.bookId]?.updatedAt || '') || 0));
-  const startedAll = allBooks
-    .filter((b) => progressMap[b.bookId]?.status === 'started')
-    .sort((a, b) => (Date.parse(progressMap[b.bookId]?.updatedAt || '') || 0) - (Date.parse(progressMap[a.bookId]?.updatedAt || '') || 0));
+  const allBooks = useMemo(() => [...localBooks, ...catalog], [localBooks, catalog]);
+  const startedLocal = useMemo(
+    () =>
+      localBooks
+        .filter((b) => progressMap[b.bookId]?.status === 'started')
+        .sort((a, b) => (Date.parse(progressMap[b.bookId]?.updatedAt || '') || 0) - (Date.parse(progressMap[a.bookId]?.updatedAt || '') || 0)),
+    [localBooks, progressMap]
+  );
+  const startedAll = useMemo(
+    () =>
+      allBooks
+        .filter((b) => progressMap[b.bookId]?.status === 'started')
+        .sort((a, b) => (Date.parse(progressMap[b.bookId]?.updatedAt || '') || 0) - (Date.parse(progressMap[a.bookId]?.updatedAt || '') || 0)),
+    [allBooks, progressMap]
+  );
 
   // Local-first priority: active book -> started local -> first local -> started cloud -> first cloud
   const heroBook = currentBook || startedLocal[0] || localBooks[0] || startedAll[0] || catalog[0] || null;
@@ -77,14 +87,22 @@ export function HomeView() {
   const heroRatio = heroDurMs > 0 ? Math.min(1, heroPosMs / heroDurMs) : 0;
   const heroSpeed = isHeroCurrent ? playbackSpeed : (heroProg?.playbackSpeed ?? 1);
 
-  const totalSavedMs = sessions.reduce(
-    (sum, s) => sum + (s.savedBySpeedMs ?? 0) + (s.savedBySilenceMs ?? 0),
-    0
+  const totalSavedMs = useMemo(
+    () =>
+      sessions.reduce(
+        (sum, s) => sum + (s.savedBySpeedMs ?? 0) + (s.savedBySilenceMs ?? 0),
+        0
+      ),
+    [sessions]
   );
-  const streakDays = computeConsecutiveStreak(sessions);
-  const queueBooks = queueBookIds
-    .map((id) => allBooks.find((b) => b.bookId === id))
-    .filter((b): b is NonNullable<typeof b> => Boolean(b));
+  const streakDays = useMemo(() => computeConsecutiveStreak(sessions), [sessions]);
+  const queueBooks = useMemo(
+    () =>
+      queueBookIds
+        .map((id) => allBooks.find((b) => b.bookId === id))
+        .filter((b): b is NonNullable<typeof b> => Boolean(b)),
+    [queueBookIds, allBooks]
+  );
 
   return (
     <div
@@ -168,7 +186,7 @@ export function HomeView() {
                 {heroBook.sourceKind === 'local' ? 'On Phone' : 'Cloud'} ·{' '}
                 {(heroProg || isHeroCurrent) ? formatShortChapterLabel(heroBook.chapters[heroChIdx]?.name, heroChIdx) : 'Ready'}
               </p>
-              <h2 className="font-display line-clamp-2 text-[24px] leading-[1.2] font-semibold text-[var(--ink-primary)]">
+              <h2 className="font-display line-clamp-2 py-0.5 text-[24px] leading-[1.3] font-semibold text-[var(--ink-primary)]">
                 {heroBook.title}
               </h2>
               <p className="font-display truncate text-[14px] italic text-[var(--ink-secondary)]">
@@ -186,19 +204,14 @@ export function HomeView() {
                   <button
                     type="button"
                     onClick={cycleReadoutMode}
-                    className="font-mono-num min-h-[28px] w-fit text-left text-[11.5px] font-medium text-[var(--ink-secondary)] transition active:text-[var(--accent)]"
+                    className="font-mono-num inline-flex min-h-[36px] w-fit items-center text-left text-[11.5px] font-medium text-[var(--ink-secondary)] transition active:text-[var(--accent)]"
                     title="Tap to toggle chapter / book time left"
                   >
                     {formatProgressReadout({
                       mode: readoutMode,
                       positionMs: heroPosMs,
                       durationMs: heroDurMs,
-                      ...(heroBook.chapters.length > 0 && heroBook.chapters.every((c) => (c.durationMs ?? 0) > 0)
-                        ? {
-                            bookTotalMs: heroBook.chapters.reduce((sum, c) => sum + (c.durationMs ?? 0), 0),
-                            bookElapsedMs: heroBook.chapters.slice(0, heroChIdx).reduce((sum, c) => sum + (c.durationMs ?? 0), 0) + heroPosMs
-                          }
-                        : {}),
+                      ...computeBookElapsedTotal(heroBook.chapters, heroChIdx, heroPosMs),
                       chapterIndex: heroChIdx,
                       totalChapters: heroTotalCh,
                       playbackSpeed: heroSpeed
@@ -250,7 +263,7 @@ export function HomeView() {
 
       {/* Local-First Phone Folders Section (compact & calm above the fold) */}
       <section className="flex flex-col gap-3 px-5">
-        <div className="flex items-baseline justify-between">
+        <div className="flex items-end justify-between">
           <div>
             <p className="text-[11px] font-bold tracking-[0.14em] text-[var(--ink-tertiary)] uppercase">
               {localBooks.length > 0
@@ -287,8 +300,13 @@ export function HomeView() {
           <button
             type="button"
             onClick={() => {
-              if (isAndroidNative()) pickAndScanSafFolder().catch(() => {});
-              else setTab('library');
+              if (isAndroidNative()) {
+                pickAndScanSafFolder().catch((err) => {
+                  showToast(err instanceof Error ? err.message : 'Could not scan selected folder');
+                });
+              } else {
+                setTab('library');
+              }
             }}
             className="paper-card flex items-center gap-3.5 rounded-[18px] px-3.5 py-3 text-left transition active:scale-[0.98]"
           >
@@ -310,7 +328,7 @@ export function HomeView() {
       {/* Started Books Rail (deduplicated from Hero) */}
       {pickedUpBooks.length > 0 && (
         <section className="flex flex-col gap-3">
-          <div className="flex items-baseline justify-between px-5">
+          <div className="flex items-end justify-between px-5">
             <div>
               <p className="text-[11px] font-bold tracking-[0.14em] text-[var(--ink-tertiary)] uppercase">In Progress</p>
               <h2 className="font-display text-[22px] leading-tight font-medium text-[var(--ink-primary)]">Picked Up</h2>
@@ -358,7 +376,7 @@ export function HomeView() {
                     type="button"
                     disabled={idx === 0}
                     onClick={() => moveQueueItem(b.bookId, -1)}
-                    className="flex h-10 w-10 items-center justify-center rounded-full bg-[var(--surface-sunken)] text-[var(--ink-secondary)] disabled:opacity-30"
+                    className="flex h-11 w-11 items-center justify-center rounded-full bg-[var(--surface-sunken)] text-[var(--ink-secondary)] disabled:opacity-30"
                     aria-label="Move up"
                   >
                     <ArrowUp className="h-4 w-4 shrink-0" />
@@ -367,7 +385,7 @@ export function HomeView() {
                     type="button"
                     disabled={idx === queueBooks.length - 1}
                     onClick={() => moveQueueItem(b.bookId, 1)}
-                    className="flex h-10 w-10 items-center justify-center rounded-full bg-[var(--surface-sunken)] text-[var(--ink-secondary)] disabled:opacity-30"
+                    className="flex h-11 w-11 items-center justify-center rounded-full bg-[var(--surface-sunken)] text-[var(--ink-secondary)] disabled:opacity-30"
                     aria-label="Move down"
                   >
                     <ArrowDown className="h-4 w-4 shrink-0" />
@@ -375,7 +393,7 @@ export function HomeView() {
                   <button
                     type="button"
                     onClick={() => removeFromQueue(b.bookId)}
-                    className="flex h-10 w-10 items-center justify-center rounded-full text-[var(--danger)]"
+                    className="flex h-11 w-11 items-center justify-center rounded-full text-[var(--danger)]"
                     aria-label="Remove from queue"
                   >
                     <Trash2 className="h-4 w-4 shrink-0" />
@@ -391,7 +409,7 @@ export function HomeView() {
 
       {/* Cloud Library Shelf */}
       <section className="flex flex-col gap-3 px-5">
-        <div className="flex items-baseline justify-between">
+        <div className="flex items-end justify-between">
           <div>
             <p className="text-[11px] font-bold tracking-[0.14em] text-[var(--ink-tertiary)] uppercase">
               Cloud Library

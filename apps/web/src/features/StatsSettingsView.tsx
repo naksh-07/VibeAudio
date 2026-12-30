@@ -275,8 +275,16 @@ export function StatsSettingsView() {
                 </span>
                 <div className="flex h-[60px] w-full items-end">
                   <div
-                    className={`w-full rounded-t-[6px] transition-[height] ${isSel ? 'bg-[var(--accent)]' : 'bg-[var(--accent)]/80'}`}
-                    style={{ height: `${Math.max(5, Math.round((b.minutes / maxMin) * 100))}%` }}
+                    className={`w-full transition-[height] ${
+                      b.minutes === 0
+                        ? 'h-[2px] rounded-full bg-[var(--surface-sunken)]'
+                        : `rounded-t-[6px] ${isSel ? 'bg-[var(--accent)]' : 'bg-[var(--accent)]/80'}`
+                    }`}
+                    style={
+                      b.minutes === 0
+                        ? undefined
+                        : { height: `${Math.max(12, Math.round((b.minutes / maxMin) * 100))}%` }
+                    }
                   />
                 </div>
                 <span className="font-mono-num text-[10px] font-medium text-[var(--ink-secondary)]">{b.label}</span>
@@ -422,7 +430,7 @@ export function StatsSettingsView() {
                 role="tab"
                 aria-selected={cacheCapGb === gb}
                 onClick={() => setStoragePrefs({ cacheCapGb: gb })}
-                className={`font-mono-num min-h-[34px] rounded-full px-3 text-[11px] font-semibold ${
+                className={`font-mono-num min-h-[40px] min-w-[44px] rounded-full px-3 text-[11px] font-semibold ${
                   cacheCapGb === gb
                     ? 'bg-[var(--accent)] text-[var(--accent-ink)]'
                     : 'bg-[var(--surface-sunken)] text-[var(--ink-secondary)]'
@@ -438,9 +446,9 @@ export function StatsSettingsView() {
             type="button"
             disabled={safFolders.length === 0}
             onClick={() => createNoMediaInRoots()}
-            className="min-h-[42px] rounded-full bg-[var(--surface-sunken)] px-4 text-[11.5px] leading-snug font-semibold text-[var(--ink-primary)] disabled:opacity-45"
+            className="min-h-[44px] rounded-full bg-[var(--surface-sunken)] px-4 py-2.5 text-[11.5px] leading-snug font-semibold text-[var(--ink-primary)] disabled:opacity-45"
           >
-            Create .nomedia in Root Folders (Hide from Gallery)
+            Create .nomedia (Hide from Gallery)
           </button>
         )}
       </section>
@@ -450,49 +458,49 @@ export function StatsSettingsView() {
         <button
           type="button"
           onClick={() => openSheet('models')}
-          className="flex min-h-[56px] items-center justify-between text-left"
+          className="flex min-h-[60px] items-center justify-between py-3 text-left"
         >
           <span className="flex items-center gap-3">
-            <Cpu className="h-4.5 w-4.5 text-[var(--accent)]" />
+            <Cpu className="h-4.5 w-4.5 shrink-0 text-[var(--accent)]" />
             <span>
               <span className="block text-[14px] font-semibold text-[var(--ink-primary)]">AI Model Pack Manager</span>
               <span className="block text-[11px] text-[var(--ink-secondary)]">Hindi, English &amp; Hinglish offline speech packs</span>
             </span>
           </span>
-          <ChevronRight className="h-4 w-4 text-[var(--ink-tertiary)]" />
+          <ChevronRight className="h-4 w-4 shrink-0 text-[var(--ink-tertiary)]" />
         </button>
         <button
           type="button"
           onClick={() => openSheet('integrations')}
-          className="flex min-h-[56px] items-center justify-between text-left"
+          className="flex min-h-[60px] items-center justify-between py-3 text-left"
         >
           <span className="flex items-center gap-3">
-            <Headphones className="h-4.5 w-4.5 text-[var(--accent)]" />
+            <Headphones className="h-4.5 w-4.5 shrink-0 text-[var(--accent)]" />
             <span>
-              <span className="block text-[14px] font-semibold text-[var(--ink-primary)]">Headset, Tasker & Android Auto</span>
-              <span className="block text-[11px] text-[var(--ink-secondary)]">2×/3×/4× multi-press · 14 intents · Auto browse tree</span>
+              <span className="block text-[14px] font-semibold text-[var(--ink-primary)]">Headset, Tasker &amp; Android Auto</span>
+              <span className="block text-[11px] text-[var(--ink-secondary)]">Multi-press · 14 intents · Auto browse</span>
             </span>
           </span>
-          <ChevronRight className="h-4 w-4 text-[var(--ink-tertiary)]" />
+          <ChevronRight className="h-4 w-4 shrink-0 text-[var(--ink-tertiary)]" />
         </button>
         <button
           type="button"
           onClick={() => openSheet('opus')}
-          className="flex min-h-[56px] items-center justify-between text-left"
+          className="flex min-h-[60px] items-center justify-between py-3 text-left"
         >
           <span className="flex items-center gap-3">
-            <Wrench className="h-4.5 w-4.5 text-[var(--accent)]" />
+            <Wrench className="h-4.5 w-4.5 shrink-0 text-[var(--accent)]" />
             <span>
               <span className="block text-[14px] font-semibold text-[var(--ink-primary)]">MP3 → Opus Converter</span>
               <span className="block text-[11px] text-[var(--ink-secondary)]">Batch shrink audiobooks with 24–48 kbps libopus</span>
             </span>
           </span>
-          <ChevronRight className="h-4 w-4 text-[var(--ink-tertiary)]" />
+          <ChevronRight className="h-4 w-4 shrink-0 text-[var(--ink-tertiary)]" />
         </button>
         <button
           type="button"
           onClick={() => openSheet('backup')}
-          className="flex min-h-[56px] items-center justify-between text-left"
+          className="flex min-h-[60px] items-center justify-between py-3 text-left"
         >
           <span className="flex items-center gap-3">
             <Archive className="h-4.5 w-4.5 shrink-0 text-[var(--accent)]" />
@@ -523,7 +531,7 @@ export function StatsSettingsView() {
           }}
           aria-label="Sync server HTTPS URL"
           placeholder="https://your-sync-worker.workers.dev"
-          className="h-10 rounded-full bg-[var(--surface-sunken)] px-3.5 text-[12.5px] text-[var(--ink-primary)] placeholder:text-[var(--ink-tertiary)] focus:outline-none"
+          className="h-11 rounded-full bg-[var(--surface-sunken)] px-3.5 text-[12.5px] text-[var(--ink-primary)] placeholder:text-[var(--ink-tertiary)]"
         />
         <div className="flex gap-2">
           <div className="flex h-11 min-w-0 flex-1 items-center gap-2 rounded-full bg-[var(--surface-sunken)] px-3.5">
@@ -544,7 +552,7 @@ export function StatsSettingsView() {
             type="button"
             disabled={verifying || !passkey.trim()}
             onClick={handlePair}
-            className="h-11 shrink-0 rounded-full bg-[var(--accent)] px-4 text-[13px] font-semibold text-[var(--accent-ink)] disabled:opacity-40"
+            className="h-11 shrink-0 rounded-full bg-[var(--accent)] px-4 text-[13px] font-semibold text-[var(--accent-ink)] disabled:bg-[var(--surface-sunken)] disabled:text-[var(--ink-tertiary)]"
           >
             {verifying ? '...' : hasSavedPasskey ? 'Update' : 'Pair'}
           </button>

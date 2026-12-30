@@ -16,7 +16,6 @@ export function BookmarkQuoteSheet() {
     catalog,
     currentChapterIndex,
     isPlaying,
-    positionMs,
     durationMs,
     bookmarksMap,
     offlineMap,
@@ -37,7 +36,6 @@ export function BookmarkQuoteSheet() {
       catalog: s.catalog,
       currentChapterIndex: s.currentChapterIndex,
       isPlaying: s.isPlaying,
-      positionMs: s.positionMs,
       durationMs: s.durationMs,
       bookmarksMap: s.bookmarksMap,
       offlineMap: s.offlineMap,
@@ -76,7 +74,7 @@ export function BookmarkQuoteSheet() {
 
   const [label, setLabel] = useState(existing?.label ?? '');
   const [note, setNote] = useState(existing?.note ?? '');
-  const [trimmedMs, setTrimmedMs] = useState(existing?.positionMs ?? positionMs);
+  const [trimmedMs, setTrimmedMs] = useState(() => existing?.positionMs ?? useVibeStore.getState().positionMs);
   const [quoteText, setQuoteText] = useState(existing?.quoteText || existing?.note || '');
   const [aspect, setAspect] = useState<'1:1' | '9:16'>('1:1');
   const [cardTheme, setCardTheme] = useState<'light' | 'dark' | 'accent'>('light');
@@ -103,7 +101,7 @@ export function BookmarkQuoteSheet() {
       setLabel('');
       setNote('');
       setQuoteText('');
-      setTrimmedMs(positionMs);
+      setTrimmedMs(useVibeStore.getState().positionMs);
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [existing?.id]);
@@ -209,7 +207,7 @@ export function BookmarkQuoteSheet() {
                 type="button"
                 disabled={!isEditingActiveChapter}
                 onClick={() => togglePlayPause()}
-                className="flex h-12 w-12 items-center justify-center rounded-full bg-[var(--accent)] text-[var(--accent-ink)] disabled:opacity-40"
+                className="flex h-12 w-12 items-center justify-center rounded-full bg-[var(--accent)] text-[var(--accent-ink)] shadow-[0_6px_16px_var(--accent-glow)] disabled:bg-[var(--surface-sunken)] disabled:text-[var(--ink-tertiary)] disabled:shadow-none"
                 aria-label={isPlaying && isEditingActiveChapter ? 'Pause' : 'Play'}
               >
                 {isPlaying && isEditingActiveChapter ? <Pause className="h-5 w-5 shrink-0 fill-current" /> : <Play className="ml-0.5 h-5 w-5 shrink-0 fill-current" />}
@@ -234,7 +232,7 @@ export function BookmarkQuoteSheet() {
             value={label}
             onChange={(e) => setLabel(e.target.value)}
             placeholder="Bookmark title (e.g. Key moment)"
-            className="h-11 rounded-full bg-[var(--surface-sunken)] px-4 text-[13.5px] text-[var(--ink-primary)] focus:outline-none"
+            className="h-11 rounded-full bg-[var(--surface-sunken)] px-4 text-[13.5px] text-[var(--ink-primary)]"
           />
           <textarea
             aria-label="Bookmark note"
@@ -242,7 +240,7 @@ export function BookmarkQuoteSheet() {
             onChange={(e) => setNote(e.target.value)}
             placeholder="Note or excerpt (supports English & हिंदी)..."
             rows={3}
-            className="rounded-[18px] bg-[var(--surface-sunken)] p-3.5 text-[13.5px] text-[var(--ink-primary)] focus:outline-none"
+            className="resize-none rounded-[18px] bg-[var(--surface-sunken)] p-3.5 text-[13.5px] text-[var(--ink-primary)]"
           />
 
           <div className="flex gap-2">
@@ -300,7 +298,15 @@ export function BookmarkQuoteSheet() {
             } ${aspect === '9:16' ? 'aspect-[9/16] max-w-[210px]' : 'aspect-square max-w-[260px]'}`}
           >
             <span className="font-display text-[34px] leading-none opacity-60">“</span>
-            <p className="font-display my-2 text-[17px] leading-[1.35] font-medium">
+            <p
+              className={`font-display my-2 line-clamp-6 overflow-hidden leading-[1.35] font-medium ${
+                quoteText.length > 180
+                  ? 'text-[13.5px]'
+                  : quoteText.length > 100
+                    ? 'text-[15px]'
+                    : 'text-[17px]'
+              }`}
+            >
               {quoteText || 'Write or paste a memorable line…'}
             </p>
             <div className="flex items-end justify-between text-[11px] opacity-80">
@@ -318,7 +324,7 @@ export function BookmarkQuoteSheet() {
             onChange={(e) => setQuoteText(e.target.value)}
             rows={2}
             placeholder="Paste or type a quote (EN / हिंदी)..."
-            className="rounded-[16px] bg-[var(--surface-sunken)] p-3 text-[13px] text-[var(--ink-primary)] focus:outline-none"
+            className="resize-none rounded-[16px] bg-[var(--surface-sunken)] p-3 text-[13px] text-[var(--ink-primary)]"
           />
 
           <div className="flex items-center justify-between gap-2">
@@ -328,7 +334,7 @@ export function BookmarkQuoteSheet() {
                   key={th}
                   type="button"
                   onClick={() => setCardTheme(th)}
-                  className={`h-8 rounded-full px-3 text-[11px] font-semibold capitalize ${
+                  className={`h-10 rounded-full px-3.5 text-[11px] font-semibold capitalize ${
                     cardTheme === th ? 'bg-[var(--accent)] text-[var(--accent-ink)]' : 'bg-[var(--surface-sunken)] text-[var(--ink-secondary)]'
                   }`}
                 >

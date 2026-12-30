@@ -493,7 +493,7 @@ export function SubtitlesAiSheet() {
                       <button
                         type="button"
                         onClick={() => seekTo(cue.startMs, false)}
-                        className="font-mono-num mt-0.5 min-h-[44px] shrink-0 text-[11px] font-semibold text-[var(--accent)]"
+                        className="font-mono-num inline-flex min-h-[44px] shrink-0 items-start pt-0.5 text-[11px] font-semibold text-[var(--accent)]"
                       >
                         {formatTimecode(cue.startMs)}
                       </button>
@@ -509,7 +509,7 @@ export function SubtitlesAiSheet() {
                       <button
                         type="button"
                         onClick={() => addBookmark(`Cue ${formatTimecode(cue.startMs)}`, '', cue.text, cue.startMs)}
-                        className="mt-0.5 min-h-[38px] shrink-0 rounded-full border border-[var(--hairline)] bg-[var(--surface-sunken)]/60 px-3 text-[11px] font-semibold text-[var(--ink-secondary)] transition active:scale-95"
+                        className="mt-0.5 min-h-[40px] shrink-0 rounded-full border border-[var(--hairline)] bg-[var(--surface-sunken)]/60 px-3 text-[11px] font-semibold text-[var(--ink-secondary)] transition active:scale-95"
                       >
                         Save
                       </button>
@@ -557,7 +557,7 @@ export function SubtitlesAiSheet() {
             <button
               type="button"
               onClick={() => setShowByok((v) => !v)}
-              className="min-h-[32px] rounded-full bg-[var(--surface-sunken)] px-3 text-[11px] font-semibold text-[var(--ink-secondary)]"
+              className="min-h-[40px] rounded-full bg-[var(--surface-sunken)] px-3.5 text-[11px] font-semibold text-[var(--ink-secondary)]"
             >
               {byok.provider !== 'none' && byok.apiKey ? `AI: ${byok.provider === 'gemini' ? 'Gemini' : 'OpenAI'}` : 'BYOK AI Key'}
             </button>
@@ -574,7 +574,7 @@ export function SubtitlesAiSheet() {
                     key={p}
                     type="button"
                     onClick={() => setByok((prev) => ({ ...prev, provider: p }))}
-                    className={`min-h-[34px] flex-1 rounded-full text-[11px] font-semibold ${
+                    className={`min-h-[40px] flex-1 rounded-full text-[11px] font-semibold ${
                       byok.provider === p ? 'bg-[var(--accent)] text-[var(--accent-ink)]' : 'bg-[var(--surface-sunken)] text-[var(--ink-secondary)]'
                     }`}
                   >
@@ -589,14 +589,14 @@ export function SubtitlesAiSheet() {
                     value={byok.apiKey}
                     onChange={(e) => setByok((prev) => ({ ...prev, apiKey: e.target.value }))}
                     placeholder={byok.provider === 'gemini' ? 'Gemini API Key' : 'OpenAI-compatible API Key'}
-                    className="h-10 rounded-full bg-[var(--surface-sunken)] px-3.5 text-[12px] text-[var(--ink-primary)] focus:outline-none"
+                    className="h-10 rounded-full bg-[var(--surface-sunken)] px-3.5 text-[12px] text-[var(--ink-primary)]"
                   />
                   <input
                     type="text"
                     value={byok.model}
                     onChange={(e) => setByok((prev) => ({ ...prev, model: e.target.value }))}
                     placeholder={byok.provider === 'gemini' ? 'Model (default: gemini-2.5-flash)' : 'Model (default: gpt-4o-mini)'}
-                    className="h-10 rounded-full bg-[var(--surface-sunken)] px-3.5 text-[12px] text-[var(--ink-primary)] focus:outline-none"
+                    className="h-10 rounded-full bg-[var(--surface-sunken)] px-3.5 text-[12px] text-[var(--ink-primary)]"
                   />
                   {byok.provider === 'openai' && (
                     <input
@@ -604,7 +604,7 @@ export function SubtitlesAiSheet() {
                       value={byok.baseUrl || ''}
                       onChange={(e) => setByok((prev) => ({ ...prev, baseUrl: e.target.value }))}
                       placeholder="HTTPS Base URL (default: api.openai.com/v1)"
-                      className="h-10 rounded-full bg-[var(--surface-sunken)] px-3.5 text-[12px] text-[var(--ink-primary)] focus:outline-none"
+                      className="h-10 rounded-full bg-[var(--surface-sunken)] px-3.5 text-[12px] text-[var(--ink-primary)]"
                     />
                   )}
                 </>
@@ -642,7 +642,7 @@ export function SubtitlesAiSheet() {
                 setPrompt('Recap last 6 cues');
                 runAskBook('Recap last 6 cues');
               }}
-              className="min-h-[36px] rounded-full bg-[var(--surface-sunken)] px-3 text-[11.5px] font-semibold text-[var(--ink-primary)]"
+              className="min-h-[40px] rounded-full bg-[var(--surface-sunken)] px-3.5 text-[11.5px] font-semibold text-[var(--ink-primary)]"
             >
               Recap last cues
             </button>
@@ -652,7 +652,7 @@ export function SubtitlesAiSheet() {
                 setPrompt('Who is ');
                 promptInputRef.current?.focus();
               }}
-              className="min-h-[36px] rounded-full bg-[var(--surface-sunken)] px-3 text-[11.5px] font-semibold text-[var(--ink-primary)]"
+              className="min-h-[40px] rounded-full bg-[var(--surface-sunken)] px-3.5 text-[11.5px] font-semibold text-[var(--ink-primary)]"
             >
               Who is …?
             </button>
@@ -669,13 +669,13 @@ export function SubtitlesAiSheet() {
                 if (e.key === 'Enter' && prompt.trim()) runAskBook(prompt);
               }}
               placeholder={byok.provider !== 'none' && byok.apiKey ? 'Ask anything spoiler-free (EN/HI/Hinglish)...' : 'Search earlier quotes or names...'}
-              className="h-11 min-w-0 flex-1 rounded-full bg-[var(--surface-sunken)] px-4 text-[13px] text-[var(--ink-primary)] focus:outline-none"
+              className="h-11 min-w-0 flex-1 rounded-full bg-[var(--surface-sunken)] px-4 text-[13px] text-[var(--ink-primary)]"
             />
             <button
               type="button"
               disabled={!prompt.trim() || ragLoading || !currentBook}
               onClick={() => runAskBook(prompt)}
-              className="h-11 shrink-0 rounded-full bg-[var(--accent)] px-4 text-[12.5px] font-semibold text-[var(--accent-ink)] disabled:opacity-40"
+              className="h-11 shrink-0 rounded-full bg-[var(--accent)] px-4 text-[12.5px] font-semibold text-[var(--accent-ink)] disabled:bg-[var(--surface-sunken)] disabled:text-[var(--ink-tertiary)]"
             >
               {ragLoading ? '...' : byok.provider !== 'none' && byok.apiKey ? 'Ask' : 'Search'}
             </button>

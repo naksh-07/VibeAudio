@@ -58,10 +58,12 @@ export function PlayerToolsTray({
   const dragControls = useDragControls();
   const dialogRef = useRef<HTMLDivElement>(null);
   const closeBtnRef = useRef<HTMLButtonElement>(null);
+  const skipRestoreRef = useRef(false);
   const speedLabel = `${playbackSpeed.toFixed(2).replace(/\.?0+$/, '')}×`;
 
   useEffect(() => {
     if (!open) return;
+    skipRestoreRef.current = false;
     const prevFocus = document.activeElement as HTMLElement | null;
     const timer = window.setTimeout(() => closeBtnRef.current?.focus(), 40);
 
@@ -85,11 +87,14 @@ export function PlayerToolsTray({
     return () => {
       window.clearTimeout(timer);
       window.removeEventListener('keydown', onKeyDown);
-      prevFocus?.focus?.({ preventScroll: true });
+      if (!skipRestoreRef.current) {
+        prevFocus?.focus?.({ preventScroll: true });
+      }
     };
   }, [open]);
 
   const runAndClose = (fn: () => void) => {
+    skipRestoreRef.current = true;
     onClose();
     fn();
   };

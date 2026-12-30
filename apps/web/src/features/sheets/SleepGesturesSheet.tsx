@@ -35,7 +35,7 @@ export function SleepGesturesSheet() {
             <div>
               <p className="text-[13.5px] font-semibold text-[var(--ink-primary)]">Bedtime Sleep Schedule</p>
               <p className="text-[11px] text-[var(--ink-tertiary)]">
-                Auto-arms 30m timer when resuming in window
+                Auto-arms 30m in bedtime window
               </p>
             </div>
             <VibeToggle
@@ -54,7 +54,7 @@ export function SleepGesturesSheet() {
                   onChange={(e) =>
                     setEffects({ sleepSchedule: { ...effects.sleepSchedule, startHHMM: e.target.value || '22:30' } })
                   }
-                  className="font-mono-num h-9 rounded-full bg-[var(--surface-sunken)] px-3 text-[12.5px] text-[var(--ink-primary)]"
+                  className="font-mono-num h-11 rounded-full bg-[var(--surface-sunken)] px-3 text-[12.5px] text-[var(--ink-primary)]"
                 />
               </label>
               <label className="flex flex-col gap-1 text-[10.5px] font-semibold text-[var(--ink-secondary)]">
@@ -65,7 +65,7 @@ export function SleepGesturesSheet() {
                   onChange={(e) =>
                     setEffects({ sleepSchedule: { ...effects.sleepSchedule, endHHMM: e.target.value || '06:30' } })
                   }
-                  className="font-mono-num h-9 rounded-full bg-[var(--surface-sunken)] px-3 text-[12.5px] text-[var(--ink-primary)]"
+                  className="font-mono-num h-11 rounded-full bg-[var(--surface-sunken)] px-3 text-[12.5px] text-[var(--ink-primary)]"
                 />
               </label>
             </div>
@@ -106,7 +106,7 @@ export function SleepGesturesSheet() {
                 setEffects({ shakeToResetSleep: false });
               }
             }}
-            className="min-h-[36px] shrink-0 rounded-full bg-[var(--accent-soft)] px-3 text-[11.5px] font-bold capitalize text-[var(--accent)]"
+            className="min-h-[42px] shrink-0 rounded-full bg-[var(--accent-soft)] px-3.5 text-[11.5px] font-bold capitalize text-[var(--accent)]"
           >
             {!effects.shakeToResetSleep ? 'Off' : effects.shakeWindow}
           </button>

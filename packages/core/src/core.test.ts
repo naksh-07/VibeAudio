@@ -87,6 +87,19 @@ describe('@vibeaudio/core', () => {
     expect(stack).toHaveLength(2);
   });
 
+  it('coalesces rapid alternating play/pause bursts within 5s audio delta', () => {
+    let stack = pushHistoryJump([], { bookId: 'b1', chapterIndex: 5, positionMs: 25 * 60_000 + 30_000, reason: 'play' });
+    stack = pushHistoryJump(stack, { bookId: 'b1', chapterIndex: 5, positionMs: 25 * 60_000 + 31_000, reason: 'pause' });
+    stack = pushHistoryJump(stack, { bookId: 'b1', chapterIndex: 5, positionMs: 25 * 60_000 + 32_000, reason: 'play' });
+    stack = pushHistoryJump(stack, { bookId: 'b1', chapterIndex: 5, positionMs: 25 * 60_000 + 34_000, reason: 'pause' });
+    expect(stack).toHaveLength(1);
+    expect(stack[0].reason).toBe('pause');
+    expect(stack[0].positionMs).toBe(25 * 60_000 + 34_000);
+    // Distinct play/pause >= 5s apart is preserved
+    stack = pushHistoryJump(stack, { bookId: 'b1', chapterIndex: 5, positionMs: 25 * 60_000 + 45_000, reason: 'play' });
+    expect(stack).toHaveLength(2);
+  });
+
   it('formats tabular timecodes cleanly', () => {
     expect(formatTimecode(65_000)).toBe('1:05');
     expect(formatTimecode(3_665_000)).toBe('1:01:05');

@@ -5,6 +5,7 @@ import { FloatingTabBar } from './components/FloatingTabBar.tsx';
 import { GrainOverlay } from './components/GrainOverlay.tsx';
 import { MiniPlayerDock } from './components/MiniPlayerDock.tsx';
 import { isAndroidNative } from './adapters/capacitor-native-adapter.ts';
+import { runTopBackInterceptor } from './domain/back-interceptor.ts';
 import { HomeView } from './features/HomeView.tsx';
 import { useVibeStore } from './stores/useVibeStore.ts';
 
@@ -74,6 +75,7 @@ export function App() {
   useEffect(() => {
     if (!isAndroidNative()) return;
     const handle = CapApp.addListener('backButton', () => {
+      if (runTopBackInterceptor()) return;
       const s = useVibeStore.getState();
       if (s.readerOpen) {
         s.setReaderOpen(false);
@@ -132,8 +134,8 @@ export function App() {
               aria-hidden="true"
               className="pointer-events-none fixed inset-x-0 top-0 z-30"
               style={{
-                height: 'calc(var(--safe-top) + 14px)',
-                background: 'linear-gradient(180deg, var(--canvas) 62%, transparent 100%)'
+                height: 'calc(var(--safe-top) + 22px)',
+                background: 'linear-gradient(180deg, var(--canvas) 78%, transparent 100%)'
               }}
             />
           )}
@@ -165,12 +167,12 @@ export function App() {
               className="pointer-events-none fixed inset-x-0 bottom-0 z-30"
               style={{
                 height: 'calc(188px + var(--safe-bottom))',
-                background: 'linear-gradient(180deg, transparent 0%, color-mix(in srgb, var(--canvas) 88%, transparent) 24%, var(--canvas) 44%, var(--canvas) 100%)'
+                background: 'linear-gradient(180deg, transparent 0%, color-mix(in srgb, var(--canvas) 88%, transparent) 20%, var(--canvas) 36%, var(--canvas) 100%)'
               }}
             />
           )}
 
-          {!playerOpen && !driveModeOpen && (
+          {!playerOpen && !driveModeOpen && !readerOpen && (
             <div inert={hasOverlay} aria-hidden={hasOverlay || undefined}>
               <MiniPlayerDock />
               <FloatingTabBar />
