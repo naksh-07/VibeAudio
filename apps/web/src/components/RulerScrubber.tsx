@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Haptics, ImpactStyle } from '@capacitor/haptics';
 import { formatProgressReadout, formatTimecode, type ProgressReadoutMode } from '@vibeaudio/core';
 
@@ -9,6 +9,8 @@ interface RulerScrubberProps {
   chapterCount: number;
   chapterIndex: number;
   readoutMode: ProgressReadoutMode;
+  bookElapsedMs?: number;
+  bookTotalMs?: number;
   bookmarkPositionsMs?: number[];
   skipIntroSec?: number;
   skipOutroSec?: number;
@@ -27,6 +29,8 @@ export function RulerScrubber({
   chapterCount,
   chapterIndex,
   readoutMode,
+  bookElapsedMs,
+  bookTotalMs,
   bookmarkPositionsMs = [],
   skipIntroSec = 0,
   skipOutroSec = 0,
@@ -36,6 +40,9 @@ export function RulerScrubber({
   onScrubbingChange
 }: RulerScrubberProps) {
   const trackRef = useRef<HTMLDivElement>(null);
+  const activePointerIdRef = useRef<number | null>(null);
+  const onScrubbingChangeRef = useRef(onScrubbingChange);
+  onScrubbingChangeRef.current = onScrubbingChange;
   const [dragging, setDragging] = useState(false);
   const [previewMs, setPreviewMs] = useState<number | null>(null);
   const [gear, setGear] = useState<'normal' | 'fine' | 'micro'>('normal');
@@ -46,21 +53,43 @@ export function RulerScrubber({
     lastBucket: -1
   });
 
-  const safeDur = Math.max(1000, durationMs);
+  const hasDuration = Number.isFinite(durationMs) && durationMs > 0;
+  const isDisabled = disabled || !hasDuration;
+  const safeDur = hasDuration ? durationMs : 0;
   const activeMs = dragging && previewMs !== null ? previewMs : positionMs;
-  const pct = Math.min(100, Math.max(0, (activeMs / safeDur) * 100));
+  const pct = hasDuration ? Math.min(100, Math.max(0, (activeMs / safeDur) * 100)) : 0;
 
-  const introPct = skipIntroSec > 0 ? Math.min(25, ((skipIntroSec * 1000) / safeDur) * 100) : 0;
-  const outroPct = skipOutroSec > 0 ? Math.min(25, ((skipOutroSec * 1000) / safeDur) * 100) : 0;
+  const introPct = hasDuration && skipIntroSec > 0 ? Math.min(25, ((skipIntroSec * 1000) / safeDur) * 100) : 0;
+  const outroPct = hasDuration && skipOutroSec > 0 ? Math.min(25, ((skipOutroSec * 1000) / safeDur) * 100) : 0;
+
+  useEffect(() => {
+    if (isDisabled && activePointerIdRef.current !== null) {
+      activePointerIdRef.current = null;
+      setDragging(false);
+      setGear('normal');
+      setPreviewMs(null);
+      onScrubbingChangeRef.current?.(false);
+    }
+  }, [isDisabled]);
+
+  useEffect(() => {
+    return () => {
+      if (activePointerIdRef.current !== null) {
+        activePointerIdRef.current = null;
+        onScrubbingChangeRef.current?.(false);
+      }
+    };
+  }, []);
 
   const fireTick = () => {
     Haptics.impact({ style: ImpactStyle.Light }).catch(() => {});
   };
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (disabled) return;
+    if (isDisabled || activePointerIdRef.current !== null) return;
     const rect = trackRef.current?.getBoundingClientRect();
-    if (!rect) return;
+    if (!rect || rect.width <= 0) return;
+    activePointerIdRef.current = e.pointerId;
     e.currentTarget.setPointerCapture(e.pointerId);
     const clickRatio = Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width));
     const initialMs = clickRatio * safeDur;
@@ -78,9 +107,9 @@ export function RulerScrubber({
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!dragging || disabled) return;
+    if (!dragging || isDisabled || e.pointerId !== activePointerIdRef.current) return;
     const rect = trackRef.current?.getBoundingClientRect();
-    if (!rect) return;
+    if (!rect || rect.width <= 0) return;
 
     const dy = Math.abs(e.clientY - startState.current.y);
     let factor = 1;
@@ -105,28 +134,40 @@ export function RulerScrubber({
     }
   };
 
-  const handlePointerUp = () => {
-    if (!dragging) return;
+  const handlePointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (activePointerIdRef.current === null || e.pointerId !== activePointerIdRef.current) return;
+    activePointerIdRef.current = null;
     setDragging(false);
     setGear('normal');
     onScrubbingChange?.(false);
-    if (previewMs !== null) {
+    if (previewMs !== null && !isDisabled) {
       onSeek(previewMs);
     }
     setPreviewMs(null);
   };
 
+  const handlePointerCancel = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (activePointerIdRef.current === null || e.pointerId !== activePointerIdRef.current) return;
+    activePointerIdRef.current = null;
+    setDragging(false);
+    setGear('normal');
+    setPreviewMs(null);
+    onScrubbingChange?.(false);
+  };
+
   const readoutText = formatProgressReadout({
     mode: readoutMode,
     positionMs: activeMs,
-    durationMs: durationMs > 0 ? durationMs : 0,
+    durationMs: safeDur,
     chapterIndex,
     totalChapters: chapterCount,
-    playbackSpeed
+    playbackSpeed,
+    bookElapsedMs,
+    bookTotalMs
   });
 
   return (
-    <div className={`relative flex flex-col gap-1.5 select-none ${disabled ? 'opacity-50' : ''}`}>
+    <div className={`relative flex flex-col gap-1.5 select-none ${isDisabled ? 'opacity-50' : ''}`}>
       {dragging && (
         <div
           className="liquid-glass pointer-events-none absolute -top-11 z-20 -translate-x-1/2 rounded-full px-3 py-1 whitespace-nowrap"
@@ -146,9 +187,9 @@ export function RulerScrubber({
       <div
         ref={trackRef}
         role="slider"
-        tabIndex={disabled ? -1 : 0}
+        tabIndex={isDisabled ? -1 : 0}
         aria-label="Audiobook precision scrubber"
-        aria-disabled={disabled}
+        aria-disabled={isDisabled}
         aria-valuemin={0}
         aria-valuemax={Math.round(safeDur / 1000)}
         aria-valuenow={Math.round(activeMs / 1000)}
@@ -156,9 +197,9 @@ export function RulerScrubber({
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
-        onPointerCancel={handlePointerUp}
+        onPointerCancel={handlePointerCancel}
         onKeyDown={(e) => {
-          if (disabled) return;
+          if (isDisabled) return;
           const step = e.shiftKey ? 30_000 : 10_000;
           if (e.key === 'ArrowLeft') {
             e.preventDefault();
@@ -174,7 +215,7 @@ export function RulerScrubber({
             onSeek(safeDur);
           }
         }}
-        className={`relative flex h-12 touch-none items-center ${disabled ? 'cursor-not-allowed' : 'cursor-grab active:cursor-grabbing'}`}
+        className={`relative flex h-12 touch-none items-center ${isDisabled ? 'cursor-not-allowed' : 'cursor-grab active:cursor-grabbing'}`}
       >
         {/* Intro / Outro trim zones */}
         {introPct > 0 && (
@@ -193,11 +234,11 @@ export function RulerScrubber({
         )}
 
         {/* Bookmark amber pin markers */}
-        {bookmarkPositionsMs.map((posMs) => {
+        {hasDuration && bookmarkPositionsMs.map((posMs, idx) => {
           const pinPct = Math.min(99, Math.max(1, (posMs / safeDur) * 100));
           return (
             <span
-              key={Math.round(posMs)}
+              key={`${Math.round(posMs)}-${idx}`}
               aria-hidden="true"
               className="pointer-events-none absolute top-0.5 h-2 w-2 -translate-x-1/2 rounded-full bg-[var(--warning)] shadow-sm ring-1 ring-[var(--canvas)]"
               style={{ left: `${pinPct}%` }}

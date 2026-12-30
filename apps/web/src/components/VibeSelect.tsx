@@ -10,10 +10,10 @@ interface VibeSelectProps extends SelectHTMLAttributes<HTMLSelectElement> {
  */
 export function VibeSelect({ label, className = '', children, ...props }: VibeSelectProps) {
   return (
-    <div className="relative inline-flex items-center">
+    <div className={`relative inline-flex items-center ${className}`}>
       <select
         aria-label={label}
-        className={`h-10 appearance-none rounded-full bg-[var(--surface-sunken)] pr-8 pl-3.5 text-[12px] font-semibold text-[var(--ink-primary)] focus:outline-none ${className}`}
+        className="h-10 w-full appearance-none rounded-full bg-[var(--surface-sunken)] pr-8 pl-3.5 text-[12px] font-semibold text-[var(--ink-primary)] focus:outline-none"
         {...props}
       >
         {children}

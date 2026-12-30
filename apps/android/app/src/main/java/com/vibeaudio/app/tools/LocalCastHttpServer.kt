@@ -10,6 +10,7 @@ import java.io.FileInputStream
 import java.io.InputStream
 import java.io.RandomAccessFile
 import java.net.Inet4Address
+import java.net.Inet6Address
 import java.net.InetAddress
 import java.net.NetworkInterface
 import java.security.MessageDigest
@@ -65,8 +66,17 @@ class LocalCastHttpServer(
     }
 
     override fun stop() {
-        try { idleScheduler.shutdownNow() } catch (_: Throwable) {}
-        super.stop()
+        val onIdleThread = Thread.currentThread().name == "va-cast-idle"
+        if (onIdleThread) {
+            try { idleScheduler.shutdown() } catch (_: Throwable) {}
+            Thread({ runCatching { super.stop() } }, "va-cast-stop").apply {
+                isDaemon = true
+                start()
+            }
+        } else {
+            try { idleScheduler.shutdownNow() } catch (_: Throwable) {}
+            super.stop()
+        }
     }
 
     private fun resolveLanIp(): String? {
@@ -101,7 +111,14 @@ class LocalCastHttpServer(
         if (remoteIp.isNullOrBlank()) return false
         return try {
             val addr = InetAddress.getByName(remoteIp)
-            addr.isLoopbackAddress || addr.isSiteLocalAddress || addr.isLinkLocalAddress
+            if (addr.isLoopbackAddress || addr.isSiteLocalAddress || addr.isLinkLocalAddress) {
+                return true
+            }
+            if (addr is Inet6Address) {
+                val b0 = addr.address[0].toInt() and 0xFF
+                if ((b0 and 0xFE) == 0xFC) return true // fc00::/7 IPv6 ULA
+            }
+            false
         } catch (_: Throwable) {
             false
         }
@@ -266,12 +283,13 @@ class LocalCastHttpServer(
         internal fun parseSingleRange(header: String, totalLen: Long): Pair<Long, Long>? {
             if (totalLen <= 0L) return null
             val trimmed = header.trim()
-            if (!trimmed.startsWith("bytes=") || trimmed.contains(',')) return null
-            val range = trimmed.removePrefix("bytes=").trim()
+            if (!trimmed.startsWith("bytes=", ignoreCase = true) || trimmed.contains(',')) return null
+            val range = trimmed.substring(6).trim()
             val dash = range.indexOf('-')
             if (dash < 0) return null
             val startStr = range.substring(0, dash).trim()
             val endStr = range.substring(dash + 1).trim()
+            if (startStr.startsWith('+') || endStr.startsWith('+')) return null
             return if (startStr.isEmpty()) {
                 val suffix = endStr.toLongOrNull() ?: return null
                 if (suffix <= 0L) return null

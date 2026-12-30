@@ -1,5 +1,6 @@
 import {
   formatSrt,
+  mergeProgress,
   parseSrt,
   type BackupPayload,
   type BookmarkItem,
@@ -26,36 +27,69 @@ const SENSITIVE_SETTINGS_KEYS = new Set([
   'opdsPassword'
 ]);
 
-function isPrivateLanHost(hostname: string): boolean {
+const MAX_ANNOTATION_CHUNK_BYTES = 190 * 1024;
+const MAX_ANNOTATION_ITEMS_PER_CHUNK = 500;
+const utf8Encoder = new TextEncoder();
+
+function classifyHost(hostname: string): 'public' | 'private_lan' | 'blocked_special' {
   const h = hostname.trim().replace(/\.$/, '').toLowerCase();
-  if (h === 'localhost' || h.endsWith('.local')) return true;
-  if (h === '[::1]' || h === '::1') return true;
+  if (!h) return 'blocked_special';
+  if (h === 'localhost' || h.endsWith('.local')) return 'private_lan';
+  if (h === '[::1]' || h === '::1') return 'private_lan';
+  if (h === '[::]' || h === '::' || h === '0.0.0.0') return 'blocked_special';
   const v4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(h);
   if (v4) {
     const octs = [Number(v4[1]), Number(v4[2]), Number(v4[3]), Number(v4[4])];
-    if (octs.some((o) => !Number.isInteger(o) || o < 0 || o > 255)) return false;
+    if (octs.some((o) => !Number.isInteger(o) || o < 0 || o > 255)) return 'blocked_special';
     const [a, b] = octs;
-    return (
-      a === 10 ||
-      a === 127 ||
-      (a === 172 && b >= 16 && b <= 31) ||
-      (a === 192 && b === 168)
-    );
+    if (a === 0 || (a === 169 && b === 254)) return 'blocked_special';
+    if (a === 10 || a === 127 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168)) {
+      return 'private_lan';
+    }
+    return 'public';
   }
-  if (h.startsWith('[')) {
-    const inner = h.slice(1, -1);
-    return /^f[cd][0-9a-f]{2}:/i.test(inner) || /^fe[89ab][0-9a-f]:/i.test(inner);
+  const inner = h.startsWith('[') && h.endsWith(']') ? h.slice(1, -1) : h;
+  if (inner.includes(':')) {
+    if (
+      inner === '::' ||
+      inner === '0:0:0:0:0:0:0:0' ||
+      inner === '0:0:0:0:0:0:0:1'
+    ) {
+      return inner.endsWith(':1') ? 'private_lan' : 'blocked_special';
+    }
+    // Block IPv4-mapped (::ffff:), IPv4-compatible (::x.x.x.x / ::xxxx:xxxx), NAT64 (64:ff9b::), multicast (ff00::/8)
+    if (
+      inner.startsWith('::ffff:') ||
+      /^0:0:0:0:0:ffff:/i.test(inner) ||
+      /^::[0-9a-f.:]+$/i.test(inner) && inner !== '::1' ||
+      /^64:ff9b:/i.test(inner) ||
+      /^ff[0-9a-f]{2}:/i.test(inner)
+    ) {
+      return 'blocked_special';
+    }
+    if (/^f[cd][0-9a-f]{2}:/i.test(inner) || /^fe[89ab][0-9a-f]:/i.test(inner)) {
+      return 'private_lan';
+    }
   }
-  return false;
+  const v4Check = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(h);
+  if (v4Check) {
+    const a = Number(v4Check[1]);
+    const b = Number(v4Check[2]);
+    if (a === 100 && b >= 64 && b <= 127) return 'blocked_special';
+    if (a >= 224) return 'blocked_special';
+  }
+  return 'public';
 }
 
 /** Validates remote server URLs: public HTTPS always required unless user explicitly enables per-server LAN HTTP. */
 export function isValidServerUrl(raw: string, allowLanHttp = false): boolean {
   try {
     const parsed = new URL(raw.trim());
-    if (parsed.protocol === 'https:') return true;
+    if (parsed.protocol === 'https:') {
+      return classifyHost(parsed.hostname) !== 'blocked_special';
+    }
     if (allowLanHttp && parsed.protocol === 'http:') {
-      return isPrivateLanHost(parsed.hostname);
+      return classifyHost(parsed.hostname) === 'private_lan';
     }
     return false;
   } catch {
@@ -67,9 +101,7 @@ export function isValidHttpsOriginUrl(raw: string): boolean {
   try {
     const parsed = new URL(raw.trim());
     if (parsed.protocol !== 'https:') return false;
-    const host = parsed.hostname.trim().replace(/\.$/, '').toLowerCase();
-    if (isPrivateLanHost(host)) return false;
-    return true;
+    return classifyHost(parsed.hostname) === 'public';
   } catch {
     return false;
   }
@@ -106,7 +138,12 @@ async function authedFetch(path: string, init?: RequestInit): Promise<Response> 
   if (init?.body && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json');
   }
-  return fetch(`${apiUrl}${path}`, { ...init, headers, signal: init?.signal ?? AbortSignal.timeout(10000) });
+  return fetch(`${apiUrl}${path}`, {
+    ...init,
+    headers,
+    redirect: 'manual',
+    signal: init?.signal ?? AbortSignal.timeout(10000)
+  });
 }
 
 export async function verifySyncPasskey(apiUrl: string, passkey: string): Promise<boolean> {
@@ -116,6 +153,7 @@ export async function verifySyncPasskey(apiUrl: string, passkey: string): Promis
     const res = await fetch(`${cleaned}/v1/auth/verify`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${passkey.trim()}` },
+      redirect: 'manual',
       signal: AbortSignal.timeout(8000)
     });
     return res.ok;
@@ -158,7 +196,7 @@ export async function pushProgressToCloud(progress: BookProgress): Promise<{ ok:
       await db.syncQueue.delete(`progress:${progress.bookId}`);
       return { ok: true, status: res.status };
     }
-    if (res.status !== 400) {
+    if (res.status !== 400 && res.status !== 413) {
       await db.syncQueue.put({
         id: `progress:${progress.bookId}`,
         kind: 'progress',
@@ -197,6 +235,42 @@ export async function pullAnnotationsFromCloud(bookId: string): Promise<{ bookma
   };
 }
 
+function chunkAnnotations<TB, TC>(
+  bookmarks: TB[],
+  characters: TC[]
+): Array<{ bookmarks: TB[]; characters: TC[] }> {
+  const chunks: Array<{ bookmarks: TB[]; characters: TC[] }> = [];
+  let curBm: TB[] = [];
+  let curCh: TC[] = [];
+  let curBytes = 32; // {"bookmarks":[],"characters":[]}
+  const flush = () => {
+    if (curBm.length || curCh.length) {
+      chunks.push({ bookmarks: curBm, characters: curCh });
+      curBm = [];
+      curCh = [];
+      curBytes = 32;
+    }
+  };
+  for (const b of bookmarks) {
+    const itemBytes = utf8Encoder.encode(JSON.stringify(b)).byteLength + 1;
+    if (curBm.length >= MAX_ANNOTATION_ITEMS_PER_CHUNK || ((curBm.length || curCh.length) && curBytes + itemBytes > MAX_ANNOTATION_CHUNK_BYTES)) {
+      flush();
+    }
+    curBm.push(b);
+    curBytes += itemBytes;
+  }
+  for (const ch of characters) {
+    const itemBytes = utf8Encoder.encode(JSON.stringify(ch)).byteLength + 1;
+    if (curCh.length >= MAX_ANNOTATION_ITEMS_PER_CHUNK || ((curBm.length || curCh.length) && curBytes + itemBytes > MAX_ANNOTATION_CHUNK_BYTES)) {
+      flush();
+    }
+    curCh.push(ch);
+    curBytes += itemBytes;
+  }
+  flush();
+  return chunks.length ? chunks : [{ bookmarks: [], characters: [] }];
+}
+
 export async function pushAnnotationsToCloud(
   bookId: string,
   bookmarks: BookmarkItem[],
@@ -210,7 +284,7 @@ export async function pushAnnotationsToCloud(
     label: b.label.trim().slice(0, 160),
     note: (b.note || '').slice(0, 2000),
     quoteText: b.quoteText?.slice(0, 4000) ?? null,
-    fileName: b.fileName ?? null,
+    fileName: b.fileName ? b.fileName.slice(0, 260) : null,
     deletedAt: b.deletedAt ?? null
   }));
   const cleanChars = characters.filter((c) => Boolean(c.id && c.name?.trim())).map((c) => ({
@@ -219,38 +293,46 @@ export async function pushAnnotationsToCloud(
     roleNote: (c.roleNote || '').slice(0, 1000),
     firstHeardChapterIndex: c.firstHeardChapterIndex ?? null,
     firstHeardMs: typeof c.firstHeardMs === 'number' ? Math.round(Math.max(0, c.firstHeardMs)) : null,
-    seriesTag: c.seriesTag ?? null,
+    seriesTag: c.seriesTag ? c.seriesTag.slice(0, 120) : null,
     deletedAt: c.deletedAt ?? null
   }));
 
-  const enqueue = async () => {
+  const enqueue = async (bms: typeof cleanBookmarks, chs: typeof cleanChars) => {
     await db.syncQueue.put({
       id: `annotations:${bookId}`,
       kind: 'annotations',
       bookId,
-      payload: { bookId, bookmarks: cleanBookmarks, characters: cleanChars },
+      payload: { bookId, bookmarks: bms, characters: chs },
       updatedAt: new Date().toISOString()
     });
   };
   if (typeof navigator !== 'undefined' && !navigator.onLine) {
-    await enqueue();
+    await enqueue(cleanBookmarks, cleanChars);
     return { ok: false };
   }
+  const chunks = chunkAnnotations(cleanBookmarks, cleanChars);
   try {
-    const res = await authedFetch(`/v1/annotations/${encodeURIComponent(bookId)}`, {
-      method: 'PUT',
-      body: JSON.stringify({ bookmarks: cleanBookmarks, characters: cleanChars })
-    });
-    if (res.ok) {
-      await db.syncQueue.delete(`annotations:${bookId}`);
-      return { ok: true, status: res.status };
+    for (let i = 0; i < chunks.length; i += 1) {
+      const chunk = chunks[i];
+      const res = await authedFetch(`/v1/annotations/${encodeURIComponent(bookId)}`, {
+        method: 'PUT',
+        body: JSON.stringify(chunk)
+      });
+      if (!res.ok) {
+        if (res.status !== 400 && res.status !== 413) {
+          const remaining = chunks.slice(i);
+          await enqueue(
+            remaining.flatMap((c) => c.bookmarks),
+            remaining.flatMap((c) => c.characters)
+          );
+        }
+        return { ok: false, status: res.status };
+      }
     }
-    if (res.status !== 400) {
-      await enqueue();
-    }
-    return { ok: false, status: res.status };
+    await db.syncQueue.delete(`annotations:${bookId}`);
+    return { ok: true, status: 200 };
   } catch {
-    await enqueue();
+    await enqueue(cleanBookmarks, cleanChars);
     return { ok: false };
   }
 }
@@ -259,10 +341,13 @@ export async function pushSessionsToCloud(sessions: ListeningSession[]): Promise
   const { passkey } = await getSyncConfig();
   if (!passkey || !sessions.length || (typeof navigator !== 'undefined' && !navigator.onLine)) return false;
   try {
+    const newestFirst = [...sessions]
+      .sort((a, b) => (Date.parse(b.updatedAt || '') || 0) - (Date.parse(a.updatedAt || '') || 0))
+      .slice(0, 200);
     const res = await authedFetch('/v1/sessions', {
       method: 'PUT',
       body: JSON.stringify({
-        sessions: sessions.slice(-200).map((s) => ({
+        sessions: newestFirst.map((s) => ({
           id: s.id,
           bookId: s.bookId,
           dayIso: s.dayIso,
@@ -286,20 +371,33 @@ export async function pullSessionsFromCloud(): Promise<ListeningSession[]> {
   return Array.isArray(data.sessions) ? data.sessions.filter(isValidSessionRow) : [];
 }
 
-export async function flushSyncQueue(): Promise<{ flushed: number; authFailed: boolean; transientError: boolean }> {
+export async function flushSyncQueue(): Promise<{
+  flushed: number;
+  pending: number;
+  authFailed: boolean;
+  transientError: boolean;
+  dropped: number;
+}> {
   const { passkey } = await getSyncConfig();
   if (!passkey || (typeof navigator !== 'undefined' && !navigator.onLine)) {
-    return { flushed: 0, authFailed: false, transientError: true };
+    const pending = await db.syncQueue.count();
+    return { flushed: 0, pending, authFailed: false, transientError: true, dropped: 0 };
   }
   const items = await db.syncQueue.toArray();
   let flushed = 0;
+  let dropped = 0;
   let transientError = false;
   for (const item of items) {
     if (item.kind === 'progress') {
       const res = await pushProgressToCloud(item.payload as BookProgress);
-      if (res.ok) flushed += 1;
-      else if (res.status === 401 || res.status === 403) {
-        return { flushed, authFailed: true, transientError: false };
+      if (res.ok) {
+        flushed += 1;
+      } else if (res.status === 401 || res.status === 403) {
+        const pending = await db.syncQueue.count();
+        return { flushed, pending, authFailed: true, transientError: false, dropped };
+      } else if (res.status === 400 || res.status === 413) {
+        await db.syncQueue.delete(item.id);
+        dropped += 1;
       } else {
         transientError = true;
       }
@@ -307,16 +405,25 @@ export async function flushSyncQueue(): Promise<{ flushed: number; authFailed: b
       const data = item.payload as { bookId: string; bookmarks: BookmarkItem[]; characters: CharacterEntry[] };
       if (data?.bookId) {
         const res = await pushAnnotationsToCloud(data.bookId, data.bookmarks || [], data.characters || []);
-        if (res.ok) flushed += 1;
-        else if (res.status === 401 || res.status === 403) {
-          return { flushed, authFailed: true, transientError: false };
+        if (res.ok) {
+          flushed += 1;
+        } else if (res.status === 401 || res.status === 403) {
+          const pending = await db.syncQueue.count();
+          return { flushed, pending, authFailed: true, transientError: false, dropped };
+        } else if (res.status === 400 || res.status === 413) {
+          await db.syncQueue.delete(item.id);
+          dropped += 1;
         } else {
           transientError = true;
         }
+      } else {
+        await db.syncQueue.delete(item.id);
+        dropped += 1;
       }
     }
   }
-  return { flushed, authFailed: false, transientError };
+  const pending = await db.syncQueue.count();
+  return { flushed, pending, authFailed: false, transientError, dropped };
 }
 
 export async function buildPortableBackup(): Promise<BackupPayload> {
@@ -367,7 +474,19 @@ function isRecord(v: unknown): v is Record<string, unknown> {
 }
 
 function isValidProgressRow(row: unknown): row is BookProgress {
-  return isRecord(row) && typeof row.bookId === 'string' && typeof row.chapterIndex === 'number' && typeof row.positionMs === 'number' && Number.isFinite(row.positionMs);
+  return (
+    isRecord(row) &&
+    typeof row.bookId === 'string' &&
+    typeof row.chapterIndex === 'number' &&
+    Number.isFinite(row.chapterIndex) &&
+    row.chapterIndex >= 0 &&
+    typeof row.positionMs === 'number' &&
+    Number.isFinite(row.positionMs) &&
+    row.positionMs >= 0 &&
+    typeof row.durationMs === 'number' &&
+    Number.isFinite(row.durationMs) &&
+    row.durationMs >= 0
+  );
 }
 
 function isValidBookmarkRow(row: unknown): row is BookmarkItem {
@@ -379,11 +498,24 @@ function isValidCharacterRow(row: unknown): row is CharacterEntry {
 }
 
 function isValidSessionRow(row: unknown): row is ListeningSession {
-  return isRecord(row) && typeof row.id === 'string' && typeof row.bookId === 'string' && typeof row.listenedMs === 'number' && Number.isFinite(row.listenedMs);
+  return (
+    isRecord(row) &&
+    typeof row.id === 'string' &&
+    typeof row.bookId === 'string' &&
+    typeof row.listenedMs === 'number' &&
+    Number.isFinite(row.listenedMs) &&
+    row.listenedMs >= 0
+  );
 }
 
 function rowTimestamp(row: { updatedAt?: string | null; deletedAt?: string | null; createdAt?: string | null }): number {
-  return Date.parse(row.updatedAt || row.deletedAt || row.createdAt || '') || 0;
+  let max = 0;
+  for (const raw of [row.updatedAt, row.deletedAt, row.createdAt]) {
+    if (!raw) continue;
+    const ms = Date.parse(raw);
+    if (Number.isFinite(ms) && ms > max) max = ms;
+  }
+  return max;
 }
 
 export function shouldApplyAnnotationRow(
@@ -432,9 +564,7 @@ export async function restorePortableBackup(
         if (mode === 'merge') {
           for (const row of progRows) {
             const cur = await db.progress.get(row.bookId);
-            if (!cur || (Date.parse(row.updatedAt || '') || 0) >= (Date.parse(cur.updatedAt || '') || 0)) {
-              await db.progress.put(row);
-            }
+            await db.progress.put(cur ? mergeProgress(cur, row) : row);
           }
         } else {
           await db.progress.bulkPut(progRows);

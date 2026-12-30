@@ -1,0 +1,111 @@
+# VibeAudio v4 — QA, DeepADB Audit Chronicle & Root-Cause Postmortems
+
+> **Device under test:** Poco F5 (`4b973050` / `23049PCD8I` / `marblein`), **Android 15 (SDK 35)**, **HyperOS 3 (`OS3.0.2.0.VMRINXM`)**, `1080×2400 @ 450dpi` (`sw384dp`), non-root, SELinux Enforcing.
+> **Primary sources:** `docs/qa/VibeAudio-v4-DeepADB-Audit-Report.md`, `docs/qa/VibeAudio-v4-UI-UX-Master-Audit.md`, `walkthrough.md`, `vibeaudio_v4_pass3_bug_ledger.md`, and live Vitest execution (2026-12-30).
+
+---
+
+## 1. Verification Chronicle (Passes 1–4)
+
+| Phase / Pass | Focus & Scope | Key Outcomes |
+| --- | --- | --- |
+| **Pass 0 / Baseline (`v4.0.0` → `v4.0.1`)** | First DeepADB live audit + 5 parallel subagents (`docs/qa/VibeAudio-v4-DeepADB-Audit-Report.md`) | Caught Android 15 cold-start Tasker FGS crash (`PID 27821`), `syncApiUrl` backup exfil, `.liquid-glass` overlay breakage, `NowPlayingView` bottom clipping (`9dp`), `VibeDownloaderPlugin` traversal/SSRF, JS-only sleep timer, `943.26 kB` single Vite chunk, and `14` Android lint errors. Fixed all P0/P1 items in `v4.0.1` (`lintDebug` → `0 errors / 23 warnings`, `15/15` Vitest pass). |
+| **UI/UX Master Audit (`v4.0.2` → `v4.0.3`)** | Paper Light, Charcoal Dark, AMOLED, HyperOS 3 notification & Dynamic Island (`docs/qa/VibeAudio-v4-UI-UX-Master-Audit.md`) | Audited WCAG AA contrast, Devanagari typography (`Noto Sans/Serif Devanagari`), `< 44px` touch targets, `StudioEqualizer` dot alignment, and 6 P0 button bugs (cue `Save`, `-5s/+5s` trim, End-of-Book action, narrow hero overflow, `28px` grid `⋮`, missing offline buttons). Applied across `v4.0.3` before Phase 2/3/Reader. |
+| **Pass 1 — Next Alpha Remediation (Phases 2, 3 & Final Reader)** | `sherpa-onnx` (`v2.0.1` → `v2.0.4`), Model Packs, `ffmpeg-kit-audio:8.1.7`, ABS/OPDS/WebDAV, `NanoHTTPD`, Immersion Reader (`kruti-dev.ts`, `ebook-sync.ts`, `pdfjs-dist@6.5.438`) | Applied `16×P0 / 29×P1 / 26×P2 / 14×P3` fixes: `SafeUriResolver.kt`, `NeuralDenoiserProcessor.kt` 16 kHz LPF pre-resample, `ClipData.newRawUri`, single notification slot `1001`, `zod 4.6.7`, `0002_v4_audit_fixes.sql`, strict CSP, `DataView` MP4 `chpl` parser (removed `mp4box`). |
+| **Pass 2 — Deep Bug Hunt & Pentest** | 5 parallel read-only specialist audits + `npm audit` on top of `18c366f` | Hardened `Media3AudioService` `tasker_token` / `internal_widget_secret` auth, `AudioTagEditor` rollback, `UsbBackupWorker` atomic `.va_part`, `OpusBatchWorker` async cancel, `VibeAiPlugin` `applicationContext` leak, `abs-client` token stripping, `restorePortableBackup` origin guard, `inert` sheet overlays, and `HardcoverJacket` crop. |
+| **Live Simulation (Pre-Pass 3)** | Full real-user simulation on Poco F5 (`HP1 ↔ Siddharth ↔ Annihilation of Caste`, Studio, Reader, ASR, Ask Book, Notes, Power Tools) | Uncovered **Capacitor `PluginCall.getLong()` silent `0L` trap** (`PluginCallExt.kt`), Whisper native heap retention (`508.8 → 54.7 MB`), CBR MP3 seeking flag, sticky sheet tablists, `BookCard` `⋮` placement, and `ImmersionReaderView` false `Jump to Audio` pill. |
+| **Pass 3 + Pass 4 — Full Bug Hunt & Regression Verification** | 3 specialist ledgers (`vibeaudio_v4_pass3_bug_ledger.md`: `4×P0 / 20×P1 / 16×P2`) + 14 Pass 4 regressions + live re-audit | Fixed cold-start `0:00` wipe, M4B `ClippingConfiguration` & `chapterOffsetMs`, `SafeUriResolver` `:` root tree-ID bug, tombstone resurrection, `sync-api` `.xxxZ` normalization, `sync-client` `classifyHost` & `O(N)` chunking, `RulerScrubber` fast-tap lock, `DriveModeView` cold `Undo`, and `HistoryRescueSheet` `Ch 1 · 7:47` labels. |
+
+---
+
+## 2. Concrete Metrics Across Passes (`Poco F5 4b973050`, Android 15 HyperOS 3)
+
+| Metric | Baseline (`v4.0.0`) | `v4.0.1` | Pass 1 (Alpha) | Pass 2 | Live-Sim (Whisper) | Pass 4 (Latest Verified) |
+| --- | --- | --- | --- | --- | --- | --- |
+| **Cold launch** | — | — | `998 ms` (`984 → 913 ms` post-patch) | `986 ms` | `997 ms` | **`959–1065 ms`** (`~0.96–1.06s`) |
+| **Total PSS** | `200.5 MB` | `178.6 MB` | `198.4 MB` (`188.3 MB` post-patch) | — | `719.7 MB →` **`282.6 MB` (`-61%`)** | Healthy post-ASR baseline |
+| **Native Heap (post-ASR)** | — | — | `29.8 MB` (`23.2 MB` idle) | — | `508.8 MB →` **`54.7 MB` (`-89%`)** | ONNX arena freed in `finally` |
+| **Graphics memory** | `64.8 MB` | `54.7 MB` | `61.6 MB` (`61.9 MB` post-patch) | — | — | — |
+| **Janky frames** | `6.51%` (`25%` burst) | — | — | — | **`3.49%`** | — |
+| **GPU frame p50 / p99** | p99 `53–129 ms` | p99 `3 ms` | — | — | **p50 `3 ms`** | — |
+| **High input latency frames** | `2204` | `2` | — | — | — | — |
+| **Notification slot** | Duplicate risk | Slot `1001` | Single slot `1001` (zero `4101`) | Single slot `1001` | Single slot `1001` | Single slot `1001` |
+| **Main Vite chunk (gzip)** | `943.26 kB` raw | `369.13 kB` (`108.56 kB` gz) | `110.45–112.59 kB` gz | `113.47 kB` gz | `113.55 kB` gz | `117.41 kB` gz |
+| **Debug APK size (`arm64-v8a`)** | `9.52 MB` (no AI/PDF) | — | `62.99 MB → 75.87 MB` (offline PDF.js cmaps/fonts) | `75.87 MB` | — | — |
+| **Android `lintDebug`** | `14 err / 37 warn` | `0 err / 23 warn` | `0 err / 26 warn` | `0 err / 25 warn` | — | `BUILD SUCCESSFUL` (`0` Kotlin warn) |
+| **Crashes / App SELinux denials** | `1` FGS crash | **`0 / 0`** | **`0 / 0`** | **`0 / 0`** | **`0 / 0`** | **`0 / 0`** |
+| **Resampler spam / JS errors** | — | — | **`0 / 0`** | **`0 / 0`** | **`0 / 0`** | **`0 / 0`** |
+
+*(Current Android build metadata in `apps/android/app/build.gradle`: `versionName "4.2.0"`, `versionCode 20002`, `sherpa-onnx:v2.0.4`, `media3:1.8.0`, `ffmpeg-kit-audio:8.1.7`, `abiFilters 'arm64-v8a'`.)*
+
+---
+
+## 3. Top Root-Cause Postmortems
+
+1. **Capacitor `PluginCall.getLong()` Silent `0L` Trap**
+   - *Symptom:* `seekTo`, `loadAndPlay` (`startOffsetMs`/`durationMs`/`startMs`), `previewSeek`, `startLookaheadSubtitles`, `askBook` (`maxPositionMs`), `exportAudioClip` (`startMs`/`endMs`), `fingerprintFile`, and `enforceCacheCap` silently snapped to `0`.
+   - *Root cause:* `org.json.JSONObject` parses JS numbers `< 2,147,483,647` as `Integer`, while Capacitor's `PluginCall.getLong()` checks `value instanceof Long` only and otherwise returns `defaultValue` (`0L`).
+   - *Fix:* Added `PluginCallExt.kt` (`optLongSafe()` and `optIntSafe()`) handling `Long`, `Number` (with `isFinite()` guard), and `String`, and replaced all 12 `call.getLong()` sites across `Media3AudioPlugin.kt`, `VibeAiPlugin.kt`, `SafLibraryPlugin.kt`, `VibeDownloaderPlugin.kt`, and `VibeToolsPlugin.kt`.
+
+2. **Cold-Start `playbackState` `0:00` Wipe**
+   - *Symptom:* `DriveModeView` showed `0:00 / 31:46` after cold launch even though saved position was `7:17`, and overwrote Dexie/Cloud state.
+   - *Root cause:* `Media3AudioPlugin.handleOnResume()` emitted `{ positionMs: 0, durationMs: 0 }` when ExoPlayer had 0 loaded items, and `useVibeStore` bypassed the track guard when `!loadedTrackKey`.
+   - *Fix:* Guarded `emitPlaybackState()` on `p.mediaItemCount <= 0` (`Media3AudioPlugin.kt:247`), hydrated state via `syncFromService()`, adopted live `snapTrackKey` on Activity recreate, and verified `7:17 → 7:32 → 7:47` preservation live.
+
+3. **`SafeUriResolver` `primary:` / SD Root Tree-ID Bug**
+   - *Symptom:* Root-level SAF grants (`primary:`) broke `AudioTagEditor`, `LocalCastHttpServer`, `deleteFinishedFiles`, and allowed `UsbBackupWorker` to recurse into its own destination folder.
+   - *Root cause:* Prefix check appended `"/"` unconditionally (`"$treeId/"`), missing document IDs like `"primary:Audiobooks/..."` where `treeId` already ends with `":"`.
+   - *Fix:* `SafeUriResolver.kt:94,113` and `SafLibraryPlugin.kt:55` compute `val prefix = if (treeId.endsWith(":")) treeId else "$treeId/"` in both `isUnderPersistedSafTree()` and `isTreeInsideOrEqual()`.
+
+4. **`sherpa-onnx` `44.1 → 16 kHz` Resampler Churn**
+   - *Symptom:* ~320 C++ resampler allocations/sec and `Creating a resampler: 44100 -> 16000` log spam during GTCRN / DPDFNet playback.
+   - *Root cause:* Passing non-16 kHz audio straight into `OfflineSpeechDenoiser.run()` forced internal resampler recreation on every ExoPlayer audio buffer.
+   - *Fix:* Added persistent per-channel 1-pole LPF (6.5 kHz anti-alias) + reusable scratch `FloatArray` linear resampler in `NeuralDenoiserProcessor.kt:148-183` (including `< 16 kHz` upsampling), reducing warning count to **`0`** across 9 rapid `Off ↔ GTCRN ↔ DPDFNet` toggles.
+
+5. **Android 15 `ChooserPreview` `Permission Denial`**
+   - *Symptom:* Sharing an exported FFmpeg `.m4a` clip via `Intent.createChooser` threw `Permission Denial` in Android 15 `ChooserPreview`.
+   - *Root cause:* `EXTRA_STREAM` alone does not propagate read URI grant to `ChooserPreview` without matching `ClipData`.
+   - *Fix:* Attached `clipData = ClipData.newRawUri("", shareUri)` alongside `FLAG_GRANT_READ_URI_PERMISSION` in `VibeToolsPlugin.kt:169-170` and narrowed `file_paths.xml` strictly to `cacheDir/clips/`.
+
+6. **Whisper ONNX Native Arena Retention**
+   - *Symptom:* After running `LookaheadAsrWorker`, Native Heap remained at **`508.8 MB`** and Total PSS hit **`719.7 MB`**.
+   - *Root cause:* `OfflineRecognizer` stayed resident after transcription finished.
+   - *Fix:* Released `recognizer?.release()` in `finally` inside `LookaheadAsrWorker.kt:405-412` whenever `!keepRecognizerLoaded`, cutting Native Heap to **`54.7 MB` (`-89%`)** and Total PSS to **`282.6 MB` (`-61%`)**.
+
+7. **M4B `chapterOffsetMs` & `ClippingConfiguration`**
+   - *Symptom:* Single-file embedded M4B/M4A chapters ran straight past chapter end boundaries, and `LookaheadAsrWorker` transcribed Ch 1 instead of the active chapter.
+   - *Root cause:* `loadAndPlay()` lacked `MediaItem.ClippingConfiguration`, and AI subtitle calls omitted `ch.startMs` offset.
+   - *Fix:* Built `ClippingConfiguration(startPositionMs, endPositionMs)` in `Media3AudioPlugin.kt:348-355` when `(clipChapter || startOffsetMs > 0L) && durationMs > 0L`, wired `chapterOffsetMs` through `VibeAiPlugin.kt:171,205` / `LookaheadAsrWorker` (emitting chapter-relative cues), and wired `startOffsetMs` into `OvernightSrtWorker`.
+
+8. **SQLite Variable-Width ISO Timestamp Comparison**
+   - *Symptom:* Last-write-wins (LWW) comparisons in D1 could misorder rows when mixing `...00Z` vs `...00.5Z` vs `...00.500Z`, and equal-timestamp syncs risked resurrecting deleted bookmarks/characters.
+   - *Root cause:* SQLite compares `TEXT` timestamps lexicographically; variable fractional lengths break chronological ordering.
+   - *Fix:* Enforced `normalizeUtcIso()` / `isoDateSchema` `.transform()` (fixed `.xxxZ` width) and `maxIsoTimestamp()` + tombstone-wins SQL `WHERE` tie-breaks across `packages/sync-api/src/index.ts`.
+
+---
+
+## 4. Automated Test Inventory (Live-Verified, 2026-12-30)
+
+### Vitest Suites — **8 Files / 43 Tests Passing (`0` Failures)**
+
+| File | Environment | Tests | Lines | Coverage Highlights |
+| --- | --- | ---: | ---: | --- |
+| `packages/core/src/core.test.ts` | `node` | 11 | 129 | `encodeSafeUrl`, YouTube filtering, `naturalCompare`, auto-rewind ladder, `deriveBookStatus`, `mergeProgress` LWW, history dedup, `formatTimecode`, unhosted URL filter, unknown duration readout, Kruti Dev glyphs |
+| `packages/core/src/ebook-sync.test.ts` | `node` | 3 | 74 | Real HP1 Hindi Kruti Dev conversion, `matchChapterNumber` (skipping Opening Credits offset & Devanagari), 4-tier sync (`estimated` / `live_fuzzy` / `exact_aligned`) |
+| `packages/core/src/v4-parsers.test.ts` | `node` | 6 | 155 | SRT BOM/Hindi round-trip, CUE / OverDrive XML / Libby `openbook.json`, SABP XML round-trip, pitch/time-saved/page-match/readout helpers, 50-entry history cap, spoiler-free Ask Book (`endMs <= maxPositionMs`) |
+| `apps/web/src/adapters/ebook-loader.test.ts` | `happy-dom` | 3 | 67 | EPUB3 SMIL clock parsing, SMIL XML `<par>` extraction, `MODEL_PACK_CATALOG` alignment (`gtcrn`, `dpdfnet`, `silero-vad`, `whisper-*`, `indic-conformer-hi`) |
+| `apps/web/src/adapters/sync-client.test.ts` | `happy-dom` | 2 | 17 | `isValidHttpsOriginUrl()` public HTTPS accept vs HTTP / localhost / loopback / `.local` / `javascript:` reject |
+| `apps/web/src/adapters/servers/servers.test.ts` | `happy-dom` | 4 | 77 | `isValidServerUrl()` LAN HTTP opt-in guard, ABS item mapping, OPDS 1.2 Atom XML & 2.0 JSON (`javascript:` link rejection), WebDAV `PROPFIND` XML |
+| `apps/web/src/domain/audit-regressions.test.ts` | `happy-dom` | 7 | 128 | Kruti Dev decimal/percent protection, Devanagari digits & compound Hindi chapters, mixed timed/untimed `findActiveSentence` + `NaN`, multi-file CUE / Libby `#t=` / XML entities, WebVTT `NOTE` & ASS tag strip, `formatProgressReadout` `NaN` guards, IPv6/metadata/octet SSRF & tombstone tie-break |
+| `packages/sync-api/src/index.test.ts` | `node` (mock D1) | 7 | 291 | CORS fail-closed, `503`/`401` passkey guard, progress LWW & `manualStatus`/`fileFingerprint`, cross-book `ON CONFLICT(id)` isolation, `PUT/GET /v1/sessions`, `/v1/proxy` SSRF/port/R2 blocks, cached metadata immutable-header cloning |
+
+**Live run commands:**
+- `npm run v2:test` → **7 passed (7), 36 passed (36)** (`12.15s`, Vitest `v2.1.9`)
+- `node ../../apps/web/node_modules/vitest/vitest.mjs run --environment node src/index.test.ts` (from `packages/sync-api`) → **1 passed (1), 7 passed (7)** (`7.99s`)
+
+### Android & Legacy Suites
+
+- **Android template stubs (no Kotlin JUnit/Robolectric suite yet):**
+  - `apps/android/app/src/test/java/com/getcapacitor/myapp/ExampleUnitTest.java`
+  - `apps/android/app/src/androidTest/java/com/getcapacitor/myapp/ExampleInstrumentedTest.java` (updated to assert `com.vibeaudio.app`)
+- **Legacy v1 Node test suite:** Root `tests/*.test.mjs` covers the archived v1 `frontend/`/`backend/` codebase (tracked separately from v4; `docs/qa/VibeAudio-v4-DeepADB-Audit-Report.md` noted one pre-existing timer assertion failure in legacy `tests/player-lifecycle-token.test.mjs`).

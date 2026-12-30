@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { motion } from 'framer-motion';
+import { motion, useDragControls } from 'framer-motion';
 import { Haptics, ImpactStyle } from '@capacitor/haptics';
 import { findActiveCue } from '@vibeaudio/core';
 import {
@@ -42,6 +42,7 @@ export function NowPlayingView() {
     subtitleOverlayOpen,
     bookmarksMap,
     bookRulesMap,
+    progressMap,
     subtitleMap,
     lastAutoRewindFeedback,
     setPlayerOpen,
@@ -64,12 +65,17 @@ export function NowPlayingView() {
   const rewTimer = useRef<number | null>(null);
   const rewFired = useRef(false);
   const rewActive = useRef(false);
+  const rewStart = useRef<{ x: number; y: number } | null>(null);
   const fwdTimer = useRef<number | null>(null);
   const fwdFired = useRef(false);
   const fwdActive = useRef(false);
+  const fwdStart = useRef<{ x: number; y: number } | null>(null);
   const markTimer = useRef<number | null>(null);
   const markFired = useRef(false);
   const markActive = useRef(false);
+  const markStart = useRef<{ x: number; y: number } | null>(null);
+  const heroScrollRef = useRef<HTMLDivElement>(null);
+  const dragControls = useDragControls();
   const [scrubbing, setScrubbing] = useState(false);
 
   useEffect(() => {
@@ -91,30 +97,58 @@ export function NowPlayingView() {
   const cues = subTrack?.cues ?? [];
   const subLangLabel = subTrack?.lang && subTrack.lang !== 'auto' ? `CC · ${subTrack.lang.toUpperCase()}` : 'CC';
   const activeCue = cues.length > 0 ? findActiveCue(cues, positionMs) : null;
+  const savedLang = progressMap[currentBook.bookId]?.activeAudioLang;
+  const isAudioEn = savedLang
+    ? savedLang === 'en'
+    : Boolean(currentBook.chaptersEn?.length && currentBook.chapters[0]?.url === currentBook.chaptersEn[0]?.url);
+  const hasAllChapterDurs = currentBook.chapters.length > 0 && currentBook.chapters.every((c) => (c.durationMs ?? 0) > 0);
+  const bookTotalMs = hasAllChapterDurs
+    ? currentBook.chapters.reduce((sum, c) => sum + (c.durationMs ?? 0), 0)
+    : undefined;
+  const bookElapsedMs = hasAllChapterDurs
+    ? currentBook.chapters.slice(0, currentChapterIndex).reduce((sum, c) => sum + (c.durationMs ?? 0), 0) + positionMs
+    : undefined;
 
   const makeHoldHandlers = (
     timerRef: React.MutableRefObject<number | null>,
     firedRef: React.MutableRefObject<boolean>,
     activeRef: React.MutableRefObject<boolean>,
+    startRef: React.MutableRefObject<{ x: number; y: number } | null>,
     onTap: () => void,
     onHold: () => void
   ) => ({
-    onPointerDown: () => {
+    onPointerDown: (e: React.PointerEvent<HTMLButtonElement>) => {
       if (controlsLocked) return;
       activeRef.current = true;
       firedRef.current = false;
+      startRef.current = { x: e.clientX, y: e.clientY };
       if (timerRef.current !== null) window.clearTimeout(timerRef.current);
       timerRef.current = window.setTimeout(() => {
+        if (!activeRef.current) return;
         firedRef.current = true;
         Haptics.impact({ style: ImpactStyle.Medium }).catch(() => {});
         onHold();
       }, 480);
+    },
+    onPointerMove: (e: React.PointerEvent<HTMLButtonElement>) => {
+      if (!activeRef.current || !startRef.current) return;
+      const dx = e.clientX - startRef.current.x;
+      const dy = e.clientY - startRef.current.y;
+      if (Math.hypot(dx, dy) > 12) {
+        activeRef.current = false;
+        startRef.current = null;
+        if (timerRef.current !== null) {
+          window.clearTimeout(timerRef.current);
+          timerRef.current = null;
+        }
+      }
     },
     onPointerUp: () => {
       if (timerRef.current !== null) {
         window.clearTimeout(timerRef.current);
         timerRef.current = null;
       }
+      startRef.current = null;
       if (!activeRef.current) return;
       activeRef.current = false;
       if (!controlsLocked && !firedRef.current) {
@@ -124,6 +158,7 @@ export function NowPlayingView() {
     },
     onPointerCancel: () => {
       activeRef.current = false;
+      startRef.current = null;
       if (timerRef.current !== null) {
         window.clearTimeout(timerRef.current);
         timerRef.current = null;
@@ -131,6 +166,7 @@ export function NowPlayingView() {
     },
     onPointerLeave: () => {
       activeRef.current = false;
+      startRef.current = null;
       if (timerRef.current !== null) {
         window.clearTimeout(timerRef.current);
         timerRef.current = null;
@@ -145,9 +181,9 @@ export function NowPlayingView() {
     }
   });
 
-  const rewHandlers = makeHoldHandlers(rewTimer, rewFired, rewActive, () => skipBy(-effects.skipBackSec), () => skipBy(-effects.skipBigBackSec));
-  const fwdHandlers = makeHoldHandlers(fwdTimer, fwdFired, fwdActive, () => skipBy(effects.skipForwardSec), () => skipBy(effects.skipBigForwardSec));
-  const markHandlers = makeHoldHandlers(markTimer, markFired, markActive, () => { void addBookmark(); }, () => openSheet('mark', 'bookmark'));
+  const rewHandlers = makeHoldHandlers(rewTimer, rewFired, rewActive, rewStart, () => skipBy(-effects.skipBackSec), () => skipBy(-effects.skipBigBackSec));
+  const fwdHandlers = makeHoldHandlers(fwdTimer, fwdFired, fwdActive, fwdStart, () => skipBy(effects.skipForwardSec), () => skipBy(effects.skipBigForwardSec));
+  const markHandlers = makeHoldHandlers(markTimer, markFired, markActive, markStart, () => { void addBookmark(); }, () => openSheet('mark', 'bookmark'));
 
   return (
     <motion.div
@@ -160,6 +196,8 @@ export function NowPlayingView() {
       exit={{ opacity: 0, y: '100%' }}
       transition={{ type: 'spring', stiffness: 310, damping: 32, mass: 0.9 }}
       drag={scrubbing ? false : 'y'}
+      dragControls={dragControls}
+      dragListener={false}
       dragConstraints={{ top: 0, bottom: 0 }}
       dragElastic={{ top: 0, bottom: 0.45 }}
       onDragEnd={(_, info) => {
@@ -183,7 +221,14 @@ export function NowPlayingView() {
       )}
 
       {/* Minimal Top Bar */}
-      <div className="relative z-10 mx-auto w-full max-w-[440px] shrink-0">
+      <div
+        className="relative z-10 mx-auto w-full max-w-[440px] shrink-0 touch-none"
+        onPointerDown={(e) => {
+          if (!scrubbing && !(e.target as HTMLElement).closest('button')) {
+            dragControls.start(e);
+          }
+        }}
+      >
         <div className="mx-auto mb-2.5 h-[4px] w-10 rounded-full bg-[var(--ink-tertiary)]/35" />
         <header className="flex items-center justify-between gap-2">
           <button
@@ -230,7 +275,10 @@ export function NowPlayingView() {
       </div>
 
       {/* Hero Stage: 3D Hardcover + Optional Live .srt Glass Band */}
-      <div className="no-scrollbar relative z-10 mx-auto my-1 flex min-h-0 w-full max-w-[440px] flex-1 flex-col items-center justify-center overflow-y-auto py-1 pb-2">
+      <div
+        ref={heroScrollRef}
+        className="no-scrollbar relative z-10 mx-auto my-1 flex min-h-0 w-full max-w-[440px] flex-1 flex-col items-center justify-center overflow-y-auto py-1 pb-2"
+      >
         <div className="relative shrink-0">
           <motion.div
             animate={{ scale: isPlaying ? (subtitleOverlayOpen ? 0.78 : 1) : (subtitleOverlayOpen ? 0.75 : 0.94) }}
@@ -295,10 +343,10 @@ export function NowPlayingView() {
               {Boolean(currentBook.chaptersHi?.length && currentBook.chaptersEn?.length) && (
                 <button
                   type="button"
-                  onClick={() => switchAudioLanguage(currentBook.chapters === currentBook.chaptersEn ? 'hi' : 'en')}
+                  onClick={() => switchAudioLanguage(isAudioEn ? 'hi' : 'en')}
                   className="rounded-full bg-[var(--accent-soft)] px-2.5 py-0.5 text-[10.5px] font-bold text-[var(--accent)]"
                 >
-                  {currentBook.chapters === currentBook.chaptersEn ? 'EN' : 'हिंदी'}
+                  {isAudioEn ? 'EN' : 'हिंदी'}
                 </button>
               )}
               {(effects.voiceBoost || Math.abs(playbackSpeed - 1) > 0.04) && (
@@ -334,6 +382,8 @@ export function NowPlayingView() {
           chapterCount={Math.max(currentBook.chapters.length, currentBook.totalChapters || 1)}
           chapterIndex={currentChapterIndex}
           readoutMode={readoutMode}
+          bookElapsedMs={bookElapsedMs}
+          bookTotalMs={bookTotalMs}
           bookmarkPositionsMs={chapterBookmarks}
           skipIntroSec={rules?.skipIntroSec}
           skipOutroSec={rules?.skipOutroSec}
@@ -404,7 +454,7 @@ export function NowPlayingView() {
             type="button"
             onClick={() => changeChapter(currentChapterIndex + 1, true)}
             disabled={controlsLocked || currentChapterIndex >= currentBook.chapters.length - 1}
-            className="flex h-11 w-11 items-center justify-center rounded-full text-[var(--ink-secondary)] transition active:scale-90 disabled:opacity-25"
+            className="flex h-12 w-12 items-center justify-center rounded-full text-[var(--ink-secondary)] transition active:scale-90 disabled:opacity-25"
             aria-label="Next chapter"
           >
             <SkipForward className="h-6 w-6" />
@@ -453,9 +503,10 @@ export function NowPlayingView() {
           </button>
           <button
             type="button"
+            disabled={controlsLocked}
             {...markHandlers}
             aria-label="Quick bookmark (hold to edit or make quote card)"
-            className="flex h-12 flex-col items-center justify-center gap-0.5 rounded-full text-[11px] font-semibold text-[var(--ink-primary)] transition active:bg-[var(--accent-soft)]"
+            className="flex h-12 flex-col items-center justify-center gap-0.5 rounded-full text-[11px] font-semibold text-[var(--ink-primary)] transition active:bg-[var(--accent-soft)] disabled:opacity-35"
           >
             <Bookmark className="h-4 w-4 shrink-0" />
             <span className="leading-none">Mark</span>

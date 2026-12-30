@@ -2,7 +2,18 @@
 
 Welcome to the canonical engineering documentation system for **VibeAudio**.
 
-This repository contains the complete architectural specifications, execution roadmaps, design system contracts, testing frameworks, and agent orchestration protocols for the evolution of VibeAudio into an AI-native, zero-build, offline-first audio sanctuary.
+---
+
+## 0. Authoritative VibeAudio v4 Suite (`docs/v4/`)
+
+> **Active Branch:** `feat/v4-final-reader` · **Target Hardware:** Poco F5 (`arm64-v8a`, Android 15 / API 35) · **Stack:** React `19` + Vite `6` + Tailwind `v4` + Capacitor `6.2` + Media3 `1.8.0` + `sherpa-onnx` `v2.0.4` + Cloudflare Workers D1.
+
+| Document | Status | Scope |
+| --- | --- | --- |
+| [**v4 Documentation Hub**](./v4/README.md) | `[A]` Authoritative | VibeAudio v4 overview, architecture map, and codebase entrypoints |
+| [**v4 Features & End-User Guide**](./v4/FEATURES-AND-USER-GUIDE.md) | `[A]` Authoritative | Code-verified user guide & feature matrix across `apps/web` and `apps/android` |
+| [**v4 Master Product & Tech Stack Blueprint**](./product/VibeAudio-v4-Master-Product-And-Tech-Stack-Blueprint.md) | `[A]` Authoritative | `BP-VIBE-004` product architecture and open-source library blueprint |
+| [**v4 UI Prototype Maker Brief**](./design/VibeAudio-v4-UI-Prototype-Maker-Brief.md) | `[A]` Authoritative | Atelier Editorial × Liquid Glass design brief across 15 surfaces |
 
 ---
 
@@ -16,6 +27,10 @@ All documentation within `docs/` is classified into three operational categories
 ```text
 docs/
 ├── README.md                                                        [A] System Navigation Index (This File)
+│
+├── v4/
+│   ├── README.md                                                    [A] VibeAudio v4 Documentation Hub & Map
+│   └── FEATURES-AND-USER-GUIDE.md                                   [A] Code-Verified End-User & Feature Matrix
 │
 ├── plans/
 │   └── VibeAudio-AI-Native-Frontend-Backend-Stitch-Evolution-Master-Plan.md  [A] MP-VIBE-001: 7-Phase Master Plan

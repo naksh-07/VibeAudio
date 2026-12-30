@@ -118,11 +118,11 @@ export async function renderQuoteCardPng(opts: QuoteCardOptions): Promise<Blob> 
   let lineHeight = Math.round(fontSize * 1.38);
 
   // Auto-shrink until quote fits comfortably inside bounds with zero top/bottom clipping
-  while (fontSize >= 26) {
+  while (true) {
     ctx.font = `500 ${fontSize}px "Newsreader Variable", "Noto Serif Devanagari", Georgia, serif`;
     lineHeight = Math.round(fontSize * 1.36);
     lines = wrapLines(ctx, quoteText, maxW);
-    if (lines.length * lineHeight <= availH) break;
+    if (lines.length * lineHeight <= availH || fontSize <= 26) break;
     fontSize -= 4;
   }
   const maxLines = Math.max(1, Math.floor(availH / lineHeight));
@@ -155,9 +155,10 @@ export async function renderQuoteCardPng(opts: QuoteCardOptions): Promise<Blob> 
   ctx.font = `italic 26px "Newsreader Variable", "Noto Serif Devanagari", Georgia, serif`;
   ctx.fillText(`${opts.author} · ${opts.chapterLabel}`, pad, footY + 42, maxW);
 
+  const watermarkReserve = opts.showWatermark ? 180 : 0;
   ctx.fillStyle = palette.accent;
   ctx.font = `600 22px "JetBrains Mono Variable", monospace`;
-  ctx.fillText(opts.timestampLabel, pad, footY + 86);
+  ctx.fillText(opts.timestampLabel, pad, footY + 86, Math.max(120, maxW - watermarkReserve));
 
   if (opts.showWatermark) {
     ctx.fillStyle = palette.muted;

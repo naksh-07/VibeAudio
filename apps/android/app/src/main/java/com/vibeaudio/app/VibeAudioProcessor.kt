@@ -29,6 +29,8 @@ class VibeAudioProcessor : BaseAudioProcessor() {
     private var pinkState: Float = 0f
     private var rngState: Int = 0x5A3C7E19
     private var slowDenoiseStreak: Int = 0
+    private var denoiseRetryCount: Int = 0
+    private val maxDenoiseRetries: Int = 2
     @Volatile private var denoiseBypassed: Boolean = false
     private var denoiseBypassedUntilNanos: Long = 0L
     private var scratchMono = FloatArray(0)
@@ -72,8 +74,15 @@ class VibeAudioProcessor : BaseAudioProcessor() {
 
     fun resetDenoiseBypass() {
         slowDenoiseStreak = 0
+        denoiseRetryCount = 0
         denoiseBypassed = false
         denoiseBypassedUntilNanos = 0L
+    }
+
+    private fun triggerDenoiseBypass() {
+        denoiseBypassed = true
+        val backoffSec = 15L * (1L shl denoiseRetryCount.coerceAtMost(4))
+        denoiseBypassedUntilNanos = System.nanoTime() + backoffSec * 1_000_000_000L
     }
 
     override fun onFlush() {
@@ -96,8 +105,11 @@ class VibeAudioProcessor : BaseAudioProcessor() {
 
         val snap = config
         val channels = inputAudioFormat.channelCount
-        if (denoiseBypassed && System.nanoTime() >= denoiseBypassedUntilNanos) {
-            resetDenoiseBypass()
+        if (denoiseBypassed && denoiseRetryCount < maxDenoiseRetries && System.nanoTime() >= denoiseBypassedUntilNanos) {
+            denoiseRetryCount += 1
+            slowDenoiseStreak = 0
+            denoiseBypassed = false
+            denoiseBypassedUntilNanos = 0L
         }
         val denoiser = if (!denoiseBypassed) VibeAiPlugin.activeDenoiser else null
         val useDenoise = denoiser != null && denoiser.getMode() != "off"
@@ -124,8 +136,7 @@ class VibeAudioProcessor : BaseAudioProcessor() {
                 if (tookMs > budgetMs * 0.85) {
                     slowDenoiseStreak += 1
                     if (slowDenoiseStreak >= 3) {
-                        denoiseBypassed = true
-                        denoiseBypassedUntilNanos = System.nanoTime() + 15L * 1_000_000_000L
+                        triggerDenoiseBypass()
                     }
                 } else {
                     slowDenoiseStreak = 0
@@ -195,8 +206,7 @@ class VibeAudioProcessor : BaseAudioProcessor() {
                 if (tookMs > budgetMs * 0.90) {
                     slowDenoiseStreak += 1
                     if (slowDenoiseStreak >= 5) {
-                        denoiseBypassed = true
-                        denoiseBypassedUntilNanos = System.nanoTime() + 15L * 1_000_000_000L
+                        triggerDenoiseBypass()
                     }
                 } else {
                     slowDenoiseStreak = 0

@@ -34,6 +34,10 @@ export function HomeView() {
   const offlineMap = useVibeStore((s) => s.offlineMap);
   const sessions = useVibeStore((s) => s.sessions);
   const currentBook = useVibeStore((s) => s.currentBook);
+  const currentChapterIndex = useVibeStore((s) => s.currentChapterIndex);
+  const positionMs = useVibeStore((s) => s.positionMs);
+  const durationMs = useVibeStore((s) => s.durationMs);
+  const playbackSpeed = useVibeStore((s) => s.playbackSpeed);
   const isPlaying = useVibeStore((s) => s.isPlaying);
   const resolvedTheme = useVibeStore((s) => s.resolvedTheme);
   const catalogError = useVibeStore((s) => s.catalogError);
@@ -62,9 +66,15 @@ export function HomeView() {
   const heroBook = currentBook || startedLocal[0] || localBooks[0] || startedAll[0] || catalog[0] || null;
   const pickedUpBooks = startedAll.filter((b) => b.bookId !== heroBook?.bookId);
   const heroProg = heroBook ? progressMap[heroBook.bookId] : undefined;
-  const heroRatio =
-    heroProg && heroProg.durationMs > 0 ? Math.min(1, heroProg.positionMs / heroProg.durationMs) : 0;
-  const heroSpeed = heroProg?.playbackSpeed ?? 1;
+  const isHeroCurrent = Boolean(heroBook && currentBook && heroBook.bookId === currentBook.bookId);
+  const heroPosMs = isHeroCurrent ? positionMs : (heroProg?.positionMs ?? 0);
+  const heroDurMs = isHeroCurrent ? (durationMs || heroProg?.durationMs || 0) : (heroProg?.durationMs ?? 0);
+  const heroChIdx = isHeroCurrent ? currentChapterIndex : (heroProg?.chapterIndex ?? 0);
+  const heroTotalCh = isHeroCurrent
+    ? Math.max(currentBook!.chapters.length, currentBook!.totalChapters || 1)
+    : Math.max(heroProg?.totalChapters ?? 1, heroBook?.chapters.length ?? 0, 1);
+  const heroRatio = heroDurMs > 0 ? Math.min(1, heroPosMs / heroDurMs) : 0;
+  const heroSpeed = isHeroCurrent ? playbackSpeed : (heroProg?.playbackSpeed ?? 1);
 
   const totalSavedMs = sessions.reduce(
     (sum, s) => sum + (s.savedBySpeedMs ?? 0) + (s.savedBySilenceMs ?? 0),
@@ -155,7 +165,7 @@ export function HomeView() {
             <div className="flex min-w-0 flex-1 flex-col gap-1.5 pb-0.5">
               <p className="text-[11px] font-bold tracking-[0.14em] text-[var(--accent)] uppercase">
                 {heroBook.sourceKind === 'local' ? 'On Phone' : 'Cloud'} ·{' '}
-                {heroProg ? formatShortChapterLabel(heroBook.chapters[heroProg.chapterIndex]?.name, heroProg.chapterIndex) : 'Ready'}
+                {(heroProg || isHeroCurrent) ? formatShortChapterLabel(heroBook.chapters[heroChIdx]?.name, heroChIdx) : 'Ready'}
               </p>
               <h2 className="font-display line-clamp-2 text-[24px] leading-[1.2] font-semibold text-[var(--ink-primary)]">
                 {heroBook.title}
@@ -164,7 +174,7 @@ export function HomeView() {
                 {heroBook.author}
               </p>
 
-              {heroProg && (
+              {(heroProg || isHeroCurrent) && (
                 <div className="flex flex-col gap-1 pt-0.5">
                   <div className="h-[2.5px] w-full overflow-hidden rounded-full bg-[var(--rule-strong)]">
                     <div
@@ -180,10 +190,10 @@ export function HomeView() {
                   >
                     {formatProgressReadout({
                       mode: readoutMode,
-                      positionMs: heroProg.positionMs,
-                      durationMs: heroProg.durationMs,
-                      chapterIndex: heroProg.chapterIndex,
-                      totalChapters: heroProg.totalChapters,
+                      positionMs: heroPosMs,
+                      durationMs: heroDurMs,
+                      chapterIndex: heroChIdx,
+                      totalChapters: heroTotalCh,
                       playbackSpeed: heroSpeed
                     })}
                   </button>

@@ -24,6 +24,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
 import java.io.FileOutputStream
+import java.io.IOException
 import java.net.Inet4Address
 import java.net.Inet6Address
 import java.net.InetAddress
@@ -120,7 +121,19 @@ class VibeDownloaderPlugin : Plugin() {
         if (trimmed.isEmpty() || trimmed == "." || trimmed == ".." || trimmed.contains("..") || trimmed.contains('/') || trimmed.contains('\\')) {
             return null
         }
-        val clean = trimmed.replace(Regex("[^a-zA-Z0-9._-]"), "_")
+        val sanitized = trimmed.replace(Regex("[^a-zA-Z0-9._-]"), "_")
+        val clean = if (sanitized.length <= 96) {
+            sanitized
+        } else {
+            val suffixMatch = Regex("(_\\d+\\.[a-zA-Z0-9]{1,8})$").find(sanitized)
+            if (suffixMatch != null) {
+                val suf = suffixMatch.value
+                val stemMax = (96 - suf.length).coerceAtLeast(1)
+                sanitized.substring(0, suffixMatch.range.first).take(stemMax) + suf
+            } else {
+                sanitized.take(96)
+            }
+        }
         return if (clean.isEmpty() || clean == "." || clean == "..") fallback else clean
     }
 
@@ -198,7 +211,8 @@ class VibeDownloaderPlugin : Plugin() {
     }
 
     private fun matchesChapterIndex(fileName: String, chapterIndex: Int): Boolean {
-        val m = CHAPTER_SUFFIX_REGEX.find(fileName) ?: return false
+        val baseName = fileName.removeSuffix(".part").removeSuffix(".etag")
+        val m = CHAPTER_SUFFIX_REGEX.find(baseName) ?: return false
         return m.groupValues[1].toIntOrNull() == chapterIndex
     }
 
@@ -289,15 +303,22 @@ class VibeDownloaderPlugin : Plugin() {
                                         throw IllegalStateException("Download exceeded size limit")
                                     }
                                     output.write(buf, 0, read)
-                                    if (totalBytes > 0L) {
+                                    if (contentLen > 0L && totalBytes > 0L) {
                                         val pct = ((written * 100L) / totalBytes).toInt().coerceIn(0, 99)
                                         if (pct != lastPct && pct % 5 == 0) {
                                             lastPct = pct
                                             emitProgress(bookId, chapterIndex, pct, "downloading", null, written, null)
                                         }
+                                    } else if (written - lastPct.coerceAtLeast(0).toLong() >= 256L * 1024L) {
+                                        lastPct = written.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+                                        emitProgress(bookId, chapterIndex, 0, "downloading", null, written, null)
                                     }
                                 }
                             }
+                        }
+
+                        if (contentLen > 0L && written != totalBytes) {
+                            throw IOException("Truncated download ($written/$totalBytes bytes)")
                         }
 
                         cacheMutex.withLock {
@@ -316,9 +337,13 @@ class VibeDownloaderPlugin : Plugin() {
                     if (finished) break
                 }
             } catch (_: CancellationException) {
-                emitProgress(bookId, chapterIndex, 0, "failed", null, null, "Download cancelled")
+                if (!cancelledKeys.contains(dlKey)) {
+                    emitProgress(bookId, chapterIndex, 0, "failed", null, null, "Download cancelled")
+                }
             } catch (e: Exception) {
-                emitProgress(bookId, chapterIndex, 0, "failed", null, null, "Download failed: ${e.javaClass.simpleName}")
+                if (!cancelledKeys.contains(dlKey)) {
+                    emitProgress(bookId, chapterIndex, 0, "failed", null, null, "Download failed: ${e.javaClass.simpleName}")
+                }
             } finally {
                 activeCalls.remove(dlKey)
                 activeKeys.remove(dlKey)
@@ -360,7 +385,7 @@ class VibeDownloaderPlugin : Plugin() {
     fun deleteBookFiles(call: PluginCall) {
         val bookId = call.getString("bookId") ?: return call.resolve(JSObject().put("deletedCount", 0))
         val dir = resolveSafeBookDir(bookId) ?: return call.resolve(JSObject().put("deletedCount", 0))
-        activeCalls.keys.filter { it.startsWith("${dir.name}:") }.forEach {
+        activeKeys.filter { it.startsWith("${dir.name}:") }.forEach {
             cancelledKeys.add(it)
             activeCalls.remove(it)?.cancel()
         }
@@ -395,7 +420,7 @@ class VibeDownloaderPlugin : Plugin() {
 
     @PluginMethod
     fun enforceCacheCap(call: PluginCall) {
-        val maxBytes = call.getLong("maxBytes", 4L * 1024L * 1024L * 1024L) ?: (4L * 1024L * 1024L * 1024L)
+        val maxBytes = call.optLongSafe("maxBytes", 4L * 1024L * 1024L * 1024L)
         val rawProtectBook = call.getString("protectBookId", "") ?: ""
         val protectBookDirName = if (rawProtectBook.isNotBlank()) sanitizeSegment(rawProtectBook, "") ?: "" else ""
         val protectChIdx = call.getInt("protectChapterIndex", -1) ?: -1

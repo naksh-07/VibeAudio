@@ -103,11 +103,59 @@ export function computeTimeSavedMs(
 
 /** Physical book Page Match -> target millisecond timestamp (linear proportion). */
 export function computePageMatchTimestamp(page: number, totalPages: number, bookDurationMs: number): number {
-  if (!Number.isFinite(page) || !Number.isFinite(totalPages) || totalPages <= 0 || bookDurationMs <= 0) {
+  if (
+    !Number.isFinite(page) ||
+    !Number.isFinite(totalPages) ||
+    !Number.isFinite(bookDurationMs) ||
+    totalPages <= 0 ||
+    bookDurationMs <= 0
+  ) {
     return 0;
   }
   const ratio = Math.max(0, Math.min(1, page / totalPages));
   return Math.round(ratio * bookDurationMs);
+}
+
+/** Computes accurate book-level elapsed & total duration from chapter metadata, with safe fallback. */
+export function computeBookElapsedTotal(
+  chapters: ReadonlyArray<{ durationMs?: number }>,
+  chapterIndex: number,
+  positionMs: number,
+  fallbackDurationMs = 0
+): { bookElapsedMs: number; bookTotalMs: number } {
+  const safePos = Number.isFinite(positionMs) ? Math.max(0, positionMs) : 0;
+  const safeFallback = Number.isFinite(fallbackDurationMs) ? Math.max(0, fallbackDurationMs) : 0;
+  const count = chapters.length;
+  if (count === 0) {
+    return { bookElapsedMs: safePos, bookTotalMs: Math.max(safePos, safeFallback) };
+  }
+  const safeIdx = Number.isFinite(chapterIndex) ? Math.max(0, Math.min(count - 1, Math.floor(chapterIndex))) : 0;
+  let knownSum = 0;
+  let knownCount = 0;
+  for (let i = 0; i < count; i += 1) {
+    const d = chapters[i]?.durationMs;
+    if (typeof d === 'number' && Number.isFinite(d) && d > 0) {
+      knownSum += d;
+      knownCount += 1;
+    }
+  }
+  if (knownCount === 0) {
+    const estTotal = safeFallback * count;
+    const estElapsed = safeFallback * safeIdx + safePos;
+    return { bookElapsedMs: Math.min(estTotal, estElapsed), bookTotalMs: estTotal };
+  }
+  const avgDur = knownSum / knownCount;
+  let total = 0;
+  let elapsedBefore = 0;
+  for (let i = 0; i < count; i += 1) {
+    const raw = chapters[i]?.durationMs;
+    const d = typeof raw === 'number' && Number.isFinite(raw) && raw > 0
+      ? raw
+      : (i === safeIdx && safeFallback > 0 ? safeFallback : avgDur);
+    if (i < safeIdx) elapsedBefore += d;
+    total += d;
+  }
+  return { bookElapsedMs: Math.min(total, elapsedBefore + safePos), bookTotalMs: total };
 }
 
 /** Formats the tap-toggle progress pill across Now Playing, Mini Player, and Drive Mode. */
@@ -151,7 +199,7 @@ export function formatProgressReadout(params: {
     return `${pct}% done${speedSuffix}`;
   }
   if (mode === 'elapsed_total') {
-    return `${formatTimecode(positionMs)} / ${formatTimecode(durationMs)}`;
+    return `${formatTimecode(positionMs)} / ${formatTimecode(durationMs)}${speedSuffix}`;
   }
   return `-${formatTimecode(chLeftMs)} left${speedSuffix}`;
 }

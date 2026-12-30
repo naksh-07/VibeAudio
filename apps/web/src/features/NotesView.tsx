@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { formatTimecode } from '@vibeaudio/core';
+import { formatShortChapterLabel, formatTimecode } from '@vibeaudio/core';
 import { BookOpen, Bookmark, Clock, Plus, Quote, Search, Sparkles, Users, X } from 'lucide-react';
 import { useVibeStore } from '../stores/useVibeStore.ts';
 
@@ -11,7 +11,6 @@ export function NotesView() {
   const historyStack = useVibeStore((s) => s.historyStack);
   const currentBook = useVibeStore((s) => s.currentBook);
   const openBook = useVibeStore((s) => s.openBook);
-  const seekTo = useVibeStore((s) => s.seekTo);
   const openSheet = useVibeStore((s) => s.openSheet);
   const openBookmarkEditor = useVibeStore((s) => s.openBookmarkEditor);
   const openQuoteCard = useVibeStore((s) => s.openQuoteCard);
@@ -173,7 +172,7 @@ export function NotesView() {
                       type="button"
                       disabled={!book}
                       onClick={() => {
-                        if (book) openBook(book, bm.chapterIndex, true).then(() => seekTo(bm.positionMs, false));
+                        if (book) openBook(book, bm.chapterIndex, true, bm.positionMs);
                       }}
                       className="font-display min-w-0 flex-1 truncate text-left text-[16px] leading-[1.3] font-semibold text-[var(--ink-primary)] disabled:opacity-50"
                     >
@@ -184,7 +183,7 @@ export function NotesView() {
                     </span>
                   </div>
                   <p className="truncate text-[11.5px] text-[var(--ink-tertiary)]">
-                    {book?.title ?? 'Book unavailable'} · Ch {bm.chapterIndex + 1}
+                    {book?.title ?? 'Book unavailable'} · {formatShortChapterLabel(book?.chapters[bm.chapterIndex]?.name, bm.chapterIndex)}
                   </p>
                   {(bm.note || bm.quoteText) && (
                     <p className="font-display text-[13.5px] leading-[1.35] italic text-[var(--ink-secondary)]">
@@ -194,14 +193,14 @@ export function NotesView() {
                   <div className="flex gap-2 pt-1">
                     <button
                       type="button"
-                      onClick={() => openBookmarkEditor(bm.id)}
+                      onClick={() => openBookmarkEditor(bm.id, bm.bookId)}
                       className="min-h-[36px] rounded-full bg-[var(--surface-sunken)] px-3.5 text-[11.5px] font-semibold text-[var(--ink-primary)]"
                     >
                       Edit Inline
                     </button>
                     <button
                       type="button"
-                      onClick={() => openQuoteCard(bm.id)}
+                      onClick={() => openQuoteCard(bm.id, bm.bookId)}
                       className="min-h-[36px] rounded-full bg-[var(--accent-soft)] px-3.5 text-[11.5px] font-semibold text-[var(--accent)]"
                     >
                       Quote Card

@@ -25,6 +25,25 @@ import { importEbookBundle, importSyncMapFile } from '../adapters/ebook-loader.t
 import { db } from '../adapters/local-db.ts';
 import { useVibeStore } from '../stores/useVibeStore.ts';
 
+function resolveTargetChapterNum(rawName: string): number | null {
+  const num = matchChapterNumber(rawName);
+  if (num !== null) return num;
+  const lower = (rawName || '').toLowerCase();
+  if (
+    lower.includes('prologue') ||
+    lower.includes('opening credit') ||
+    lower.includes('front matter') ||
+    lower.includes('introduction') ||
+    lower.includes('preface') ||
+    lower.includes('foreword') ||
+    lower.includes('प्रस्तावना') ||
+    lower.includes('भूमिका')
+  ) {
+    return 0;
+  }
+  return null;
+}
+
 export default function ImmersionReaderView() {
   const {
     currentBook,
@@ -34,6 +53,7 @@ export default function ImmersionReaderView() {
     durationMs,
     playbackSpeed,
     subtitleMap,
+    progressMap,
     effects,
     setReaderOpen,
     togglePlayPause,
@@ -60,18 +80,26 @@ export default function ImmersionReaderView() {
   const scrollRef = useRef<HTMLDivElement>(null);
   const activeSentRef = useRef<HTMLButtonElement>(null);
   const programmaticScrollRef = useRef(false);
+  const activeBookIdRef = useRef<string>(currentBook?.bookId ?? '');
+  activeBookIdRef.current = currentBook?.bookId ?? '';
 
   useEffect(() => {
     setUserScrolledAway(false);
-  }, [currentChapterIndex]);
+  }, [currentChapterIndex, currentBook?.bookId]);
 
   useEffect(() => {
+    // Immediately clear stale state from previous book
+    setDocs({});
+    setSyncMaps({});
+    setStagedFiles([]);
+    setAutoLoading(false);
     if (!currentBook) return;
+    const targetBookId = currentBook.bookId;
     let mounted = true;
     (async () => {
       const [ebList, smList] = await Promise.all([
-        db.ebooks.where('bookId').equals(currentBook.bookId).toArray(),
-        db.ebookSyncMaps.where('bookId').equals(currentBook.bookId).toArray()
+        db.ebooks.where('bookId').equals(targetBookId).toArray(),
+        db.ebookSyncMaps.where('bookId').equals(targetBookId).toArray()
       ]);
       if (!mounted) return;
       const dMap: Record<string, EbookDocument> = {};
@@ -84,13 +112,15 @@ export default function ImmersionReaderView() {
         try {
           const { files } = await SafLibrary.listAppEbooks();
           if (!mounted) return;
-          setStagedFiles((files || []).filter((f) => !f.bookId || f.bookId === currentBook.bookId));
+          setStagedFiles((files || []).filter((f) => !f.bookId || f.bookId === targetBookId));
           const matches = (files || []).filter((f) => {
-            if (f.bookId !== currentBook.bookId) return false;
+            if (f.bookId !== targetBookId) return false;
             const targetLang = f.lang === 'hi' ? 'hi' : 'en';
             const existing = dMap[targetLang];
-            // Auto-load missing OR re-sync updated staged ebook bundles (e.g. upgraded Kruti Dev Unicode fixes)
-            return !existing || !existing.sourceName?.includes('v2');
+            if (!existing) return true;
+            // Only refresh previously auto-loaded staged bundles when sizeBytes changed (never overwrite user imports!)
+            if (!existing.sourceName?.includes('[staged]')) return false;
+            return !existing.sourceName.includes(`[sz:${f.sizeBytes}]`);
           });
           if (matches.length > 0) {
             setAutoLoading(true);
@@ -106,13 +136,15 @@ export default function ImmersionReaderView() {
                   const l: EbookLang = raw.lang === 'hi' ? 'hi' : 'en';
                   const normalized: EbookDocument = {
                     ...raw,
-                    id: `${currentBook.bookId}:${l}`,
-                    bookId: currentBook.bookId,
+                    id: `${targetBookId}:${l}`,
+                    bookId: targetBookId,
                     lang: l,
-                    sourceName: `${raw.sourceName || m.fileName} [v2]`,
+                    sourceName: `${raw.sourceName || m.fileName} [staged] [sz:${m.sizeBytes}] [v2]`,
                     updatedAt: new Date().toISOString()
                   };
                   await db.ebooks.put(normalized);
+                  await db.ebookSyncMaps.delete(`${targetBookId}:${l}`).catch(() => {});
+                  delete sMap[l];
                   dMap[l] = normalized;
                 } catch {
                   // Skip unreadable file silently
@@ -133,8 +165,13 @@ export default function ImmersionReaderView() {
       if (dMap.en && !dMap.hi) setLang('en');
       else if (dMap.hi && !dMap.en) setLang('hi');
       else if (dMap.hi && dMap.en) {
-        const chName = currentBook.chapters[currentChapterIndex]?.name || '';
-        setLang(/[\u0900-\u097F]/.test(chName) ? 'hi' : 'en');
+        const savedLang = progressMap[targetBookId]?.activeAudioLang;
+        if (savedLang === 'hi' || savedLang === 'en') {
+          setLang(savedLang);
+        } else {
+          const chName = currentBook.chapters[currentChapterIndex]?.name || '';
+          setLang(/[\u0900-\u097F]/.test(chName) ? 'hi' : 'en');
+        }
       }
     })();
     return () => {
@@ -145,15 +182,11 @@ export default function ImmersionReaderView() {
   const activeDoc = docs[lang] || docs.en || docs.hi || null;
   const activeSync = syncMaps[activeDoc?.lang || lang];
   const currentChName = currentBook?.chapters[currentChapterIndex]?.name || '';
-  const targetChNum = matchChapterNumber(currentChName) ?? 1;
+  const targetChNum = resolveTargetChapterNum(currentChName);
 
   const readerChapter = useMemo(() => {
-    if (!activeDoc) return null;
-    return (
-      activeDoc.chapters.find((c) => c.chapterNum === targetChNum) ||
-      activeDoc.chapters[0] ||
-      null
-    );
+    if (!activeDoc || targetChNum === null) return null;
+    return activeDoc.chapters.find((c) => c.chapterNum === targetChNum) || null;
   }, [activeDoc, targetChNum]);
 
   const timedSentences = useMemo(() => {
@@ -182,33 +215,56 @@ export default function ImmersionReaderView() {
   // Smooth auto-scroll to active sentence unless user scrolled away manually
   useEffect(() => {
     if (!followAudio || userScrolledAway || !activeSentRef.current) return;
+    const container = scrollRef.current;
     programmaticScrollRef.current = true;
-    activeSentRef.current.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    const t = window.setTimeout(() => {
+    const clear = () => {
       programmaticScrollRef.current = false;
-    }, 600);
-    return () => window.clearTimeout(t);
+    };
+    const onScrollEnd = () => clear();
+    container?.addEventListener('scrollend', onScrollEnd, { once: true });
+    activeSentRef.current.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    const t = window.setTimeout(clear, 2000);
+    return () => {
+      window.clearTimeout(t);
+      container?.removeEventListener('scrollend', onScrollEnd);
+      programmaticScrollRef.current = false;
+    };
   }, [syncState.index, followAudio, userScrolledAway, readerChapter?.chapterNum]);
 
   const handleImportEbook = async (file: File) => {
     if (!currentBook) return;
+    const targetBookId = currentBook.bookId;
+    const targetTitle = currentBook.title;
+    const targetAuthor = currentBook.author;
     setImporting(true);
     try {
-      const { doc, syncMap } = await importEbookBundle(file, currentBook.bookId, currentBook.title, currentBook.author);
+      const { doc, syncMap } = await importEbookBundle(file, targetBookId, targetTitle, targetAuthor);
       await db.ebooks.put(doc);
-      setDocs((prev) => ({ ...prev, [doc.lang]: doc }));
       if (syncMap) {
         await db.ebookSyncMaps.put(syncMap);
-        setSyncMaps((prev) => ({ ...prev, [doc.lang]: syncMap }));
+      } else {
+        await db.ebookSyncMaps.delete(`${targetBookId}:${doc.lang}`).catch(() => {});
       }
+      if (activeBookIdRef.current !== targetBookId) return;
+      setDocs((prev) => ({ ...prev, [doc.lang]: doc }));
+      setSyncMaps((prev) => {
+        if (syncMap) return { ...prev, [doc.lang]: syncMap };
+        const next = { ...prev };
+        delete next[doc.lang];
+        return next;
+      });
       setLang(doc.lang);
+      setUserScrolledAway(false);
+      if (scrollRef.current) scrollRef.current.scrollTop = 0;
       showToast(
         syncMap
           ? `Loaded ${doc.chapters.length} chapters with exact EPUB3 SMIL sync`
           : `Loaded ${doc.chapters.length} ${doc.lang === 'hi' ? 'Hindi' : 'English'} chapters`
       );
     } catch (e) {
-      showToast(e instanceof Error ? e.message : 'Unable to load ebook');
+      if (activeBookIdRef.current === targetBookId) {
+        showToast(e instanceof Error ? e.message : 'Unable to load ebook');
+      }
     } finally {
       setImporting(false);
     }
@@ -216,18 +272,24 @@ export default function ImmersionReaderView() {
 
   const handleImportSync = async (file: File) => {
     if (!currentBook) return;
+    const targetBookId = currentBook.bookId;
+    const targetLang = lang;
     try {
-      const map = await importSyncMapFile(file, currentBook.bookId, lang);
+      const map = await importSyncMapFile(file, targetBookId, targetLang);
       await db.ebookSyncMaps.put(map);
-      setSyncMaps((prev) => ({ ...prev, [lang]: map }));
+      if (activeBookIdRef.current !== targetBookId) return;
+      setSyncMaps((prev) => ({ ...prev, [targetLang]: map }));
       showToast('Exact sync map linked!');
     } catch (e) {
-      showToast(e instanceof Error ? e.message : 'Invalid .sync.json');
+      if (activeBookIdRef.current === targetBookId) {
+        showToast(e instanceof Error ? e.message : 'Invalid .sync.json');
+      }
     }
   };
 
   const loadStagedByName = async (fileName: string) => {
     if (!currentBook || !isAndroidNative()) return;
+    const targetBookId = currentBook.bookId;
     setImporting(true);
     try {
       const res = await SafLibrary.readAppEbook({ fileName });
@@ -237,18 +299,29 @@ export default function ImmersionReaderView() {
       const l: EbookLang = raw.lang === 'hi' ? 'hi' : 'en';
       const normalized: EbookDocument = {
         ...raw,
-        id: `${currentBook.bookId}:${l}`,
-        bookId: currentBook.bookId,
+        id: `${targetBookId}:${l}`,
+        bookId: targetBookId,
         lang: l,
-        sourceName: `${raw.sourceName || fileName} [v2]`,
+        sourceName: `${raw.sourceName || fileName} [staged] [v2]`,
         updatedAt: new Date().toISOString()
       };
       await db.ebooks.put(normalized);
+      await db.ebookSyncMaps.delete(`${targetBookId}:${l}`).catch(() => {});
+      if (activeBookIdRef.current !== targetBookId) return;
       setDocs((prev) => ({ ...prev, [l]: normalized }));
+      setSyncMaps((prev) => {
+        const next = { ...prev };
+        delete next[l];
+        return next;
+      });
       setLang(l);
+      setUserScrolledAway(false);
+      if (scrollRef.current) scrollRef.current.scrollTop = 0;
       showToast(`Loaded ${normalized.chapters.length} ${l === 'hi' ? 'Hindi' : 'English'} chapters`);
     } catch (e) {
-      showToast(e instanceof Error ? e.message : 'Unable to load staged ebook');
+      if (activeBookIdRef.current === targetBookId) {
+        showToast(e instanceof Error ? e.message : 'Unable to load staged ebook');
+      }
     } finally {
       setImporting(false);
     }
@@ -259,12 +332,14 @@ export default function ImmersionReaderView() {
     setUserScrolledAway(false);
     if (scrollRef.current) scrollRef.current.scrollTop = 0;
     if (!currentBook) return;
-    // Swap audio track ONLY when target audio language actually exists & has playable chapters
+    // Swap audio track ONLY when target audio language actually exists & differs from active language
     const hasAudioForLang = nextLang === 'en' ? Boolean(currentBook.chaptersEn?.length) : Boolean(currentBook.chaptersHi?.length);
     if (hasAudioForLang) {
-      const alreadySame = nextLang === 'en'
-        ? currentBook.chapters === currentBook.chaptersEn
-        : currentBook.chapters === currentBook.chaptersHi;
+      const savedLang = progressMap[currentBook.bookId]?.activeAudioLang;
+      const curIsEn = savedLang
+        ? savedLang === 'en'
+        : Boolean(currentBook.chaptersEn?.length && currentBook.chapters[0]?.url === currentBook.chaptersEn[0]?.url);
+      const alreadySame = nextLang === 'en' ? curIsEn : !curIsEn;
       if (!alreadySame) {
         await switchAudioLanguage(nextLang);
       }
@@ -330,7 +405,11 @@ export default function ImmersionReaderView() {
             {readerChapter?.title || currentBook.title}
           </p>
           <p className="font-mono-num text-[11px] font-medium text-[var(--accent)]">
-            {activeDoc ? `${badgeLabel} · Ch ${targetChNum}` : 'Link Ebook'}
+            {activeDoc
+              ? targetChNum !== null && readerChapter
+                ? `${badgeLabel} · Ch ${targetChNum}`
+                : 'No matching chapter'
+              : 'Link Ebook'}
           </p>
         </div>
 
@@ -418,9 +497,19 @@ export default function ImmersionReaderView() {
       <div
         ref={scrollRef}
         onScroll={() => {
-          if (!programmaticScrollRef.current && followAudio) {
-            setUserScrolledAway(true);
+          if (programmaticScrollRef.current || !followAudio) return;
+          const container = scrollRef.current;
+          const sent = activeSentRef.current;
+          if (container && sent) {
+            const cr = container.getBoundingClientRect();
+            const sr = sent.getBoundingClientRect();
+            const distFromCenter = Math.abs((sr.top + sr.height / 2) - (cr.top + cr.height / 2));
+            if (distFromCenter < cr.height * 0.45) {
+              setUserScrolledAway(false);
+              return;
+            }
           }
+          setUserScrolledAway(true);
         }}
         className="relative flex-1 overflow-y-auto px-6 py-6"
       >
@@ -470,14 +559,28 @@ export default function ImmersionReaderView() {
               {importing ? 'Importing…' : 'Import Ebook File'}
             </button>
           </div>
+        ) : !readerChapter ? (
+          <div className="mx-auto flex max-w-[360px] flex-col items-center gap-3 py-16 text-center">
+            <div className="flex h-14 w-14 items-center justify-center rounded-full bg-[var(--surface-sunken)] text-[var(--ink-secondary)]">
+              <BookOpen className="h-6 w-6" />
+            </div>
+            <h2 className="font-display text-[24px] font-semibold text-[var(--ink-primary)]">
+              No matching text chapter
+            </h2>
+            <p className="text-[13px] leading-relaxed text-[var(--ink-secondary)]">
+              {targetChNum === null
+                ? `“${currentChName || `Track ${currentChapterIndex + 1}`}” has no matching chapter number in ${activeDoc.title}.`
+                : `Chapter ${targetChNum} was not found in this ${activeDoc.lang === 'hi' ? 'Hindi' : 'English'} ebook edition.`}
+            </p>
+          </div>
         ) : (
           <article
-            key={`${activeDoc.id}:${readerChapter?.chapterNum ?? targetChNum}`}
+            key={`${activeDoc.id}:${readerChapter.chapterNum}`}
             className="font-display mx-auto max-w-[660px] pb-20 text-[var(--ink-primary)]"
             style={{ fontSize: `${fontSize}px`, lineHeight: 1.72 }}
           >
             <h2 className="mb-5 text-[1.45em] leading-[1.25] font-semibold text-[var(--ink-primary)]">
-              {readerChapter?.title || activeDoc.title}
+              {readerChapter.title || activeDoc.title}
             </h2>
             <div className="flex flex-col gap-3">
               {timedSentences.map((sent, idx) => {
@@ -564,7 +667,7 @@ export default function ImmersionReaderView() {
             onClick={() => {
               const s = timedSentences[syncState.index];
               addBookmark(
-                `Page ${s?.pageNum || targetChNum}`,
+                s?.pageNum ? `Page ${s.pageNum}` : `Ch ${targetChNum ?? currentChapterIndex + 1}`,
                 '',
                 s?.text?.slice(0, 260) || '',
                 positionMs

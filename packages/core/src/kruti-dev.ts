@@ -248,7 +248,7 @@ const REPLACE_TOKEN_RE = new RegExp(
   'g'
 );
 
-const DEV_CONSONANTS = 'कखगघङचछजझञटठडढणतथदधनपफबभमयरलवशषसहक़ख़ग़ज़ड़ढ़फ़य़';
+const DEV_CONSONANTS = 'कखगघङचछजझञटठडढणतथदधनपफबभमयरलवशषसह';
 const MATRA_SIGNS = 'ािीुूृेैोौॉंँ़्';
 
 /**
@@ -284,15 +284,18 @@ export function krutiDevToUnicode(raw: string): string {
 
   // Single-pass token replacement (eliminates `% -> : -> रू` cascade!)
   s = s.replace(REPLACE_TOKEN_RE, (tok) => REPLACE_MAP.get(tok) ?? tok);
-  s = s.replace(/\uE003/g, 'फ़्र');
+  // Restore `Q+Z` using decomposed base consonant + nukta so chhoti-i/reph reorder accurately
+  s = s.replace(/\uE003/g, 'फ\u093C्र');
+  // Normalize halant-before-nukta (e.g. half-consonant `D+` -> `क़्`) before chhoti-i/reph reordering
+  s = s.replace(/([कखगजडढफ])\u094D\u093C/g, '$1\u093C\u094D');
 
   // Reorder chhoti-i (`\uE001`) past optional half-consonant cluster + base consonant + nukta
-  const chhotiRe = new RegExp(`\\uE001((?:[${DEV_CONSONANTS}]्)*[${DEV_CONSONANTS}]़?)`, 'g');
+  const chhotiRe = new RegExp(`\\uE001((?:[${DEV_CONSONANTS}]़?्)*[${DEV_CONSONANTS}]़?)`, 'g');
   s = s.replace(chhotiRe, '$1ि');
   s = s.replace(/\uE001/g, 'ि');
 
   // Reorder reph (`\uE002`) before previous consonant cluster
-  const rephRe = new RegExp(`((?:[${DEV_CONSONANTS}]्)*[${DEV_CONSONANTS}][${MATRA_SIGNS}]*)\\uE002`, 'g');
+  const rephRe = new RegExp(`((?:[${DEV_CONSONANTS}]़?्)*[${DEV_CONSONANTS}]़?[${MATRA_SIGNS}]*)\\uE002`, 'g');
   s = s.replace(rephRe, 'र्$1');
   s = s.replace(/\uE002/g, 'र्');
 

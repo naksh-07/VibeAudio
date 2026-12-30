@@ -14,6 +14,7 @@ export function DriveModeView() {
   const readoutMode = useVibeStore((s) => s.readoutMode);
   const effects = useVibeStore((s) => s.effects);
   const lastUndoAvailable = useVibeStore((s) => s.lastUndoAvailable);
+  const historyStack = useVibeStore((s) => s.historyStack);
   const resolvedTheme = useVibeStore((s) => s.resolvedTheme);
   const setDriveModeOpen = useVibeStore((s) => s.setDriveModeOpen);
   const cycleReadoutMode = useVibeStore((s) => s.cycleReadoutMode);
@@ -111,7 +112,7 @@ export function DriveModeView() {
           <button
             type="button"
             onClick={() => undoLastJump()}
-            disabled={!lastUndoAvailable}
+            disabled={!lastUndoAvailable && historyStack.length === 0}
             className="flex h-[clamp(54px,8vh,68px)] items-center justify-center gap-2 rounded-[20px] border border-white/12 bg-[#1C1917] text-[15px] font-semibold active:scale-95 disabled:opacity-40"
           >
             <Undo2 className="h-5 w-5 shrink-0" /> Undo

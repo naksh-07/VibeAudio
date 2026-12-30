@@ -1,4 +1,4 @@
-import { Component, lazy, Suspense, useEffect, type ErrorInfo, type ReactNode } from 'react';
+import { Component, lazy, Suspense, useEffect, useState, type ErrorInfo, type ReactNode } from 'react';
 import { App as CapApp } from '@capacitor/app';
 import { AnimatePresence, MotionConfig } from 'framer-motion';
 import { FloatingTabBar } from './components/FloatingTabBar.tsx';
@@ -56,10 +56,16 @@ export function App() {
   const toastMessage = useVibeStore((s) => s.toastMessage);
   const toastAction = useVibeStore((s) => s.toastAction);
   const init = useVibeStore((s) => s.init);
+  const showToast = useVibeStore((s) => s.showToast);
+  const [initError, setInitError] = useState<string | null>(null);
 
   useEffect(() => {
-    init().catch(() => {});
-  }, [init]);
+    init().catch((err) => {
+      const msg = err instanceof Error ? err.message : 'Unable to initialize local storage';
+      setInitError(msg);
+      showToast(`Startup error: ${msg}`);
+    });
+  }, [init, showToast]);
 
   // Android hardware / gesture Back button hierarchy:
   // Drive Mode -> Sheet -> Full Player -> Non-Listen tab -> Exit app
@@ -202,6 +208,26 @@ export function App() {
             <Suspense fallback={null}>
               <ImmersionReaderView />
             </Suspense>
+          )}
+
+          {initError && (
+            <div
+              role="alert"
+              className="liquid-glass fixed left-1/2 z-[90] flex max-w-[calc(100vw-32px)] -translate-x-1/2 items-center gap-3 rounded-[18px] border border-[var(--danger)]/40 px-4 py-2.5 text-[12.5px] font-semibold text-[var(--danger)]"
+              style={{ top: 'calc(14px + var(--safe-top))' }}
+            >
+              <span>Storage init failed: {initError}</span>
+              <button
+                type="button"
+                onClick={() => {
+                  setInitError(null);
+                  init().catch((err) => setInitError(err instanceof Error ? err.message : 'Retry failed'));
+                }}
+                className="shrink-0 rounded-full bg-[var(--danger)] px-3 py-1 text-[11px] font-bold text-white"
+              >
+                Retry
+              </button>
+            </div>
           )}
 
           {toastMessage && (

@@ -246,6 +246,20 @@ class OpusBatchWorker(private val context: Context) {
                     continue
                 }
 
+                // Clean up any tiny/corrupt <= 1 KB duplicate sibling before creating the new .opus file
+                val targetBase = name.substringBeforeLast('.').lowercase()
+                runCatching {
+                    parentDir.listFiles().forEach { sibling ->
+                        if (sibling.isFile && sibling.length() <= 1024L) {
+                            val sName = sibling.name ?: return@forEach
+                            if (sName.endsWith(".opus", ignoreCase = true) || sName.endsWith(".opus.ogg", ignoreCase = true)) {
+                                val sBase = sName.removeSuffix(".ogg").removeSuffix(".OGG").substringBeforeLast('.').lowercase()
+                                if (sBase == targetBase) sibling.delete()
+                            }
+                        }
+                    }
+                }
+
                 val doc = parentDir.createFile("audio/opus", outName)
                     ?: parentDir.createFile("audio/ogg", outName)
                     ?: DocumentsContract.createDocument(context.contentResolver, parentDir.uri, "audio/ogg", outName)
@@ -287,6 +301,10 @@ class OpusBatchWorker(private val context: Context) {
                     }
                 }
             } catch (ce: CancellationException) {
+                val sid = activeSessionId.getAndSet(-1L)
+                if (sid > 0L) {
+                    runCatching { FFmpegKit.cancel(sid) }
+                }
                 runCatching { createdDoc?.delete() }
                 throw ce
             } catch (e: Throwable) {

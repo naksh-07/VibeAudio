@@ -1,8 +1,10 @@
-import { formatTimecode } from '@vibeaudio/core';
+import { formatShortChapterLabel, formatTimecode } from '@vibeaudio/core';
 import { useVibeStore } from '../../stores/useVibeStore.ts';
 
 function formatRelativeTime(iso: string): string {
-  const mins = Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 60000));
+  const parsed = Date.parse(iso);
+  if (!Number.isFinite(parsed)) return 'recently';
+  const mins = Math.max(0, Math.round((Date.now() - parsed) / 60000));
   if (mins === 0) return 'just now';
   if (mins < 60) return `${mins}m ago`;
   const hrs = Math.round(mins / 60);
@@ -15,7 +17,6 @@ export function HistoryRescueSheet() {
   const catalog = useVibeStore((s) => s.catalog);
   const localBooks = useVibeStore((s) => s.localBooks);
   const openBook = useVibeStore((s) => s.openBook);
-  const seekTo = useVibeStore((s) => s.seekTo);
   const closeSheet = useVibeStore((s) => s.closeSheet);
   const allBooks = [...localBooks, ...catalog];
 
@@ -43,16 +44,18 @@ export function HistoryRescueSheet() {
                 </span>
               </div>
               <p className="font-display mt-1 truncate text-[15px] leading-[1.3] font-semibold text-[var(--ink-primary)]">
-                {book?.title ?? 'Book unavailable'} · Ch {ev.chapterIndex + 1}
+                {book?.title ?? 'Book unavailable'}
               </p>
-              <p className="font-mono-num text-[11.5px] text-[var(--ink-secondary)]">{formatTimecode(ev.positionMs)}</p>
+              <p className="font-mono-num text-[11.5px] text-[var(--ink-secondary)]">
+                {formatShortChapterLabel(book?.chapters[ev.chapterIndex]?.name, ev.chapterIndex)} · {formatTimecode(ev.positionMs)}
+              </p>
             </div>
             <button
               type="button"
               disabled={!book}
               onClick={() => {
                 if (book) {
-                  openBook(book, ev.chapterIndex, true).then(() => seekTo(ev.positionMs, false));
+                  openBook(book, ev.chapterIndex, true, ev.positionMs);
                   closeSheet();
                 }
               }}

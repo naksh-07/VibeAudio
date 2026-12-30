@@ -85,7 +85,7 @@ export function matchChapterNumber(rawName: string): number | null {
   const digitMatch = /^[—–\-*\s]*(?:\d+[.\s_-]+)?(?:chapter|ch|अध्याय|भाग)\.?\s*[-–—:]*\s*(\d{1,3})\b/i.exec(trimmed);
   if (digitMatch) return Number(digitMatch[1]);
 
-  const wordMatch = /^[—–\-*\s]*(?:chapter|अध्याय)\s*[-–—:]*\s*([a-z\u0900-\u097F]+)(?:[-\s]+([a-z]+))?/i.exec(trimmed);
+  const wordMatch = /^[—–\-*\s]*(?:chapter|अध्याय)\s*[-–—:]*\s*([a-z\u0900-\u097F]+)(?:[-\s]+([a-z\u0900-\u097F]+))?/i.exec(trimmed);
   if (wordMatch) {
     const key = wordMatch[1].toLowerCase();
     const base = WORD_NUMS[key];
@@ -190,7 +190,18 @@ export function applySyncMapToChapter(
 ): EbookSentence[] {
   if (!alignment || alignment.length === 0) return sentences;
   const byId = new Map<string, EbookAlignmentEntry>();
-  for (const a of alignment) byId.set(a.sentenceId, a);
+  for (const a of alignment) {
+    if (
+      typeof a.startMs === 'number' &&
+      typeof a.endMs === 'number' &&
+      Number.isFinite(a.startMs) &&
+      Number.isFinite(a.endMs) &&
+      a.startMs >= 0 &&
+      a.endMs >= a.startMs
+    ) {
+      byId.set(a.sentenceId, a);
+    }
+  }
   return sentences.map((s) => {
     const match = byId.get(s.id);
     return match ? { ...s, startMs: match.startMs, endMs: match.endMs } : s;

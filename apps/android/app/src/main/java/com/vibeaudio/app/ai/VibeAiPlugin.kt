@@ -8,6 +8,7 @@ import com.getcapacitor.Plugin
 import com.getcapacitor.PluginCall
 import com.getcapacitor.PluginMethod
 import com.getcapacitor.annotation.CapacitorPlugin
+import com.vibeaudio.app.optLongSafe
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -166,7 +167,8 @@ class VibeAiPlugin : Plugin() {
         val fileUri = call.getString("fileUri") ?: return call.resolve(JSObject().put("ok", false).put("reason", "Only local or offline-downloaded chapters support on-device AI subtitles."))
         val modelId = call.getString("modelId") ?: "whisper-base-en-hi"
         val lang = call.getString("lang") ?: "auto"
-        val startMs = call.getLong("startMs") ?: 0L
+        val startMs = call.optLongSafe("startMs", 0L)
+        val chapterOffsetMs = call.optLongSafe("chapterOffsetMs", 0L).coerceAtLeast(0L)
         val lookaheadSec = call.getInt("lookaheadSec", 60) ?: 60
 
         if (fileUri.startsWith("file://")) {
@@ -200,6 +202,7 @@ class VibeAiPlugin : Plugin() {
             lang = lang,
             startMs = startMs,
             lookaheadSec = lookaheadSec,
+            chapterOffsetMs = chapterOffsetMs,
             onCue = { index, cueStart, cueEnd, text ->
                 val obj = JSObject().apply {
                     put("bookId", bookId)
@@ -261,7 +264,7 @@ class VibeAiPlugin : Plugin() {
     fun querySpoilerFreeRag(call: PluginCall) {
         val bookId = call.getString("bookId") ?: return call.reject("Missing bookId")
         val maxChapter = call.getInt("maxChapterIndex", 0) ?: 0
-        val maxPosMs = call.getLong("maxPositionMs") ?: 0L
+        val maxPosMs = call.optLongSafe("maxPositionMs", 0L)
         val query = call.getString("query") ?: ""
         val limit = call.getInt("limit", 6) ?: 6
 

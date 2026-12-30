@@ -5,7 +5,7 @@ import { VibeSelect } from '../components/VibeSelect.tsx';
 import { buildFallbackCoverSvg } from '../domain/cover-palette.ts';
 import { isAndroidNative } from '../adapters/capacitor-native-adapter.ts';
 import { useVibeStore } from '../stores/useVibeStore.ts';
-import type { AudiobookItem } from '@vibeaudio/core';
+import { formatShortChapterLabel, type AudiobookItem } from '@vibeaudio/core';
 
 type SourceTab = 'local' | 'cloud' | 'all';
 type StatusFilter = 'all' | 'new' | 'started' | 'finished';
@@ -100,7 +100,10 @@ export function LibraryView() {
     for (const b of filtered) {
       let key = b.series?.trim() || b.genre?.trim() || 'Cloud';
       if (b.sourceKind === 'local') {
-        const mounted = safFolders.find((f) => b.localFolderUri?.startsWith(f.uri));
+        const mounted = safFolders.find((f) => {
+          const prefix = f.uri.endsWith('/') ? f.uri : `${f.uri}/`;
+          return b.localFolderUri === f.uri || Boolean(b.localFolderUri?.startsWith(prefix));
+        });
         key = mounted?.label || b.series?.trim() || 'Local Folders';
       }
       const cur = map.get(key) || [];
@@ -111,7 +114,10 @@ export function LibraryView() {
   }, [filtered, safFolders]);
 
   return (
+    <>
     <div
+      inert={Boolean(menuBook) || undefined}
+      aria-hidden={Boolean(menuBook) || undefined}
       className="mx-auto flex w-full max-w-[520px] flex-col gap-4 px-5 pt-3"
       style={{ paddingBottom: 'calc(196px + var(--safe-bottom))' }}
     >
@@ -291,24 +297,16 @@ export function LibraryView() {
       ) : layout === 'grid' ? (
         <div className="grid grid-cols-3 gap-x-3.5 gap-y-5">
           {filtered.map((b) => (
-            <div key={b.bookId} className="flex flex-col">
-              <BookCard
-                book={b}
-                progress={progressMap[b.bookId]}
-                isDownloaded={Object.keys(offlineMap).some(
-                  (k) => k.startsWith(`${b.bookId}:`) && offlineMap[k].status === 'downloaded'
-                )}
-                onClick={() => openBook(b)}
-              />
-              <button
-                type="button"
-                onClick={() => setMenuBook(b)}
-                aria-label={`Options for ${b.title}`}
-                className="mt-0.5 -ml-1 flex h-11 w-11 items-center justify-center rounded-full text-[var(--ink-tertiary)] transition active:bg-[var(--surface-sunken)]"
-              >
-                <MoreVertical className="h-4 w-4 shrink-0" />
-              </button>
-            </div>
+            <BookCard
+              key={b.bookId}
+              book={b}
+              progress={progressMap[b.bookId]}
+              isDownloaded={Object.keys(offlineMap).some(
+                (k) => k.startsWith(`${b.bookId}:`) && offlineMap[k].status === 'downloaded'
+              )}
+              onClick={() => openBook(b)}
+              onMenu={() => setMenuBook(b)}
+            />
           ))}
         </div>
       ) : layout === 'folder' ? (
@@ -377,7 +375,7 @@ export function LibraryView() {
                   </div>
                   {prog && (
                     <span className="font-mono-num shrink-0 rounded-full bg-[var(--surface-sunken)] px-2 py-0.5 text-[10px] font-semibold text-[var(--ink-secondary)] uppercase">
-                      {prog.status === 'finished' ? 'Done' : `Ch ${prog.chapterIndex + 1}`}
+                      {prog.status === 'finished' ? 'Done' : formatShortChapterLabel(b.chapters[prog.chapterIndex]?.name, prog.chapterIndex)}
                     </span>
                   )}
                 </button>
@@ -394,6 +392,7 @@ export function LibraryView() {
           })}
         </div>
       )}
+    </div>
 
       {/* Book Quick Context Menu */}
       {menuBook && (
@@ -458,6 +457,6 @@ export function LibraryView() {
           </div>
         </div>
       )}
-    </div>
+    </>
   );
 }

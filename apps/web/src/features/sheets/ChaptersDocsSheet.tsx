@@ -28,8 +28,8 @@ export function ChaptersDocsSheet() {
     offlineMap,
     bookmarksMap,
     bookRulesMap,
+    progressMap,
     openBook,
-    seekTo,
     downloadChapter,
     deleteFinishedFiles,
     switchAudioLanguage,
@@ -51,15 +51,28 @@ export function ChaptersDocsSheet() {
   const [pageNum, setPageNum] = useState('120');
   const [totalPages, setTotalPages] = useState('320');
 
+  useEffect(() => {
+    setDeleteConfirmOpen(false);
+    setIncludeBookmarked(false);
+    setSearch('');
+    setPageNum('120');
+    setTotalPages('320');
+  }, [currentBook?.bookId]);
+
   if (!currentBook) {
     return <p className="py-10 text-center text-[13px] text-[var(--ink-secondary)]">Select a book first.</p>;
   }
 
+  const savedLang = progressMap[currentBook.bookId]?.activeAudioLang;
+  const isAudioEn = savedLang
+    ? savedLang === 'en'
+    : Boolean(currentBook.chaptersEn?.length && currentBook.chapters[0]?.url === currentBook.chaptersEn[0]?.url);
   const rules = bookRulesMap[currentBook.bookId];
   const showRawFilenames = rules ? !rules.showId3Titles : false;
-  const totalBookDurationMs =
-    currentBook.chapters.reduce((sum, c) => sum + (c.durationMs ?? 0), 0) ||
-    Math.max(durationMs * currentBook.chapters.length, 3_600_000);
+  const hasRealDurs = currentBook.chapters.length > 0 && currentBook.chapters.every((c) => (c.durationMs ?? 0) > 0);
+  const totalBookDurationMs = hasRealDurs
+    ? currentBook.chapters.reduce((sum, c) => sum + (c.durationMs ?? 0), 0)
+    : Math.max((durationMs || 600_000) * Math.max(1, currentBook.chapters.length), 3_600_000);
   const parsedPage = Math.max(1, Number(pageNum) || 1);
   const parsedTotal = Math.max(1, Number(totalPages) || 1);
   const clampedPage = Math.min(parsedPage, parsedTotal);
@@ -107,10 +120,10 @@ export function ChaptersDocsSheet() {
               <button
                 type="button"
                 role="tab"
-                aria-selected={currentBook.chapters === currentBook.chaptersHi}
+                aria-selected={!isAudioEn}
                 onClick={() => switchAudioLanguage('hi')}
                 className={`min-h-[38px] flex-1 rounded-full text-[12px] font-semibold transition ${
-                  currentBook.chapters === currentBook.chaptersHi
+                  !isAudioEn
                     ? 'bg-[var(--surface-elevated)] text-[var(--ink-primary)] shadow-sm'
                     : 'text-[var(--ink-secondary)]'
                 }`}
@@ -120,10 +133,10 @@ export function ChaptersDocsSheet() {
               <button
                 type="button"
                 role="tab"
-                aria-selected={currentBook.chapters === currentBook.chaptersEn}
+                aria-selected={isAudioEn}
                 onClick={() => switchAudioLanguage('en')}
                 className={`min-h-[38px] flex-1 rounded-full text-[12px] font-semibold transition ${
-                  currentBook.chapters === currentBook.chaptersEn
+                  isAudioEn
                     ? 'bg-[var(--surface-elevated)] text-[var(--ink-primary)] shadow-sm'
                     : 'text-[var(--ink-secondary)]'
                 }`}
@@ -322,8 +335,7 @@ export function ChaptersDocsSheet() {
             <button
               type="button"
               onClick={() => {
-                // Jump using exact cumulative chapter durations so target matches displayed timecode
-                const hasRealDurs = currentBook.chapters.every((c) => (c.durationMs ?? 0) > 0);
+                // Jump using the exact same totalBookDurationMs as pageTargetMs so displayed preview always matches
                 let targetCh = 0;
                 let inChOffset = 0;
                 if (hasRealDurs) {
@@ -338,13 +350,12 @@ export function ChaptersDocsSheet() {
                     acc += d;
                   }
                 } else {
-                  const chCount = currentBook.chapters.length;
-                  const ratio = Math.max(0, Math.min(0.999, (Number(pageNum) || 0) / Math.max(1, Number(totalPages) || 1)));
-                  targetCh = Math.min(chCount - 1, Math.floor(ratio * chCount));
-                  const chDur = currentBook.chapters[targetCh]?.durationMs ?? durationMs;
-                  inChOffset = Math.round((ratio * chCount - targetCh) * Math.max(0, chDur));
+                  const chCount = Math.max(1, currentBook.chapters.length);
+                  const perChMs = totalBookDurationMs / chCount;
+                  targetCh = Math.min(chCount - 1, Math.floor(pageTargetMs / perChMs));
+                  inChOffset = Math.max(0, Math.round(pageTargetMs - targetCh * perChMs));
                 }
-                openBook(currentBook, targetCh, true).then(() => seekTo(inChOffset, true));
+                openBook(currentBook, targetCh, true, inChOffset);
                 closeSheet();
               }}
               className="font-mono-num h-11 rounded-full bg-[var(--accent)] text-[13px] font-semibold text-[var(--accent-ink)]"

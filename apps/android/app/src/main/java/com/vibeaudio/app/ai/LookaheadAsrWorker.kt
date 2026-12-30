@@ -214,6 +214,8 @@ class LookaheadAsrWorker(
         lang: String,
         startMs: Long,
         lookaheadSec: Int,
+        keepRecognizerLoaded: Boolean = false,
+        chapterOffsetMs: Long = 0L,
         onCue: (index: Int, startMs: Long, endMs: Long, text: String) -> Unit,
         onStatus: (status: String, message: String) -> Unit
     ) {
@@ -228,8 +230,10 @@ class LookaheadAsrWorker(
 
         val prevJob = activeJob
         prevJob?.cancel()
+        val safeOffsetMs = chapterOffsetMs.coerceAtLeast(0L)
+        val decodeStartMs = safeOffsetMs + startMs.coerceAtLeast(0L)
         val cappedLookaheadMs = lookaheadSec.coerceIn(15, 3600) * 1000L
-        val endMs = startMs + cappedLookaheadMs
+        val endMs = decodeStartMs + cappedLookaheadMs
         val myGen = runGeneration.incrementAndGet()
         isRunning = true
 
@@ -251,7 +255,7 @@ class LookaheadAsrWorker(
                 val collected = mutableListOf<RagCueRow>()
                 var cueIdx = 1
                 val chunkBuffer = mutableListOf<Float>()
-                var chunkStartMs = startMs
+                var chunkStartMs = decodeStartMs
                 val chunkSamplesMax = PcmLookaheadDecoder.TARGET_SAMPLE_RATE * 10 // 10s fallback window
 
                 // 512-sample Silero VAD residual buffer so zero samples are ever dropped across chunks
@@ -267,7 +271,9 @@ class LookaheadAsrWorker(
                         rec.decode(stream)
                         val text = rec.getResult(stream).text.trim()
                         if (text.isNotEmpty()) {
-                            val row = RagCueRow(chapterIndex, segStartMs, segEndMs.coerceAtLeast(segStartMs + 500L), text)
+                            val relStart = (segStartMs - safeOffsetMs).coerceAtLeast(0L)
+                            val relEnd = (segEndMs - safeOffsetMs).coerceAtLeast(relStart + 500L)
+                            val row = RagCueRow(chapterIndex, relStart, relEnd, text)
                             collected.add(row)
                             onCue(cueIdx++, row.startMs, row.endMs, row.text)
                         }
@@ -289,11 +295,23 @@ class LookaheadAsrWorker(
 
                 try {
                     onStatus("running", if (activeVad != null) "Transcribing ahead (Silero VAD + INT8)..." else "Transcribing ahead (INT8)...")
-                    PcmLookaheadDecoder.decodeSegment(context, fileUri, startMs, endMs) { samples, cStart ->
-                        if (!isActive || !isRunning || downloader.isBatteryLowAndUnplugged()) return@decodeSegment false
+                    val outcome = PcmLookaheadDecoder.decodeSegment(
+                        context = context,
+                        uriStr = fileUri,
+                        startMs = decodeStartMs,
+                        endMs = endMs,
+                        shouldAbort = {
+                            when {
+                                !isActive || !isRunning || runGeneration.get() != myGen -> PcmLookaheadDecoder.DecodeOutcome.CANCELLED
+                                downloader.isBatteryLowAndUnplugged() -> PcmLookaheadDecoder.DecodeOutcome.BATTERY_LOW
+                                else -> null
+                            }
+                        }
+                    ) { samples, cStart ->
+                        if (!isActive || !isRunning || runGeneration.get() != myGen || downloader.isBatteryLowAndUnplugged()) return@decodeSegment false
                         if (activeVad != null) {
                             if (vadOriginMs == null) vadOriginMs = cStart
-                            val baseMs = vadOriginMs ?: startMs
+                            val baseMs = vadOriginMs ?: decodeStartMs
                             var offset = 0
                             while (offset < samples.size) {
                                 val need = 512 - vadResidualLen
@@ -320,10 +338,10 @@ class LookaheadAsrWorker(
                         true
                     }
 
-                    // Flush trailing audio (including partial residual padded with zeros for Silero VAD)
-                    if (isRunning && isActive) {
+                    // Flush trailing audio only on clean decode completion
+                    if (outcome == PcmLookaheadDecoder.DecodeOutcome.OK && isRunning && isActive && runGeneration.get() == myGen) {
                         if (activeVad != null) {
-                            val baseMs = vadOriginMs ?: startMs
+                            val baseMs = vadOriginMs ?: decodeStartMs
                             if (vadResidualLen > 0) {
                                 for (i in vadResidualLen until 512) vadResidual[i] = 0f
                                 activeVad.acceptWaveform(vadResidual.copyOf())
@@ -338,7 +356,7 @@ class LookaheadAsrWorker(
                         }
                     }
 
-                    if (collected.isNotEmpty()) {
+                    if (collected.isNotEmpty() && (outcome == PcmLookaheadDecoder.DecodeOutcome.OK || outcome == PcmLookaheadDecoder.DecodeOutcome.BATTERY_LOW)) {
                         val targetFile = cacheFile(bookId, chapterIndex)
                         val tmpFile = File(targetFile.parentFile, "${targetFile.name}.tmp")
                         val merged = mergeCues(readExistingCues(targetFile, chapterIndex), collected)
@@ -357,19 +375,51 @@ class LookaheadAsrWorker(
                         }
                         ragIndex.indexChapterCues(bookId, chapterIndex, merged)
                     }
-                    if (isActive && isRunning && runGeneration.get() == myGen) {
-                        onStatus("done", "Generated ${collected.size} new subtitle cues (merged offline).")
+                    if (runGeneration.get() == myGen) {
+                        when (outcome) {
+                            PcmLookaheadDecoder.DecodeOutcome.OK -> {
+                                if (isActive && isRunning) {
+                                    onStatus("done", "Generated ${collected.size} new subtitle cues (merged offline).")
+                                }
+                            }
+                            PcmLookaheadDecoder.DecodeOutcome.BATTERY_LOW -> {
+                                onStatus("paused", "Battery below 20% — paused transcription (${collected.size} cues saved).")
+                            }
+                            PcmLookaheadDecoder.DecodeOutcome.STALL -> {
+                                onStatus("error", "Audio decoder stalled before finishing segment.")
+                            }
+                            PcmLookaheadDecoder.DecodeOutcome.BAD_SOURCE -> {
+                                onStatus("error", "Unreadable audio source.")
+                            }
+                            PcmLookaheadDecoder.DecodeOutcome.CANCELLED -> Unit
+                        }
                     }
                 } catch (ce: kotlinx.coroutines.CancellationException) {
                     throw ce
                 } catch (e: Exception) {
-                    onStatus("error", "Transcription stopped: ${e.javaClass.simpleName}")
+                    if (runGeneration.get() == myGen) {
+                        onStatus("error", "Transcription stopped: ${e.javaClass.simpleName}")
+                    }
                 } finally {
                     if (runGeneration.get() == myGen) {
                         isRunning = false
+                        if (!keepRecognizerLoaded) {
+                            // Release Whisper/Conformer INT8 ONNX arena immediately after run completes (~250-350 MB native heap)
+                            runCatching { recognizer?.release() }
+                            recognizer = null
+                            loadedModelKey = null
+                        }
                     }
                 }
             }
+        }
+    }
+
+    suspend fun releaseRecognizer() {
+        asrMutex.withLock {
+            runCatching { recognizer?.release() }
+            recognizer = null
+            loadedModelKey = null
         }
     }
 

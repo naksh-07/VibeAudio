@@ -35,6 +35,9 @@ import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.extractor.DefaultExtractorsFactory
+import androidx.media3.extractor.mp3.Mp3Extractor
 import androidx.media3.session.CommandButton
 import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.LibraryResult
@@ -86,6 +89,8 @@ class Media3AudioService : MediaLibraryService() {
     @Volatile var currentBookId: String = ""
     @Volatile var currentChapterIndex: Int = 0
     @Volatile var currentOffsetMs: Long = 0L
+    @Volatile var currentIsClipped: Boolean = false
+    @Volatile var clipStartOffsetMs: Long = 0L
     @Volatile var headsetDoubleAction: String = "seek_back"
     @Volatile var headsetTripleAction: String = "seek_fwd"
     @Volatile var headsetQuadAction: String = "bookmark"
@@ -276,6 +281,9 @@ class Media3AudioService : MediaLibraryService() {
             put("bookId", currentBookId)
             put("chapterIndex", currentChapterIndex)
             put("offsetMs", currentOffsetMs)
+            put("durationMs", currentTrackDurationMs)
+            put("isClipped", currentIsClipped)
+            put("clipStartOffsetMs", clipStartOffsetMs)
             put("positionMs", p.currentPosition.coerceAtLeast(currentOffsetMs))
             put("title", meta.title?.toString() ?: "Audiobook")
             put("author", meta.artist?.toString() ?: "")
@@ -295,7 +303,10 @@ class Media3AudioService : MediaLibraryService() {
             if (url.isBlank()) return null
             currentBookId = obj.optString("bookId", "")
             currentChapterIndex = obj.optInt("chapterIndex", 0)
-            currentOffsetMs = obj.optLong("offsetMs", 0L)
+            currentOffsetMs = obj.optLong("offsetMs", 0L).coerceAtLeast(0L)
+            currentTrackDurationMs = obj.optLong("durationMs", 0L).coerceAtLeast(0L)
+            currentIsClipped = obj.optBoolean("isClipped", false)
+            clipStartOffsetMs = obj.optLong("clipStartOffsetMs", 0L).coerceAtLeast(0L)
             val posMs = obj.optLong("positionMs", currentOffsetMs).coerceAtLeast(currentOffsetMs)
             val meta = MediaMetadata.Builder()
                 .setTitle(obj.optString("title", "Audiobook"))
@@ -308,12 +319,19 @@ class Media3AudioService : MediaLibraryService() {
                     }
                 }
                 .build()
-            val item = MediaItem.Builder()
+            val itemBuilder = MediaItem.Builder()
                 .setMediaId(currentBookId.ifBlank { "last" })
                 .setUri(Uri.parse(url))
                 .setMediaMetadata(meta)
-                .build()
-            MediaSession.MediaItemsWithStartPosition(listOf(item), 0, posMs)
+            if (currentIsClipped && currentTrackDurationMs > 0L) {
+                itemBuilder.setClippingConfiguration(
+                    MediaItem.ClippingConfiguration.Builder()
+                        .setStartPositionMs(clipStartOffsetMs)
+                        .setEndPositionMs(clipStartOffsetMs + currentTrackDurationMs)
+                        .build()
+                )
+            }
+            MediaSession.MediaItemsWithStartPosition(listOf(itemBuilder.build()), 0, posMs)
         } catch (_: Throwable) {
             null
         }
@@ -332,16 +350,20 @@ class Media3AudioService : MediaLibraryService() {
             val rewindMs = computeAutoRewindMs(gap)
             val minAllowed = currentOffsetMs
             if (rewindMs > 0L && (p.currentPosition - minAllowed) > 1000L) {
+                val prevRelPos = (p.currentPosition - currentOffsetMs).coerceAtLeast(0L)
                 val target = (p.currentPosition - rewindMs).coerceAtLeast(minAllowed)
                 p.seekTo(target)
                 recordHistory("auto_rewind", target)
-                eventListener?.onAutoRewindApplied(rewindMs, gap)
+                eventListener?.onAutoRewindApplied(rewindMs, gap, prevRelPos)
             }
             lastPausedAtMs = 0L
         }
         // Auto-engage bedtime sleep timer (30m) if enabled and inside configured schedule window
         if (!sleepActive && isInsideSleepSchedule() && !(sleepOffInAuto && autoSessionConnected)) {
             startNativeSleepTimer(30, false)
+        }
+        if (p.playbackState == Player.STATE_IDLE && p.mediaItemCount > 0) {
+            p.prepare()
         }
         p.play()
         recordHistory("play", p.currentPosition)
@@ -350,6 +372,18 @@ class Media3AudioService : MediaLibraryService() {
     // ── Native Sleep Timer (survives HyperOS 3 Doze & screen-off!) ──
     fun setShakeThreshold(gForce: Double) {
         serviceShakeDetector?.thresholdGForce = gForce
+    }
+
+    fun syncShakeDetectorState() {
+        val now = System.currentTimeMillis()
+        val inGrace = sleepGraceUntilMs > 0L && now < sleepGraceUntilMs
+        val inFadeout = sleepActive && sleepMode == "minutes" && (sleepEndsAtMs - now) in 1..15_000L
+        val shouldArm = shakeToResetSleep && (
+            (sleepActive && shakeWindow == "always") ||
+                inFadeout ||
+                inGrace
+            )
+        serviceShakeDetector?.setActive(shouldArm)
     }
 
     fun startNativeSleepTimer(minutes: Int, endOfChapter: Boolean) {
@@ -365,7 +399,7 @@ class Media3AudioService : MediaLibraryService() {
             sleepMode = "end_of_chapter"
             sleepEndsAtMs = 0L
             player?.volume = 1f
-            serviceShakeDetector?.setActive(shakeToResetSleep && shakeWindow == "always")
+            syncShakeDetectorState()
             eventListener?.onSleepStateChanged(true, "end_of_chapter", 0L, 0L)
             return
         }
@@ -374,7 +408,7 @@ class Media3AudioService : MediaLibraryService() {
         sleepMode = "minutes"
         sleepEndsAtMs = System.currentTimeMillis() + mins * 60_000L
         player?.volume = 1f
-        serviceShakeDetector?.setActive(shakeToResetSleep && shakeWindow == "always")
+        syncShakeDetectorState()
         eventListener?.onSleepStateChanged(true, "minutes", sleepEndsAtMs, 0L)
         ensureSleepTicker()
     }
@@ -396,7 +430,7 @@ class Media3AudioService : MediaLibraryService() {
             sleepScheduleDismissedUntilMs = System.currentTimeMillis() + 8L * 60L * 60L * 1000L
         }
         player?.volume = 1f
-        serviceShakeDetector?.setActive(false)
+        syncShakeDetectorState()
         eventListener?.onSleepStateChanged(false, "minutes", 0L, 0L)
     }
 
@@ -416,7 +450,7 @@ class Media3AudioService : MediaLibraryService() {
                         if (!fadeoutChimePlayed) {
                             fadeoutChimePlayed = true
                             TactileChimes.playFadeoutWarning()
-                            if (shakeToResetSleep) serviceShakeDetector?.setActive(true)
+                            syncShakeDetectorState()
                         }
                         player?.volume = (leftMs.toFloat() / 15_000f).coerceIn(0.05f, 1f)
                         mainHandler.postDelayed(this, 250L)
@@ -428,7 +462,7 @@ class Media3AudioService : MediaLibraryService() {
                         player?.pause()
                         player?.volume = 1f
                         recordHistory("pause")
-                        if (shakeToResetSleep) serviceShakeDetector?.setActive(true)
+                        syncShakeDetectorState()
                         eventListener?.onSleepStateChanged(false, "minutes", 0L, sleepGraceUntilMs)
                         mainHandler.postDelayed(this, 5000L)
                         return
@@ -439,7 +473,7 @@ class Media3AudioService : MediaLibraryService() {
                 if (sleepGraceUntilMs > 0L) {
                     if (now >= sleepGraceUntilMs) {
                         sleepGraceUntilMs = 0L
-                        serviceShakeDetector?.setActive(false)
+                        syncShakeDetectorState()
                         stopSleepTicker()
                         return
                     }
@@ -453,28 +487,67 @@ class Media3AudioService : MediaLibraryService() {
         mainHandler.post(r)
     }
 
+    private fun handleChapterBoundaryReached(p: ExoPlayer) {
+        if (sleepActive && sleepMode == "end_of_chapter") {
+            cancelNativeSleepTimer(fromUser = false)
+            p.pause()
+            eventListener?.onStateChanged()
+            return
+        }
+        if (repeatModeStr == "file" && (repeatCountLimit <= 0 || fileRepeatDone < repeatCountLimit - 1)) {
+            fileRepeatDone += 1
+            resetOutroGuard()
+            val chapterDur = if (currentTrackDurationMs > 0L) {
+                currentTrackDurationMs
+            } else {
+                p.duration.takeIf { it > 0L }?.let { (it - currentOffsetMs).coerceAtLeast(0L) } ?: 0L
+            }
+            val chapterEnd = currentOffsetMs + chapterDur
+            val rawIntro = currentOffsetMs + skipIntroSec * 1000L
+            val safeIntro = if (chapterDur > 1000L) rawIntro.coerceIn(currentOffsetMs, (chapterEnd - 1000L).coerceAtLeast(currentOffsetMs)) else currentOffsetMs
+            p.seekTo(safeIntro)
+            p.play()
+        } else {
+            fileRepeatDone = 0
+            eventListener?.onChapterEnded()
+        }
+    }
+
     private fun startOutroMonitor() {
         outroTickRunnable?.let { mainHandler.removeCallbacks(it) }
         val r = object : Runnable {
             override fun run() {
                 val p = player
-                val skipOutroAllowed = repeatModeStr != "file" && !(sleepActive && sleepMode == "end_of_chapter")
-                if (p != null && p.isPlaying && skipOutroSec > 0 && skipOutroAllowed) {
-                    val chapterEnd = if (currentTrackDurationMs > 0L) currentOffsetMs + currentTrackDurationMs else p.duration
-                    val chapterDur = if (currentTrackDurationMs > 0L) currentTrackDurationMs else p.duration
-                    if (chapterDur > skipOutroSec * 1000L + 5000L) {
-                        val threshold = chapterEnd - skipOutroSec * 1000L
-                        if (p.currentPosition >= threshold && lastOutroSkippedPos != chapterEnd) {
-                            lastOutroSkippedPos = chapterEnd
-                            eventListener?.onChapterEnded()
+                if (p != null && p.isPlaying) {
+                    val chapterDur = if (currentTrackDurationMs > 0L) {
+                        currentTrackDurationMs
+                    } else {
+                        p.duration.takeIf { it > 0L }?.let { (it - currentOffsetMs).coerceAtLeast(0L) } ?: 0L
+                    }
+                    val chapterEnd = currentOffsetMs + chapterDur
+
+                    // Unclipped multi-chapter M4B/M4A fallback boundary detection
+                    if (chapterDur > 0L && currentOffsetMs > 0L && !currentIsClipped &&
+                        p.currentPosition >= chapterEnd - 250L && lastOutroSkippedPos != chapterEnd
+                    ) {
+                        lastOutroSkippedPos = chapterEnd
+                        handleChapterBoundaryReached(p)
+                    } else {
+                        val skipOutroAllowed = repeatModeStr != "file" && !(sleepActive && sleepMode == "end_of_chapter")
+                        if (skipOutroSec > 0 && skipOutroAllowed && chapterDur > skipOutroSec * 1000L + 5000L) {
+                            val threshold = chapterEnd - skipOutroSec * 1000L
+                            if (p.currentPosition >= threshold && lastOutroSkippedPos != chapterEnd) {
+                                lastOutroSkippedPos = chapterEnd
+                                eventListener?.onChapterEnded()
+                            }
                         }
                     }
                 }
-                mainHandler.postDelayed(this, 1500L)
+                mainHandler.postDelayed(this, 1000L)
             }
         }
         outroTickRunnable = r
-        mainHandler.postDelayed(r, 1500L)
+        mainHandler.postDelayed(r, 1000L)
     }
 
     private fun executeMappedAction(action: String) {
@@ -565,9 +638,13 @@ class Media3AudioService : MediaLibraryService() {
             .setContentType(C.AUDIO_CONTENT_TYPE_SPEECH)
             .build()
 
+        val extractorsFactory = DefaultExtractorsFactory()
+            .setMp3ExtractorFlags(Mp3Extractor.FLAG_ENABLE_CONSTANT_BITRATE_SEEKING)
         val exo = ExoPlayer.Builder(this, renderersFactory)
+            .setMediaSourceFactory(DefaultMediaSourceFactory(this, extractorsFactory))
             .setAudioAttributes(audioAttrs, true)
             .setHandleAudioBecomingNoisy(true)
+            .setWakeMode(C.WAKE_MODE_NETWORK)
             .setSeekBackIncrementMs(skipBackSec * 1000L)
             .setSeekForwardIncrementMs(skipForwardSec * 1000L)
             .build()
@@ -597,24 +674,9 @@ class Media3AudioService : MediaLibraryService() {
                     eventListener?.onPlaybackReady()
                 }
                 if (playbackState == Player.STATE_ENDED) {
-                    if (sleepActive && sleepMode == "end_of_chapter") {
-                        cancelNativeSleepTimer(fromUser = false)
-                        exo.pause()
-                        eventListener?.onStateChanged()
-                        return
-                    }
-                    if (repeatModeStr == "file" && (repeatCountLimit <= 0 || fileRepeatDone < repeatCountLimit - 1)) {
-                        fileRepeatDone += 1
-                        resetOutroGuard()
-                        val dur = exo.duration
-                        val rawIntro = currentOffsetMs + skipIntroSec * 1000L
-                        val safeIntro = if (dur > 1000L) rawIntro.coerceIn(currentOffsetMs, (dur - 1000L).coerceAtLeast(currentOffsetMs)) else rawIntro
-                        exo.seekTo(safeIntro)
-                        exo.play()
-                    } else {
-                        fileRepeatDone = 0
-                        eventListener?.onChapterEnded()
-                    }
+                    handleChapterBoundaryReached(exo)
+                    eventListener?.onStateChanged()
+                    return
                 }
                 eventListener?.onStateChanged()
             }
@@ -949,9 +1011,19 @@ class Media3AudioService : MediaLibraryService() {
             if (keyEvent.flags and KeyEvent.FLAG_CANCELED != 0) return true
 
             when (keyEvent.keyCode) {
+                KeyEvent.KEYCODE_MEDIA_PLAY -> {
+                    if (keyEvent.action == KeyEvent.ACTION_UP) return true
+                    if (keyEvent.action == KeyEvent.ACTION_DOWN) {
+                        if (keyEvent.repeatCount > 0) return true
+                        if (player?.isPlaying != true) applySmartResume()
+                        eventListener?.onStateChanged()
+                        return true
+                    }
+                }
                 KeyEvent.KEYCODE_HEADSETHOOK, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> {
                     if (keyEvent.action == KeyEvent.ACTION_UP) return true
-                    if (keyEvent.action == KeyEvent.ACTION_DOWN && keyEvent.repeatCount == 0) {
+                    if (keyEvent.action == KeyEvent.ACTION_DOWN) {
+                        if (keyEvent.repeatCount > 0) return true
                         headsetClickCount += 1
                         headsetFlushRunnable?.let { mainHandler.removeCallbacks(it) }
                         try {
@@ -981,7 +1053,8 @@ class Media3AudioService : MediaLibraryService() {
                 }
                 KeyEvent.KEYCODE_MEDIA_NEXT -> {
                     if (keyEvent.action == KeyEvent.ACTION_UP) return true
-                    if (keyEvent.action == KeyEvent.ACTION_DOWN && keyEvent.repeatCount == 0) {
+                    if (keyEvent.action == KeyEvent.ACTION_DOWN) {
+                        if (keyEvent.repeatCount > 0) return true
                         val swap = btSwapButtons && audioProcessor.isBluetoothActive && !autoSessionConnected
                         executeMappedAction(if (swap) "seek_back" else "seek_fwd")
                         return true
@@ -989,7 +1062,8 @@ class Media3AudioService : MediaLibraryService() {
                 }
                 KeyEvent.KEYCODE_MEDIA_PREVIOUS -> {
                     if (keyEvent.action == KeyEvent.ACTION_UP) return true
-                    if (keyEvent.action == KeyEvent.ACTION_DOWN && keyEvent.repeatCount == 0) {
+                    if (keyEvent.action == KeyEvent.ACTION_DOWN) {
+                        if (keyEvent.repeatCount > 0) return true
                         val swap = btSwapButtons && audioProcessor.isBluetoothActive && !autoSessionConnected
                         executeMappedAction(if (swap) "seek_fwd" else "seek_back")
                         return true
@@ -1058,7 +1132,7 @@ class Media3AudioService : MediaLibraryService() {
         fun onChapterEnded()
         fun onRemoteAction(cmd: String)
         fun onHistoryEvent(entry: HistoryRecord)
-        fun onAutoRewindApplied(rewindMs: Long, pauseGapMs: Long)
+        fun onAutoRewindApplied(rewindMs: Long, pauseGapMs: Long, previousPosMs: Long)
         fun onHeadsetMultiPress(count: Int, action: String)
         fun onSleepStateChanged(active: Boolean, mode: String, endsAtMs: Long, graceUntilMs: Long)
         fun onShakeReset()

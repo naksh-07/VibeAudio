@@ -86,17 +86,34 @@ export function ModelPacksSheet() {
     const timer = window.setInterval(() => {
       vibeAiAdapter.listModelPacks().then((snap) => {
         if (!alive) return;
+        const transitionedToReady: ModelPackState[] = [];
         setStates((prev) => {
           let changed = false;
           const next = { ...prev };
           for (const [id, st] of Object.entries(prev)) {
-            if (st.status === 'downloading' && snap.states[id]?.status === 'ready') {
-              next[id] = snap.states[id];
+            const remote = snap.states[id];
+            if (st.status === 'downloading' && remote && remote.status !== 'downloading') {
+              next[id] = remote;
+              changed = true;
+              if (remote.status === 'ready') transitionedToReady.push(remote);
+            } else if (st.status === 'downloading' && !remote) {
+              next[id] = { id, status: 'not_downloaded', downloadedBytes: 0 };
               changed = true;
             }
           }
           return changed ? next : prev;
         });
+        for (const r of transitionedToReady) {
+          db.modelPacks
+            .put({
+              id: r.id,
+              status: 'ready',
+              downloadedBytes: r.downloadedBytes ?? 0,
+              updatedAt: new Date().toISOString()
+            })
+            .catch(() => {});
+          showToast('Model pack ready offline!');
+        }
       });
     }, 900);
     return () => {
@@ -116,6 +133,8 @@ export function ModelPacksSheet() {
         .put({ id, status: 'not_downloaded', downloadedBytes: 0, updatedAt: new Date().toISOString() })
         .catch(() => {});
       showToast('Model pack removed');
+    } else {
+      showToast('Could not remove model pack');
     }
   };
 
@@ -188,7 +207,13 @@ export function ModelPacksSheet() {
               ) : status === 'downloading' ? (
                 <button
                   type="button"
-                  onClick={() => vibeAiAdapter.cancelModelDownload(m.id)}
+                  onClick={async () => {
+                    await vibeAiAdapter.cancelModelDownload(m.id).catch(() => {});
+                    setStates((prev) => ({
+                      ...prev,
+                      [m.id]: { id: m.id, status: 'not_downloaded', downloadedBytes: 0 }
+                    }));
+                  }}
                   className="inline-flex min-h-[36px] items-center gap-1.5 rounded-full bg-[var(--surface-sunken)] px-3 text-[11.5px] font-semibold text-[var(--ink-primary)]"
                 >
                   <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" />

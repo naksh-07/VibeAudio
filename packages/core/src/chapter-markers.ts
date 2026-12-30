@@ -194,8 +194,46 @@ function deterministicSabpId(prefix: string, seed: string): string {
   return `${prefix}_${(h >>> 0).toString(16)}`;
 }
 
+function normalizedBasename(raw: string | undefined | null): string {
+  if (!raw) return '';
+  const noQuery = raw.split('?')[0].split('#')[0];
+  let decoded = noQuery;
+  try {
+    decoded = decodeURIComponent(noQuery);
+  } catch {
+    // Keep raw string
+  }
+  return (decoded.split(/[\\/]/).pop() || decoded).trim().toLowerCase();
+}
+
+function resolveSabpChapterIndex(
+  fileName: string,
+  chapters?: Array<{ name?: string; sourceUri?: string; url?: string }>
+): number {
+  if (!fileName || !chapters || chapters.length === 0) return 0;
+  const target = normalizedBasename(fileName);
+  const targetStem = target.replace(/\.[^.]+$/, '');
+  for (let i = 0; i < chapters.length; i += 1) {
+    const ch = chapters[i];
+    const srcBase = normalizedBasename(ch.sourceUri || ch.url);
+    if (srcBase && srcBase === target) return i;
+  }
+  for (let i = 0; i < chapters.length; i += 1) {
+    const ch = chapters[i];
+    const nameBase = normalizedBasename(ch.name);
+    if (nameBase && (nameBase === target || nameBase === targetStem)) return i;
+    const srcStem = normalizedBasename(ch.sourceUri || ch.url).replace(/\.[^.]+$/, '');
+    if (srcStem && targetStem && srcStem === targetStem) return i;
+  }
+  return 0;
+}
+
 /** Parses SABP-compatible `bookmarks.sabp.xml` sidecar into VibeAudio bookmarks. */
-export function parseSabpBookmarksXml(xml: string, bookId: string): BookmarkItem[] {
+export function parseSabpBookmarksXml(
+  xml: string,
+  bookId: string,
+  chapters?: Array<{ name?: string; sourceUri?: string; url?: string }>
+): BookmarkItem[] {
   if (!xml) return [];
   const items: BookmarkItem[] = [];
   const re = /<bookmark>([\s\S]*?)<\/bookmark>/gi;
@@ -207,10 +245,11 @@ export function parseSabpBookmarksXml(xml: string, bookId: string): BookmarkItem
     const fileName = extractTagValue(body, 'fileName');
     const rawPos = Number(extractTagValue(body, 'filePosition') || '0');
     const safePos = Number.isFinite(rawPos) ? Math.max(0, Math.round(rawPos)) : 0;
+    const chapterIndex = resolveSabpChapterIndex(fileName, chapters);
     items.push({
       id: deterministicSabpId('sabp_bm', `${bookId}:${fileName}:${safePos}:${title}`),
       bookId,
-      chapterIndex: 0,
+      chapterIndex,
       fileName: fileName || undefined,
       positionMs: safePos,
       label: title,

@@ -8,6 +8,7 @@ import type {
 } from '@vibeaudio/core';
 
 export interface PlaybackSnapshot {
+  bookId?: string;
   isPlaying: boolean;
   isBuffering: boolean;
   positionMs: number;
@@ -28,6 +29,7 @@ export interface AudioTrackMeta {
   url: string;
   startOffsetMs?: number;
   durationMs?: number;
+  clipChapter?: boolean;
   isLocal?: boolean;
 }
 
@@ -74,7 +76,7 @@ export interface LocalLibraryAdapter {
   scanFolder(folderUri: string): Promise<ScannedLocalBook[]>;
   importSingleFileCopy?(uri: string, bookId: string): Promise<string | null>;
   createNoMedia?(rootUri: string): Promise<boolean>;
-  fingerprintFile?(uri: string): Promise<string | null>;
+  fingerprintFile?(opts: string | { uri: string; sizeBytes?: number; durationMs?: number }): Promise<string | null>;
   writeTextSidecar?(folderUri: string, filename: string, content: string): Promise<boolean>;
   readTextSidecar?(folderUri: string, filename: string): Promise<string | null>;
   deleteFinishedFiles?(uris: string[], includeBookmarked: boolean): Promise<number>;
@@ -121,6 +123,7 @@ export interface VibeAiAdapter {
     lang: string;
     modelId: string;
     startMs: number;
+    chapterOffsetMs?: number;
     lookaheadSec: number;
   }): Promise<{ ok: boolean; reason?: string }>;
   stopLookaheadSubtitles(): Promise<void>;
@@ -207,6 +210,7 @@ export interface VibeToolsAdapter {
     modelId: string;
     lang: string;
     maxSec?: number;
+    startOffsetMs?: number;
   }): Promise<{ ok: boolean; reason?: string }>;
   onOpusProgress(listener: (ev: OpusProgressEvent) => void): () => void;
   onUsbBackupProgress(listener: (ev: UsbBackupProgressEvent) => void): () => void;

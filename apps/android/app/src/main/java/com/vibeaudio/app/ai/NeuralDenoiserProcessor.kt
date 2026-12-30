@@ -37,7 +37,7 @@ class NeuralDenoiserEngine(private val downloader: ModelPackDownloader) {
     private var scratchOutL = FloatArray(0)
     private var scratchOutR = FloatArray(0)
 
-    fun resetFilterState() {
+    fun resetFilterState() = lock.write {
         lpfInitL = false
         lpfInitR = false
         lpfPrevL = 0f

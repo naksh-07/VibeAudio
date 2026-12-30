@@ -31,6 +31,7 @@ interface Media3PluginInterface {
     durationMs: number;
     startMs: number;
     autoPlay: boolean;
+    clipChapter?: boolean;
   }): Promise<void>;
   play(): Promise<void>;
   pause(): Promise<void>;
@@ -113,7 +114,7 @@ interface SafLibraryPluginInterface {
   scanFolder(opts: { uri: string }): Promise<{ books: ScannedLocalBook[] }>;
   importSingleFileCopy(opts: { uri: string; bookId: string }): Promise<{ localUri: string }>;
   createNoMedia(opts: { rootUri: string }): Promise<{ ok: boolean }>;
-  fingerprintFile(opts: { uri: string }): Promise<{ fingerprint: string }>;
+  fingerprintFile(opts: { uri: string; sizeBytes?: number; durationMs?: number }): Promise<{ fingerprint: string }>;
   writeTextSidecar(opts: { folderUri: string; filename: string; content: string }): Promise<{ ok: boolean }>;
   readTextSidecar(opts: { folderUri: string; filename: string }): Promise<{ content: string | null }>;
   deleteFinishedFiles(opts: { uris: string[]; includeBookmarked: boolean }): Promise<{ deletedCount: number }>;
@@ -168,6 +169,7 @@ interface VibeAiPluginInterface {
     lang: string;
     modelId: string;
     startMs: number;
+    chapterOffsetMs?: number;
     lookaheadSec: number;
   }): Promise<{ ok: boolean; reason?: string }>;
   stopLookaheadSubtitles(): Promise<{ ok: boolean }>;
@@ -229,6 +231,7 @@ interface VibeToolsPluginInterface {
     modelId: string;
     lang: string;
     maxSec?: number;
+    startOffsetMs?: number;
   }): Promise<{ ok: boolean; reason?: string }>;
   addListener(
     eventName: 'opusProgress' | 'usbBackupProgress',
@@ -262,7 +265,7 @@ export class NativeMedia3AudioEngine implements AudioEngineAdapter {
   >();
   private shakeListeners = new Set<() => void>();
   private historyListeners = new Set<(ev: Omit<HistoryJumpEntry, 'id'>) => void>();
-  private autoRewindListeners = new Set<(rewindMs: number, pauseGapMs: number) => void>();
+  private autoRewindListeners = new Set<(rewindMs: number, pauseGapMs: number, previousPosMs?: number) => void>();
   private gestureListeners = new Set<(action: string) => void>();
   private sleepListeners = new Set<(ev: { active: boolean; mode: 'minutes' | 'end_of_chapter'; endsAtMs: number; graceUntilMs: number }) => void>();
   private errorListeners = new Set<(message: string) => void>();
@@ -279,7 +282,14 @@ export class NativeMedia3AudioEngine implements AudioEngineAdapter {
       const handles = await Promise.all([
         Media3Audio.addListener('playbackState', (raw) => {
           const data = raw as Partial<PlaybackSnapshot>;
-          this.lastSnap = { ...this.lastSnap, ...data };
+          this.lastSnap = {
+            ...this.lastSnap,
+            ...data,
+            ...(typeof data.bookId === 'string' && data.bookId ? { bookId: data.bookId } : {}),
+            ...(typeof data.chapterIndex === 'number' && Number.isFinite(data.chapterIndex)
+              ? { chapterIndex: data.chapterIndex }
+              : {})
+          };
           this.snapListeners.forEach((fn) => fn(this.lastSnap));
         }),
         Media3Audio.addListener('chapterEnded', () => {
@@ -306,9 +316,9 @@ export class NativeMedia3AudioEngine implements AudioEngineAdapter {
           }
         }),
         Media3Audio.addListener('autoRewindApplied', (raw) => {
-          const ev = raw as { rewindMs?: number; pauseGapMs?: number };
+          const ev = raw as { rewindMs?: number; pauseGapMs?: number; previousPosMs?: number };
           if (ev.rewindMs && ev.rewindMs > 0) {
-            this.autoRewindListeners.forEach((fn) => fn(ev.rewindMs!, ev.pauseGapMs ?? 0));
+            this.autoRewindListeners.forEach((fn) => fn(ev.rewindMs!, ev.pauseGapMs ?? 0, ev.previousPosMs));
           }
         }),
         Media3Audio.addListener('gestureTriggered', (raw) => {
@@ -388,7 +398,7 @@ export class NativeMedia3AudioEngine implements AudioEngineAdapter {
     return () => this.historyListeners.delete(listener);
   }
 
-  onAutoRewindApplied(listener: (rewindMs: number, pauseGapMs: number) => void): () => void {
+  onAutoRewindApplied(listener: (rewindMs: number, pauseGapMs: number, previousPosMs?: number) => void): () => void {
     this.autoRewindListeners.add(listener);
     return () => this.autoRewindListeners.delete(listener);
   }
@@ -445,7 +455,8 @@ export class NativeMedia3AudioEngine implements AudioEngineAdapter {
       startOffsetMs: track.startOffsetMs ?? 0,
       durationMs: track.durationMs ?? 0,
       startMs: Math.max(0, startMs),
-      autoPlay
+      autoPlay,
+      clipChapter: Boolean(track.clipChapter)
     });
   }
 
@@ -580,8 +591,9 @@ export function createLocalLibraryAdapter(): LocalLibraryAdapter {
         const res = await SafLibrary.createNoMedia({ rootUri });
         return Boolean(res?.ok);
       },
-      async fingerprintFile(uri: string): Promise<string | null> {
-        const res = await SafLibrary.fingerprintFile({ uri });
+      async fingerprintFile(opts: string | { uri: string; sizeBytes?: number; durationMs?: number }): Promise<string | null> {
+        const payload = typeof opts === 'string' ? { uri: opts } : opts;
+        const res = await SafLibrary.fingerprintFile(payload);
         return res?.fingerprint ?? null;
       },
       async writeTextSidecar(folderUri: string, filename: string, content: string): Promise<boolean> {

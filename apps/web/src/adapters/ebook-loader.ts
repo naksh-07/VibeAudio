@@ -326,8 +326,19 @@ export async function importEbookBundle(
       if (item.overlayId) {
         const ovItem = manifest.get(item.overlayId);
         if (ovItem) {
-          const smilEntry = zip.file(resolveZipPath(opfDir, ovItem.href));
-          if (smilEntry) chapterPars = parseSmilXml(await readZipTextSafe(smilEntry, tracker));
+          const smilFullPath = resolveZipPath(opfDir, ovItem.href);
+          const smilEntry = zip.file(smilFullPath);
+          if (smilEntry) {
+            const smilDir = smilFullPath.includes('/') ? smilFullPath.slice(0, smilFullPath.lastIndexOf('/') + 1) : '';
+            const allPars = parseSmilXml(await readZipTextSafe(smilEntry, tracker));
+            const exactMatches = allPars.filter((p) => resolveZipPath(smilDir, p.src) === entryPath);
+            if (exactMatches.length > 0) {
+              chapterPars = exactMatches;
+            } else {
+              const entryBase = entryPath.split('/').pop() || entryPath;
+              chapterPars = allPars.filter((p) => (resolveZipPath(smilDir, p.src).split('/').pop() || p.src) === entryBase);
+            }
+          }
         }
       }
       if (chapterPars.length === 0) {
@@ -347,8 +358,10 @@ export async function importEbookBundle(
         }
         if (sentences.length > 0) {
           chapters.push({ chapterNum: matched, title: heading.slice(0, 64), sentences });
-          chapterAlignments[matched] = aligns;
-          totalSmilEntries += aligns.length;
+          if (!(matched in chapterAlignments)) {
+            chapterAlignments[matched] = aligns;
+            totalSmilEntries += aligns.length;
+          }
           chNum = matched + 1;
           continue;
         }
@@ -407,18 +420,34 @@ export async function importEbookBundle(
       standardFontDataUrl: './pdfjs/standard_fonts/'
     } as Parameters<typeof pdfjs.getDocument>[0]);
     const pdf = await loadingTask.promise;
-    const rawPages: Array<{ pageNum: number; text: string }> = [];
+    const rawPages: Array<{ pageNum: number; lines: string[]; text: string }> = [];
     try {
       const pageCount = Math.min(pdf.numPages, MAX_PDF_PAGES);
       for (let i = 1; i <= pageCount; i += 1) {
         const page = await pdf.getPage(i);
-        const tc = await page.getTextContent();
-        const text = tc.items
-          .map((it) => ('str' in it ? it.str : ''))
-          .join(' ')
-          .replace(/\s+/g, ' ')
-          .trim();
-        rawPages.push({ pageNum: i, text });
+        try {
+          const tc = await page.getTextContent();
+          const lines: string[] = [];
+          let curLine = '';
+          for (const it of tc.items) {
+            if (!('str' in it)) continue;
+            const piece = it.str;
+            if (piece) {
+              curLine = curLine ? `${curLine} ${piece}` : piece;
+            }
+            if ('hasEOL' in it && it.hasEOL) {
+              const cleaned = curLine.replace(/\s+/g, ' ').trim();
+              if (cleaned) lines.push(cleaned);
+              curLine = '';
+            }
+          }
+          const trailing = curLine.replace(/\s+/g, ' ').trim();
+          if (trailing) lines.push(trailing);
+          const text = lines.join(' ').replace(/\s+/g, ' ').trim();
+          rawPages.push({ pageNum: i, lines, text });
+        } finally {
+          page.cleanup();
+        }
       }
     } finally {
       await loadingTask.destroy();
@@ -428,21 +457,77 @@ export async function importEbookBundle(
     const hasDev = /[\u0900-\u097F]/.test(sample);
     const lang: EbookLang = preferredLang || (isKruti || hasDev || lower.includes('hindi') ? 'hi' : 'en');
 
+    // Normalize running header/footer candidate keys by stripping leading/trailing page numbers
+    const normEdgeKey = (line: string): string =>
+      line
+        .replace(/^\d{1,4}\s*[-–—|.]?\s*/, '')
+        .replace(/\s*[-–—|.]?\s*\d{1,4}$/, '')
+        .replace(/\s+/g, ' ')
+        .trim()
+        .toLowerCase();
+    const isStandalonePageNum = (line: string): boolean =>
+      /^(?:\d{1,4}|[-–—]\s*\d{1,4}\s*[-–—]|page\s+\d{1,4}(?:\s+of\s+\d{1,4})?)$/i.test(line.trim());
+
+    const edgeCounts = new Map<string, number>();
+    for (const p of rawPages) {
+      if (p.lines.length < 3) continue;
+      const seenOnPage = new Set<string>();
+      const edgeIndices = [0, 1, p.lines.length - 2, p.lines.length - 1];
+      for (const idx of edgeIndices) {
+        if (idx < 0 || idx >= p.lines.length) continue;
+        const key = normEdgeKey(p.lines[idx]);
+        if (key.length >= 2 && key.length <= 120) seenOnPage.add(key);
+      }
+      for (const key of seenOnPage) {
+        edgeCounts.set(key, (edgeCounts.get(key) || 0) + 1);
+      }
+    }
+    const repeatingEdges = new Set<string>();
+    for (const [key, count] of edgeCounts) {
+      if (count >= 3) repeatingEdges.add(key);
+    }
+
     const chapters: EbookChapter[] = [];
     let current: EbookChapter | null = null;
     for (const p of rawPages) {
-      if (!p.text) continue;
-      const cleanText = isKruti ? krutiDevToUnicode(p.text) : p.text;
-      const detectedNum = matchChapterNumber(cleanText.slice(0, 100));
-      if (detectedNum !== null && (!current || detectedNum > current.chapterNum)) {
+      if (!p.lines.length) continue;
+      const filteredLines = p.lines.filter((line, idx) => {
+        const isEdge = idx < 2 || idx >= p.lines.length - 2;
+        if (!isEdge) return true;
+        if (isStandalonePageNum(line)) return false;
+        const key = normEdgeKey(line);
+        if (key && repeatingEdges.has(key)) return false;
+        return true;
+      });
+      if (!filteredLines.length) continue;
+
+      const cleanLines = filteredLines.map((l) => (isKruti ? krutiDevToUnicode(l) : l).trim()).filter(Boolean);
+      if (!cleanLines.length) continue;
+
+      // Skip chapter switching on TOC-dense pages (many chapter heading matches on one page)
+      let chapterMatchesOnPage = 0;
+      let firstHeadingNum: number | null = null;
+      for (const line of cleanLines) {
+        if (line.length > 96) continue;
+        const num = matchChapterNumber(line);
+        if (num !== null) {
+          chapterMatchesOnPage += 1;
+          if (firstHeadingNum === null) firstHeadingNum = num;
+        }
+      }
+      const isTocPage = chapterMatchesOnPage >= 4;
+      if (!isTocPage && firstHeadingNum !== null && (!current || firstHeadingNum > current.chapterNum)) {
         if (current) chapters.push(current);
-        current = { chapterNum: detectedNum, title: lang === 'hi' ? `अध्याय ${detectedNum}` : `Chapter ${detectedNum}`, sentences: [] };
+        current = { chapterNum: firstHeadingNum, title: lang === 'hi' ? `अध्याय ${firstHeadingNum}` : `Chapter ${firstHeadingNum}`, sentences: [] };
       }
       if (!current) {
         // Front matter before Chapter 1 lives in chapterNum 0 so Chapter 1 doesn't shift to Chapter 2
         current = { chapterNum: 0, title: lang === 'hi' ? 'परिचय / प्रस्तावना' : 'Front Matter', sentences: [] };
       }
-      current.sentences.push(...splitIntoSentences(cleanText, current.chapterNum, p.pageNum, `pdf_${lang}`));
+      const cleanText = cleanLines.join(' ').replace(/\s+/g, ' ').trim();
+      if (cleanText) {
+        current.sentences.push(...splitIntoSentences(cleanText, current.chapterNum, p.pageNum, `pdf_${lang}`));
+      }
     }
     if (current) chapters.push(current);
 

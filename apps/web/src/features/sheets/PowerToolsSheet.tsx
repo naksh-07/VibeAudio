@@ -67,6 +67,20 @@ function fmtMb(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
+function hashStableId(seed: string): string {
+  let h = 2166136261;
+  for (let i = 0; i < seed.length; i += 1) {
+    h ^= seed.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return (h >>> 0).toString(16).padStart(8, '0');
+}
+
+function isCharactersSabpXml(xml: string): boolean {
+  const parsed = new DOMParser().parseFromString(xml, 'application/xml');
+  return parsed.getElementsByTagName('character').length > 0 && parsed.getElementsByTagName('bookmark').length === 0;
+}
+
 export function PowerToolsSheet({ mode }: { mode: 'opus' | 'integrations' | 'backup' }) {
   const {
     effects,
@@ -123,6 +137,14 @@ export function PowerToolsSheet({ mode }: { mode: 'opus' | 'integrations' | 'bac
   const [castUrl, setCastUrl] = useState<string | null>(null);
 
   useEffect(() => {
+    if (safFolders[0]?.uri) {
+      setOpusFolderUri((prev) => prev || safFolders[0].uri);
+      setUsbSrcUri((prev) => prev || safFolders[0].uri);
+    }
+  }, [safFolders]);
+
+  useEffect(() => {
+    if (mode !== 'opus') return;
     const unsubOpus = vibeToolsAdapter.onOpusProgress((ev) => {
       setOpusProg(ev);
       if (ev.status === 'finished') {
@@ -130,6 +152,13 @@ export function PowerToolsSheet({ mode }: { mode: 'opus' | 'integrations' | 'bac
         showToast(ev.reason || `Converted ${ev.converted ?? 0} MP3 → Opus (${fmtMb(ev.savedBytes ?? 0)} saved)`);
       }
     });
+    return () => {
+      unsubOpus();
+    };
+  }, [mode, showToast]);
+
+  useEffect(() => {
+    if (mode !== 'backup') return;
     const unsubUsb = vibeToolsAdapter.onUsbBackupProgress((ev) => {
       setUsbProg(ev);
       if (ev.status === 'finished') {
@@ -138,10 +167,9 @@ export function PowerToolsSheet({ mode }: { mode: 'opus' | 'integrations' | 'bac
       }
     });
     return () => {
-      unsubOpus();
       unsubUsb();
     };
-  }, [showToast]);
+  }, [mode, showToast]);
 
   useEffect(() => {
     if (mode === 'integrations') {
@@ -303,29 +331,37 @@ export function PowerToolsSheet({ mode }: { mode: 'opus' | 'integrations' | 'bac
         showToast('Enter a valid HTTPS URL (or enable Allow local LAN HTTP)');
         return;
       }
-      const id = `srv_${Date.now()}`;
-      const record: RemoteServerConfig = {
-        id,
-        kind: srvKind,
-        label: srvLabel.trim() || `${srvKind.toUpperCase()} Server`,
-        baseUrl: cleanedUrl,
-        allowLanHttp: srvAllowLan,
-        username: srvUser.trim() || undefined
-      };
-      await db.servers.put(record);
-      if (srvSecret.trim()) {
-        // Secrets stay in local secure settings ONLY (scrubbed on backup export)
-        const tokens = await getSetting<Record<string, string>>('serverTokens', {});
-        await setSetting('serverTokens', { ...tokens, [id]: srvSecret.trim() });
+      if (srvKind === 'opds' && !srvUser.trim() && srvSecret.trim().includes(':')) {
+        showToast('For OPDS Basic auth, put username in the Username field instead of user:pass');
+        return;
       }
-      setServers((prev) => [...prev, record]);
-      setAddingServer(false);
-      setSrvLabel('');
-      setSrvUrl('');
-      setSrvUser('');
-      setSrvSecret('');
-      setSrvAllowLan(false);
-      showToast(`Saved ${record.label}`);
+      try {
+        const id = `srv_${Date.now()}`;
+        const record: RemoteServerConfig = {
+          id,
+          kind: srvKind,
+          label: srvLabel.trim() || `${srvKind.toUpperCase()} Server`,
+          baseUrl: cleanedUrl,
+          allowLanHttp: srvAllowLan,
+          username: srvUser.trim() || undefined
+        };
+        await db.servers.put(record);
+        if (srvSecret.trim()) {
+          // Secrets stay in local secure settings ONLY (scrubbed on backup export)
+          const tokens = await getSetting<Record<string, string>>('serverTokens', {});
+          await setSetting('serverTokens', { ...tokens, [id]: srvSecret.trim() });
+        }
+        setServers((prev) => [...prev, record]);
+        setAddingServer(false);
+        setSrvLabel('');
+        setSrvUrl('');
+        setSrvUser('');
+        setSrvSecret('');
+        setSrvAllowLan(false);
+        showToast(`Saved ${record.label}`);
+      } catch (e) {
+        showToast(e instanceof Error ? e.message : 'Could not save server');
+      }
     };
 
     const browseServer = async (srv: RemoteServerConfig) => {
@@ -350,6 +386,9 @@ export function PowerToolsSheet({ mode }: { mode: 'opus' | 'integrations' | 'bac
           }
           showToast(`ABS connected · ${libs.length} librar${libs.length === 1 ? 'y' : 'ies'}`);
         } else if (srv.kind === 'opds') {
+          if (!srv.username && secret.includes(':')) {
+            showToast('Note: bare token containing ":" is sent as HTTP Basic auth');
+          }
           const items = await fetchOpdsFeed(srv, srv.username ? `${srv.username}:${secret}` : secret);
           if (browseSeqRef.current !== seq) return;
           setOpdsEntries(items);
@@ -371,23 +410,27 @@ export function PowerToolsSheet({ mode }: { mode: 'opus' | 'integrations' | 'bac
     };
 
     const loadAbsLibraryItems = async (srv: RemoteServerConfig, libId: string) => {
+      const seq = ++browseSeqRef.current;
       setTestingId(srv.id);
       try {
         const tokens = await getSetting<Record<string, string>>('serverTokens', {});
         const items = await absListItems(srv, tokens[srv.id] || '', libId, 30);
+        if (browseSeqRef.current !== seq) return;
         setAbsItems(items);
       } catch (e) {
-        showToast(e instanceof Error ? e.message : 'Could not load ABS items');
+        if (browseSeqRef.current === seq) showToast(e instanceof Error ? e.message : 'Could not load ABS items');
       } finally {
-        setTestingId(null);
+        if (browseSeqRef.current === seq) setTestingId(null);
       }
     };
 
     const playAbsItem = async (srv: RemoteServerConfig, item: AbsBookSummary) => {
+      const seq = ++browseSeqRef.current;
       setTestingId(srv.id);
       try {
         const tokens = await getSetting<Record<string, string>>('serverTokens', {});
         const tracks = await absFetchItemTracks(srv, tokens[srv.id] || '', item.id);
+        if (browseSeqRef.current !== seq) return;
         if (!tracks.length) {
           showToast('No playable audio tracks in this ABS item');
           return;
@@ -410,12 +453,13 @@ export function PowerToolsSheet({ mode }: { mode: 'opus' | 'integrations' | 'bac
           }))
         };
         await persistExternalBook(book);
+        if (browseSeqRef.current !== seq) return;
         await openBook(book, 0, true);
         closeSheet();
       } catch (e) {
-        showToast(e instanceof Error ? e.message : 'Could not play ABS item');
+        if (browseSeqRef.current === seq) showToast(e instanceof Error ? e.message : 'Could not play ABS item');
       } finally {
-        setTestingId(null);
+        if (browseSeqRef.current === seq) setTestingId(null);
       }
     };
 
@@ -425,17 +469,21 @@ export function PowerToolsSheet({ mode }: { mode: 'opus' | 'integrations' | 'bac
         showToast('Open an audiobook from this ABS server first');
         return;
       }
-      const itemId = currentBook.bookId.slice(prefix.length);
-      const tokens = await getSetting<Record<string, string>>('serverTokens', {});
-      const durSec = Math.max(1, (durationMs || 1) / 1000);
-      const curSec = Math.max(0, positionMs / 1000);
-      const ok = await absPushProgress(srv, tokens[srv.id] || '', itemId, {
-        duration: durSec,
-        currentTime: curSec,
-        progress: Math.min(1, curSec / durSec),
-        isFinished: curSec >= durSec * 0.96
-      });
-      showToast(ok ? 'Progress pushed to Audiobookshelf' : 'ABS progress push failed');
+      try {
+        const itemId = currentBook.bookId.slice(prefix.length);
+        const tokens = await getSetting<Record<string, string>>('serverTokens', {});
+        const durSec = Math.max(1, (durationMs || 1) / 1000);
+        const curSec = Math.max(0, positionMs / 1000);
+        const ok = await absPushProgress(srv, tokens[srv.id] || '', itemId, {
+          duration: durSec,
+          currentTime: curSec,
+          progress: Math.min(1, curSec / durSec),
+          isFinished: curSec >= durSec * 0.96
+        });
+        showToast(ok ? 'Progress pushed to Audiobookshelf' : 'ABS progress push failed');
+      } catch (e) {
+        showToast(e instanceof Error ? e.message : 'ABS progress push failed');
+      }
     };
 
     const playOpdsItem = async (entry: OpdsEntry) => {
@@ -444,7 +492,7 @@ export function PowerToolsSheet({ mode }: { mode: 'opus' | 'integrations' | 'bac
         return;
       }
       const book: AudiobookItem = {
-        bookId: `opds_${entry.id.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 48)}`,
+        bookId: `opds_${hashStableId(entry.id)}`,
         title: entry.title,
         author: entry.author,
         description: entry.summary,
@@ -461,6 +509,7 @@ export function PowerToolsSheet({ mode }: { mode: 'opus' | 'integrations' | 'bac
     };
 
     const pushWebDavBackup = async (srv: RemoteServerConfig) => {
+      const seq = ++browseSeqRef.current;
       setTestingId(srv.id);
       try {
         const tokens = await getSetting<Record<string, string>>('serverTokens', {});
@@ -476,22 +525,38 @@ export function PowerToolsSheet({ mode }: { mode: 'opus' | 'integrations' | 'bac
         let okXml = true;
         if (currentBook) {
           const xml = await exportSabpXmlForBook(currentBook.bookId, 'bookmarks');
-          okXml = await webDavPutText(srv, 'bookmarks.sabp.xml', xml, 'application/xml', secret);
+          const slug = currentBook.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 48) || currentBook.bookId.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 32);
+          okXml = await webDavPutText(srv, `${slug}.bookmarks.sabp.xml`, xml, 'application/xml', secret);
         }
-        showToast(okJson && okXml ? 'Backup pushed to WebDAV' : 'WebDAV upload returned error');
+        if (browseSeqRef.current === seq) {
+          showToast(okJson && okXml ? 'Backup pushed to WebDAV' : 'WebDAV upload returned error');
+        }
       } catch (e) {
-        showToast(e instanceof Error ? e.message : 'WebDAV upload failed');
+        if (browseSeqRef.current === seq) showToast(e instanceof Error ? e.message : 'WebDAV upload failed');
       } finally {
-        setTestingId(null);
+        if (browseSeqRef.current === seq) setTestingId(null);
       }
     };
 
     const deleteServer = async (id: string) => {
-      await db.servers.delete(id);
-      const tokens = await getSetting<Record<string, string>>('serverTokens', {});
-      delete tokens[id];
-      await setSetting('serverTokens', tokens);
-      setServers((prev) => prev.filter((s) => s.id !== id));
+      try {
+        browseSeqRef.current += 1;
+        await db.servers.delete(id);
+        const tokens = await getSetting<Record<string, string>>('serverTokens', {});
+        delete tokens[id];
+        await setSetting('serverTokens', tokens);
+        setServers((prev) => prev.filter((s) => s.id !== id));
+        if (browsingId === id) {
+          setBrowsingId(null);
+          setAbsLibraries([]);
+          setAbsItems([]);
+          setOpdsEntries([]);
+          setDavEntries([]);
+        }
+        if (testingId === id) setTestingId(null);
+      } catch (e) {
+        showToast(e instanceof Error ? e.message : 'Could not delete server');
+      }
     };
 
     const resolveCurrentUri = (): string | null => {
@@ -859,10 +924,14 @@ export function PowerToolsSheet({ mode }: { mode: 'opus' | 'integrations' | 'bac
 
   const handleExportXml = async (kind: 'bookmarks' | 'characters') => {
     if (!currentBook) return;
-    const xml = await exportSabpXmlForBook(currentBook.bookId, kind);
-    const blob = new Blob([xml], { type: 'application/xml' });
-    downloadBlob(blob, `${kind}.sabp.xml`);
-    showToast(`Exported ${kind}.sabp.xml`);
+    try {
+      const xml = await exportSabpXmlForBook(currentBook.bookId, kind);
+      const blob = new Blob([xml], { type: 'application/xml' });
+      downloadBlob(blob, `${kind}.sabp.xml`);
+      showToast(`Exported ${kind}.sabp.xml`);
+    } catch {
+      showToast('Could not export SABP XML');
+    }
   };
 
   return (
@@ -896,10 +965,14 @@ export function PowerToolsSheet({ mode }: { mode: 'opus' | 'integrations' | 'bac
           <button
             type="button"
             onClick={async () => {
-              const payload = await buildPortableBackup();
-              const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
-              downloadBlob(blob, `vibeaudio-backup-${todayIso()}.json`);
-              showToast('Exported JSON backup');
+              try {
+                const payload = await buildPortableBackup();
+                const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+                downloadBlob(blob, `vibeaudio-backup-${todayIso()}.json`);
+                showToast('Exported JSON backup');
+              } catch {
+                showToast('Could not export JSON backup');
+              }
             }}
             className="inline-flex h-11 items-center justify-center gap-1.5 rounded-full bg-[var(--accent)] text-[12.5px] font-semibold text-[var(--accent-ink)]"
           >
@@ -968,15 +1041,23 @@ export function PowerToolsSheet({ mode }: { mode: 'opus' | 'integrations' | 'bac
             onClick={async () => {
               setUsbRunning(true);
               setUsbProg(null);
-              const payload = await buildPortableBackup();
-              const res = await vibeToolsAdapter.runUsbBackup({
-                rootUri: usbSrcUri,
-                targetUri: usbDstUri,
-                backupJson: JSON.stringify(payload, null, 2)
-              });
-              if (!res.ok) {
-                setUsbRunning(false);
-                showToast(res.reason || 'Backup could not start');
+              let started = false;
+              try {
+                const payload = await buildPortableBackup();
+                const res = await vibeToolsAdapter.runUsbBackup({
+                  rootUri: usbSrcUri,
+                  targetUri: usbDstUri,
+                  backupJson: JSON.stringify(payload, null, 2)
+                });
+                if (res.ok) {
+                  started = true;
+                } else {
+                  showToast(res.reason || 'Backup could not start');
+                }
+              } catch (e) {
+                showToast(e instanceof Error ? e.message : 'USB backup failed to start');
+              } finally {
+                if (!started) setUsbRunning(false);
               }
             }}
             className="inline-flex h-10 flex-1 items-center justify-center gap-1.5 rounded-full bg-[var(--accent)] text-[12.5px] font-semibold text-[var(--accent-ink)] disabled:opacity-40"
@@ -1008,7 +1089,7 @@ export function PowerToolsSheet({ mode }: { mode: 'opus' | 'integrations' | 'bac
             if (f && currentBook) {
               try {
                 const xml = await f.text();
-                const kind = xml.includes('<character') ? 'characters' : 'bookmarks';
+                const kind = isCharactersSabpXml(xml) ? 'characters' : 'bookmarks';
                 const count = await importSabpXmlForBook(currentBook.bookId, kind, xml);
                 showToast(
                   count > 0 ? `Imported ${count} ${kind} into "${currentBook.title}"` : 'No valid entries found in XML'

@@ -22,6 +22,11 @@ import com.vibeaudio.app.MainActivity
 import com.vibeaudio.app.R
 import com.vibeaudio.app.SafeUriResolver
 import com.vibeaudio.app.VibeServiceActions
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
+import java.security.MessageDigest
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 
 /**
@@ -37,6 +42,11 @@ object VibeWidgetUpdater {
     internal val worker = Executors.newSingleThreadExecutor { r ->
         Thread(r, "vibeaudio-widget").apply { isDaemon = true }
     }
+    private val coverFetcher = Executors.newSingleThreadExecutor { r ->
+        Thread(r, "vibeaudio-widget-cover").apply { isDaemon = true }
+    }
+    private val inFlightCovers = ConcurrentHashMap.newKeySet<String>()
+    private const val MAX_COVER_BYTES = 2 * 1024 * 1024
     private val thumbCache = LruCache<String, Bitmap>(4)
     private val arcCache = LruCache<Int, Bitmap>(16)
     @Volatile private var lastHash: Int = 0
@@ -126,9 +136,76 @@ object VibeWidgetUpdater {
         }
     }
 
+    private fun coverCacheFile(context: Context, coverUrl: String): File {
+        val hash = MessageDigest.getInstance("SHA-256")
+            .digest(coverUrl.toByteArray(Charsets.UTF_8))
+            .take(12)
+            .joinToString("") { "%02x".format(it) }
+        val dir = File(context.cacheDir, "widget_covers").apply { mkdirs() }
+        return File(dir, "$hash.img")
+    }
+
+    private fun scheduleCoverFetch(context: Context, coverUrl: String, dest: File) {
+        if (!inFlightCovers.add(coverUrl)) return
+        val appCtx = context.applicationContext
+        coverFetcher.execute {
+            val tmp = File(dest.parentFile, "${dest.name}.tmp")
+            var conn: HttpURLConnection? = null
+            try {
+                conn = (URL(coverUrl).openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 4000
+                    readTimeout = 5000
+                    instanceFollowRedirects = false
+                }
+                if (conn.responseCode in 200..299) {
+                    val ct = conn.contentType?.lowercase().orEmpty()
+                    if (ct.isEmpty() || ct.startsWith("image/")) {
+                        var total = 0
+                        conn.inputStream.use { input ->
+                            tmp.outputStream().use { out ->
+                                val buf = ByteArray(16 * 1024)
+                                while (true) {
+                                    val n = input.read(buf)
+                                    if (n <= 0) break
+                                    total += n
+                                    if (total > MAX_COVER_BYTES) return@execute
+                                    out.write(buf, 0, n)
+                                }
+                                out.flush()
+                            }
+                        }
+                        if (total > 0) {
+                            if (!tmp.renameTo(dest)) {
+                                tmp.copyTo(dest, overwrite = true)
+                                tmp.delete()
+                            }
+                            lastHash = 0
+                            worker.execute { refreshAll(appCtx) }
+                        }
+                    }
+                }
+            } catch (_: Throwable) {
+            } finally {
+                tmp.delete()
+                conn?.disconnect()
+                inFlightCovers.remove(coverUrl)
+            }
+        }
+    }
+
     private fun decodeCoverThumb(context: Context, coverStr: String): Bitmap? {
         if (coverStr.isBlank()) return null
+        thumbCache.get(coverStr)?.let { return it }
         val uri: Uri = when {
+            coverStr.startsWith("https://") -> {
+                val cached = coverCacheFile(context, coverStr)
+                if (cached.exists() && cached.length() > 0L) {
+                    Uri.fromFile(cached)
+                } else {
+                    scheduleCoverFetch(context, coverStr, cached)
+                    return null
+                }
+            }
             coverStr.startsWith("file://") -> {
                 val safeFile = SafeUriResolver.resolveAllowedCoverFile(context, coverStr) ?: return null
                 Uri.fromFile(safeFile)
@@ -140,7 +217,6 @@ object VibeWidgetUpdater {
             }
             else -> return null
         }
-        thumbCache.get(coverStr)?.let { return it }
         return try {
             val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             context.contentResolver.openInputStream(uri)?.use { stream ->

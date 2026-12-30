@@ -23,7 +23,7 @@ import java.util.UUID
  * - Writes to a sibling temp file / verifies written byte size before swapping (zero destructive `"wt"` truncation!)
  */
 class AudioTagEditor(private val context: Context) {
-    private fun inferExt(uri: Uri): String {
+    private fun inferExt(uri: Uri): String? {
         val docName = if (uri.scheme.equals("content", ignoreCase = true)) {
             runCatching { DocumentFile.fromSingleUri(context, uri)?.name }.getOrNull()
         } else {
@@ -37,6 +37,8 @@ class AudioTagEditor(private val context: Context) {
             probe.endsWith(".opus") -> "opus"
             probe.endsWith(".ogg") -> "ogg"
             probe.endsWith(".mp3") -> "mp3"
+            probe.endsWith(".wav") || probe.endsWith(".aac") || probe.endsWith(".wma") ||
+                probe.endsWith(".aiff") || probe.endsWith(".webm") || probe.endsWith(".mka") -> return null
             else -> null
         }
         if (byName != null) return byName
@@ -45,7 +47,7 @@ class AudioTagEditor(private val context: Context) {
         return when (byMime) {
             "m4b", "m4a", "mp4" -> "m4a"
             "flac", "opus", "ogg", "mp3" -> byMime
-            else -> "mp3"
+            else -> null
         }
     }
 
@@ -70,6 +72,7 @@ class AudioTagEditor(private val context: Context) {
         val uri = Uri.parse(uriStr)
         val tmpDir = File(context.cacheDir, "tag_edit").apply { mkdirs() }
         val ext = inferExt(uri)
+            ?: return@withContext Result.failure(IllegalArgumentException("Unsupported audio format for tag editing"))
         val id = UUID.randomUUID().toString()
         val tmpIn = File(tmpDir, "in_$id.$ext")
         val tmpOut = File(tmpDir, "out_$id.$ext")
@@ -121,12 +124,21 @@ class AudioTagEditor(private val context: Context) {
                     "-map", "0", "-map_chapters", "0", "-map_metadata", "0",
                     "-c", "copy"
                 )
-                if (title.isNotBlank()) { args.add("-metadata"); args.add("title=${title.trim()}") }
-                if (author.isNotBlank()) { args.add("-metadata"); args.add("artist=${author.trim()}") }
-                if (!narrator.isNullOrBlank()) { args.add("-metadata"); args.add("album_artist=${narrator.trim()}") }
-                if (!series.isNullOrBlank()) { args.add("-metadata"); args.add("grouping=${series.trim()}") }
-                if (!year.isNullOrBlank()) { args.add("-metadata"); args.add("date=${year.trim()}") }
-                if (!comment.isNullOrBlank()) { args.add("-metadata"); args.add("comment=${comment.trim()}") }
+                val isOggOpus = ext == "opus" || ext == "ogg"
+                fun addTag(key: String, value: String) {
+                    args.add("-metadata")
+                    args.add("$key=$value")
+                    if (isOggOpus) {
+                        args.add("-metadata:s:a:0")
+                        args.add("$key=$value")
+                    }
+                }
+                if (title.isNotBlank()) addTag("title", title.trim())
+                if (author.isNotBlank()) addTag("artist", author.trim())
+                if (!narrator.isNullOrBlank()) addTag("album_artist", narrator.trim())
+                if (!series.isNullOrBlank()) addTag("grouping", series.trim())
+                if (!year.isNullOrBlank()) addTag("date", year.trim())
+                if (!comment.isNullOrBlank()) addTag("comment", comment.trim())
                 if (ext == "m4b" || ext == "m4a") {
                     args.add("-movflags")
                     args.add("+faststart")
@@ -209,12 +221,19 @@ class AudioTagEditor(private val context: Context) {
                             throw IllegalStateException("Incomplete SAF write ($written/${finalFile.length()} bytes)")
                         }
                     } catch (writeErr: Throwable) {
-                        runCatching {
+                        var restoredBytes = 0L
+                        val restoreOk = runCatching {
                             context.contentResolver.openOutputStream(uri, "rwt")?.use { out ->
-                                origBackup.inputStream().use { it.copyTo(out); out.flush() }
+                                origBackup.inputStream().use { restoredBytes = it.copyTo(out); out.flush() }
                             }
+                            restoredBytes == origBackup.length()
+                        }.getOrDefault(false)
+                        val statusMsg = if (restoreOk) {
+                            "SAF write failed — original audio restored: ${writeErr.message}"
+                        } else {
+                            "SAF write failed and rollback could not be verified ($restoredBytes/${origBackup.length()} bytes): ${writeErr.message}"
                         }
-                        throw IllegalStateException("SAF write failed — original audio restored: ${writeErr.message}", writeErr)
+                        throw IllegalStateException(statusMsg, writeErr)
                     }
                 } finally {
                     origBackup.delete()

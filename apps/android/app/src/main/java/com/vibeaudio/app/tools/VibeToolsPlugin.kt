@@ -20,6 +20,7 @@ import com.getcapacitor.Plugin
 import com.getcapacitor.PluginCall
 import com.getcapacitor.PluginMethod
 import com.getcapacitor.annotation.CapacitorPlugin
+import com.vibeaudio.app.optLongSafe
 import com.vibeaudio.app.SafeUriResolver
 import com.vibeaudio.app.ai.OvernightSrtWorker
 import kotlinx.coroutines.CoroutineScope
@@ -79,6 +80,8 @@ class VibeToolsPlugin : Plugin() {
                 safe.absolutePath to null
             }
             "content" -> {
+                if (uri.authority == "${context.packageName}.fileprovider") return null
+                if (!SafeUriResolver.isUnderPersistedSafTree(context, uri, requireWrite = false)) return null
                 val dir = clipsDir()
                 val estLen = runCatching {
                     context.contentResolver.openAssetFileDescriptor(uri, "r")?.use { it.length } ?: 0L
@@ -109,83 +112,95 @@ class VibeToolsPlugin : Plugin() {
         val fileUri = call.getString("fileUri") ?: return call.resolve(
             JSObject().put("ok", false).put("reason", "Missing audio file URI.")
         )
-        val startMs = (call.getLong("startMs") ?: 0L).coerceAtLeast(0L)
-        val requestedEndMs = call.getLong("endMs") ?: (startMs + 15_000L)
+        val startMs = call.optLongSafe("startMs", 0L).coerceAtLeast(0L)
+        val requestedEndMs = call.optLongSafe("endMs", startMs + 15_000L)
         val durationMs = (requestedEndMs - startMs).coerceIn(1_000L, 60_000L)
         val format = if (call.getString("format") == "opus") "opus" else "m4a"
         val shareNow = call.getBoolean("share", true) ?: true
 
-        if (!fileUri.startsWith("file://") && !fileUri.startsWith("content://")) {
+        val lowerUri = fileUri.lowercase(Locale.ROOT)
+        if (!lowerUri.startsWith("file://") && !lowerUri.startsWith("content://")) {
             return call.resolve(
                 JSObject().put("ok", false).put("reason", "Download this chapter offline or open a local file to export audio clips.")
             )
         }
 
         scope.launch {
-            val resolved = resolveReadablePath(fileUri)
-                ?: return@launch call.resolve(
-                    JSObject().put("ok", false).put("reason", "Could not read audio source file.")
-                )
-            val (inputPath, tempInput) = resolved
-            val safeName = "vibeaudio_clip_${UUID.randomUUID()}.$format"
-            val outFile = File(clipsDir(), safeName)
+            var tempInput: File? = null
+            var outFile: File? = null
+            try {
+                val resolved = resolveReadablePath(fileUri)
+                    ?: return@launch call.resolve(
+                        JSObject().put("ok", false).put("reason", "Could not read audio source file.")
+                    )
+                val inputPath = resolved.first
+                tempInput = resolved.second
+                val safeName = "vibeaudio_clip_${UUID.randomUUID()}.$format"
+                val outTarget = File(clipsDir(), safeName)
+                outFile = outTarget
 
-            val args = if (format == "opus") {
-                arrayOf(
-                    "-y", "-protocol_whitelist", "file",
-                    "-ss", fmtSec(startMs), "-t", fmtSec(durationMs),
-                    "-i", inputPath,
-                    "-vn", "-map_metadata", "-1",
-                    "-c:a", "libopus", "-b:a", "64k", "-vbr", "on",
-                    outFile.absolutePath
+                val args = if (format == "opus") {
+                    arrayOf(
+                        "-y", "-protocol_whitelist", "file",
+                        "-ss", fmtSec(startMs), "-t", fmtSec(durationMs),
+                        "-i", inputPath,
+                        "-vn", "-map_metadata", "-1",
+                        "-c:a", "libopus", "-b:a", "64k", "-vbr", "on",
+                        outTarget.absolutePath
+                    )
+                } else {
+                    arrayOf(
+                        "-y", "-protocol_whitelist", "file",
+                        "-ss", fmtSec(startMs), "-t", fmtSec(durationMs),
+                        "-i", inputPath,
+                        "-vn", "-map_metadata", "-1",
+                        "-c:a", "aac", "-b:a", "96k", "-movflags", "+faststart",
+                        outTarget.absolutePath
+                    )
+                }
+
+                val session = FFmpegKit.executeWithArguments(args)
+                if (!ReturnCode.isSuccess(session.returnCode) || !outTarget.exists() || outTarget.length() == 0L) {
+                    outTarget.delete()
+                    return@launch call.resolve(
+                        JSObject().put("ok", false).put("reason", "Clip export failed (FFmpeg rc=${session.returnCode}).")
+                    )
+                }
+
+                if (shareNow) {
+                    val shareUri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", outTarget)
+                    val mime = if (format == "opus") "audio/ogg" else "audio/mp4"
+                    val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                        type = mime
+                        putExtra(Intent.EXTRA_STREAM, shareUri)
+                        clipData = ClipData.newRawUri("", shareUri)
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                    val chooser = Intent.createChooser(shareIntent, "Share audio clip").apply {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                    mainHandler.post {
+                        runCatching { context.startActivity(chooser) }
+                    }
+                }
+
+                call.resolve(
+                    JSObject().apply {
+                        put("ok", true)
+                        put("fileUri", Uri.fromFile(outTarget).toString())
+                        put("sizeBytes", outTarget.length())
+                        put("durationMs", durationMs)
+                        put("format", format)
+                    }
                 )
-            } else {
-                arrayOf(
-                    "-y", "-protocol_whitelist", "file",
-                    "-ss", fmtSec(startMs), "-t", fmtSec(durationMs),
-                    "-i", inputPath,
-                    "-vn", "-map_metadata", "-1",
-                    "-c:a", "aac", "-b:a", "96k", "-movflags", "+faststart",
-                    outFile.absolutePath
+            } catch (e: Throwable) {
+                runCatching { outFile?.delete() }
+                call.resolve(
+                    JSObject().put("ok", false).put("reason", "Clip export failed: ${e.message ?: e.javaClass.simpleName}")
                 )
+            } finally {
+                tempInput?.delete()
             }
-
-            val session = FFmpegKit.executeWithArguments(args)
-            tempInput?.delete()
-
-            if (!ReturnCode.isSuccess(session.returnCode) || !outFile.exists() || outFile.length() == 0L) {
-                outFile.delete()
-                return@launch call.resolve(
-                    JSObject().put("ok", false).put("reason", "Clip export failed (FFmpeg rc=${session.returnCode}).")
-                )
-            }
-
-            if (shareNow) {
-                val shareUri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", outFile)
-                val mime = if (format == "opus") "audio/ogg" else "audio/mp4"
-                val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                    type = mime
-                    putExtra(Intent.EXTRA_STREAM, shareUri)
-                    clipData = ClipData.newRawUri("", shareUri)
-                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                }
-                val chooser = Intent.createChooser(shareIntent, "Share audio clip").apply {
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                }
-                mainHandler.post {
-                    runCatching { context.startActivity(chooser) }
-                }
-            }
-
-            call.resolve(
-                JSObject().apply {
-                    put("ok", true)
-                    put("fileUri", Uri.fromFile(outFile).toString())
-                    put("sizeBytes", outFile.length())
-                    put("durationMs", durationMs)
-                    put("format", format)
-                }
-            )
         }
     }
 
@@ -364,6 +379,7 @@ class VibeToolsPlugin : Plugin() {
         val modelId = call.getString("modelId") ?: "whisper-base-en-hi"
         val lang = call.getString("lang") ?: "auto"
         val maxSec = (call.getInt("maxSec", 900) ?: 900).coerceIn(30, 1800)
+        val startOffsetMs = call.optLongSafe("startOffsetMs", 0L).coerceAtLeast(0L)
 
         val lower = fileUri.lowercase(Locale.ROOT)
         if (!lower.startsWith("file://") && !lower.startsWith("content://")) {
@@ -385,6 +401,7 @@ class VibeToolsPlugin : Plugin() {
             .putString(OvernightSrtWorker.KEY_MODEL_ID, modelId)
             .putString(OvernightSrtWorker.KEY_LANG, lang)
             .putInt(OvernightSrtWorker.KEY_MAX_SEC, maxSec)
+            .putLong(OvernightSrtWorker.KEY_START_OFFSET_MS, startOffsetMs)
             .build()
 
         val constraints = Constraints.Builder()

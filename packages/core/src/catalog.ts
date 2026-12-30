@@ -10,7 +10,7 @@ export function isYouTubeUrl(rawUrl: string | undefined | null): boolean {
   if (!trimmed) return false;
   try {
     const parsed = new URL(trimmed);
-    const host = parsed.hostname.toLowerCase().replace(/^www\./, '');
+    const host = parsed.hostname.toLowerCase().replace(/\.+$/, '').replace(/^www\./, '');
     return (
       host === 'youtube.com' ||
       host === 'm.youtube.com' ||
@@ -32,19 +32,25 @@ export function encodeSafeUrl(rawUrl: string | undefined | null): string {
   const trimmed = String(rawUrl).trim();
   if (!trimmed) return '';
   try {
-    // Parse & reconstruct so already-encoded segments aren't double-encoded
+    // Parse & reconstruct only for http/https so already-encoded segments aren't double-encoded
     const parsed = new URL(trimmed);
-    const encodedPath = parsed.pathname
-      .split('/')
-      .map((seg) => {
-        try {
-          return encodeURIComponent(decodeURIComponent(seg));
-        } catch {
-          return encodeURIComponent(seg);
-        }
-      })
-      .join('/');
-    return `${parsed.origin}${encodedPath}${parsed.search}${parsed.hash}`;
+    if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+      const encodedPath = parsed.pathname
+        .split('/')
+        .map((seg) => {
+          try {
+            return encodeURIComponent(decodeURIComponent(seg));
+          } catch {
+            return encodeURIComponent(seg);
+          }
+        })
+        .join('/');
+      return `${parsed.origin}${encodedPath}${parsed.search}${parsed.hash}`;
+    }
+    if (parsed.protocol === 'file:' || parsed.protocol === 'content:' || parsed.protocol === 'blob:') {
+      return trimmed;
+    }
+    return '';
   } catch {
     return trimmed.replace(/ /g, '%20');
   }

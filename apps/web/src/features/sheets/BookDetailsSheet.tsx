@@ -41,8 +41,16 @@ export function BookDetailsSheet() {
   const [writingTags, setWritingTags] = useState(false);
   const [preview, setPreview] = useState<EnrichedBookPreview | null>(null);
   const xmlRef = useRef<HTMLInputElement>(null);
+  const enrichSeqRef = useRef(0);
+  const coverSeqRef = useRef(0);
+  const activeBookIdRef = useRef(book?.bookId ?? '');
+  activeBookIdRef.current = book?.bookId ?? '';
 
   useEffect(() => {
+    enrichSeqRef.current += 1;
+    coverSeqRef.current += 1;
+    setLoadingMeta(false);
+    setLoadingCovers(false);
     setEditing(false);
     setPreview(null);
     setCoverChoices([]);
@@ -66,19 +74,26 @@ export function BookDetailsSheet() {
   );
 
   const handleEnrich = async () => {
+    const seq = ++enrichSeqRef.current;
+    const reqBookId = book.bookId;
     setLoadingMeta(true);
     try {
       const res = await lookupOpenLibraryMetadata(book.title, book.author);
+      if (enrichSeqRef.current !== seq || activeBookIdRef.current !== reqBookId) return;
       if (!res) showToast('No match found on OpenLibrary (or offline)');
       else setPreview(res);
     } catch {
-      showToast('OpenLibrary lookup failed (offline?)');
+      if (enrichSeqRef.current === seq && activeBookIdRef.current === reqBookId) {
+        showToast('OpenLibrary lookup failed (offline?)');
+      }
     } finally {
-      setLoadingMeta(false);
+      if (enrichSeqRef.current === seq) setLoadingMeta(false);
     }
   };
 
   const handleFindCovers = async () => {
+    const seq = ++coverSeqRef.current;
+    const reqBookId = book.bookId;
     setLoadingCovers(true);
     try {
       const q = encodeURIComponent(`${book.title} ${book.author}`.trim());
@@ -87,6 +102,7 @@ export function BookDetailsSheet() {
       });
       if (!res.ok) throw new Error('Cover search failed');
       const data = (await res.json()) as { results?: Array<{ artworkUrl100?: string }> };
+      if (coverSeqRef.current !== seq || activeBookIdRef.current !== reqBookId) return;
       const urls = Array.from(
         new Set(
           (data.results || [])
@@ -97,17 +113,23 @@ export function BookDetailsSheet() {
       if (!urls.length) showToast('No covers found — try editing title first');
       setCoverChoices(urls);
     } catch {
-      showToast('Cover search unavailable (offline?)');
+      if (coverSeqRef.current === seq && activeBookIdRef.current === reqBookId) {
+        showToast('Cover search unavailable (offline?)');
+      }
     } finally {
-      setLoadingCovers(false);
+      if (coverSeqRef.current === seq) setLoadingCovers(false);
     }
   };
 
   const handleExportXml = async (kind: 'bookmarks' | 'characters') => {
-    const xml = await exportSabpXmlForBook(book.bookId, kind);
-    const blob = new Blob([xml], { type: 'application/xml' });
-    downloadBlob(blob, `${kind}.sabp.xml`);
-    showToast(`Exported ${kind}.sabp.xml`);
+    try {
+      const xml = await exportSabpXmlForBook(book.bookId, kind);
+      const blob = new Blob([xml], { type: 'application/xml' });
+      downloadBlob(blob, `${kind}.sabp.xml`);
+      showToast(`Exported ${kind}.sabp.xml`);
+    } catch {
+      showToast('Failed to export SABP XML');
+    }
   };
 
   return (
@@ -167,7 +189,13 @@ export function BookDetailsSheet() {
           ) : (
             <button
               type="button"
-              onClick={() => downloadChapter(book, prog?.chapterIndex ?? 0)}
+              onClick={() => {
+                if (book.sourceKind === 'cloud' && !book.chapters.length && !book.dataPath) {
+                  showToast('Open book first to load chapters before downloading');
+                  return;
+                }
+                void downloadChapter(book, prog?.chapterIndex ?? 0);
+              }}
               aria-label="Download current chapter offline"
               className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[var(--surface-sunken)] text-[var(--ink-primary)]"
             >
@@ -178,27 +206,29 @@ export function BookDetailsSheet() {
       </div>
 
       {/* State & Queue */}
-      <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="Book status">
-        {(['new', 'started', 'finished'] as const).map((st) => (
-          <button
-            key={st}
-            type="button"
-            role="tab"
-            aria-selected={activeStatus === st}
-            onClick={() => setManualBookStatus(book.bookId, st)}
-            className={`min-h-[38px] flex-1 rounded-full text-[12px] font-semibold capitalize ${
-              activeStatus === st
-                ? 'bg-[var(--accent)] text-[var(--accent-ink)]'
-                : 'bg-[var(--surface-sunken)] text-[var(--ink-secondary)]'
-            }`}
-          >
-            {st}
-          </button>
-        ))}
+      <div className="flex flex-wrap items-center gap-1.5">
+        <div className="flex min-w-0 flex-1 gap-1.5" role="tablist" aria-label="Book status">
+          {(['new', 'started', 'finished'] as const).map((st) => (
+            <button
+              key={st}
+              type="button"
+              role="tab"
+              aria-selected={activeStatus === st}
+              onClick={() => setManualBookStatus(book.bookId, st)}
+              className={`min-h-[38px] flex-1 rounded-full text-[12px] font-semibold capitalize ${
+                activeStatus === st
+                  ? 'bg-[var(--accent)] text-[var(--accent-ink)]'
+                  : 'bg-[var(--surface-sunken)] text-[var(--ink-secondary)]'
+              }`}
+            >
+              {st}
+            </button>
+          ))}
+        </div>
         <button
           type="button"
           onClick={() => addToQueue(book.bookId)}
-          className="min-h-[38px] rounded-full bg-[var(--accent-soft)] px-3.5 text-[12px] font-bold text-[var(--accent)]"
+          className="min-h-[38px] shrink-0 rounded-full bg-[var(--accent-soft)] px-3.5 text-[12px] font-bold text-[var(--accent)]"
         >
           + Queue
         </button>
@@ -410,7 +440,11 @@ export function BookDetailsSheet() {
             if (file) {
               try {
                 const xml = await file.text();
-                const kind = xml.includes('<character') ? 'characters' : 'bookmarks';
+                const parsedXml = new DOMParser().parseFromString(xml, 'application/xml');
+                const hasCharTag =
+                  parsedXml.getElementsByTagName('character').length > 0 &&
+                  parsedXml.getElementsByTagName('bookmark').length === 0;
+                const kind = hasCharTag ? 'characters' : 'bookmarks';
                 const n = await importSabpXmlForBook(book.bookId, kind, xml);
                 showToast(n > 0 ? `Imported ${n} ${kind} from SABP XML` : 'No valid entries found in XML');
               } catch {

@@ -27,7 +27,60 @@ const MAX_JSON_BODY_BYTES = 256 * 1024;
 const MAX_BATCH_STMTS = 100;
 const MAX_MS_VALUE = 100_000_000_000;
 const MAX_BACKUP_ROWS = 2000;
+const MAX_SESSIONS_LIMIT = 500;
 const UTC_ISO_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?Z$/;
+
+function normalizeUtcIso(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  const ms = Date.parse(raw);
+  return Number.isFinite(ms) ? new Date(ms).toISOString() : null;
+}
+
+function maxIsoTimestamp(...candidates: Array<string | null | undefined>): string {
+  let bestMs = -Infinity;
+  let bestIso = '';
+  for (const raw of candidates) {
+    if (!raw) continue;
+    const ms = Date.parse(raw);
+    if (Number.isFinite(ms) && ms > bestMs) {
+      bestMs = ms;
+      bestIso = new Date(ms).toISOString();
+    }
+  }
+  return bestIso || new Date(0).toISOString();
+}
+
+async function readStreamTextLimited(
+  body: ReadableStream<Uint8Array> | null,
+  maxBytes: number
+): Promise<{ ok: true; text: string } | { ok: false; tooLarge: boolean }> {
+  if (!body) return { ok: false, tooLarge: false };
+  const reader = body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      if (!value) continue;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel().catch(() => {});
+        return { ok: false, tooLarge: true };
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const merged = new Uint8Array(total);
+  let offset = 0;
+  for (const ch of chunks) {
+    merged.set(ch, offset);
+    offset += ch.byteLength;
+  }
+  return { ok: true, text: new TextDecoder().decode(merged) };
+}
 const isoDateSchema = z
   .string()
   .min(20)
@@ -219,9 +272,27 @@ app.get('/api/metadata/search', async (c) => {
   if (!upstream || !upstream.ok) {
     return c.json({ source: 'openlibrary', docs: [] });
   }
-  const body = (await upstream.json()) as {
+  const upstreamLen = Number(upstream.headers.get('Content-Length') || '0');
+  if (Number.isFinite(upstreamLen) && upstreamLen > MAX_JSON_BODY_BYTES) {
+    await upstream.body?.cancel().catch(() => {});
+    return c.json({ error: 'Upstream metadata too large' }, 502);
+  }
+  const rawRes = await readStreamTextLimited(upstream.body, MAX_JSON_BODY_BYTES);
+  if (!rawRes.ok) {
+    return c.json({ error: rawRes.tooLarge ? 'Upstream metadata too large' : 'Invalid upstream metadata' }, 502);
+  }
+  let body: {
     docs?: Array<{ title?: string; author_name?: string[]; first_publish_year?: number; cover_i?: number; subject?: string[]; key?: string }>;
   };
+  try {
+    const parsed = JSON.parse(rawRes.text);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return c.json({ error: 'Invalid upstream metadata' }, 502);
+    }
+    body = parsed as typeof body;
+  } catch {
+    return c.json({ error: 'Invalid upstream metadata' }, 502);
+  }
   const docs = (body.docs || []).slice(0, 3).map((d) => ({
     title: d.title,
     author: d.author_name?.[0],
@@ -335,7 +406,7 @@ app.put('/v1/progress/:bookId', async (c) => {
       p.manualStatus ?? null,
       p.activeAudioLang ?? null,
       p.playbackSpeed,
-      p.updatedAt
+      normalizeUtcIso(p.updatedAt) ?? new Date(0).toISOString()
     )
     .run();
 
@@ -423,7 +494,7 @@ app.put('/v1/annotations/:bookId', async (c) => {
 
   const stmts: D1PreparedStatement[] = [];
   for (const b of parsed.data.bookmarks) {
-    const bmUpdatedAt = b.updatedAt ?? b.deletedAt ?? b.createdAt;
+    const bmUpdatedAt = maxIsoTimestamp(b.updatedAt, b.deletedAt, b.createdAt);
     stmts.push(
       c.env.DB.prepare(
         `INSERT INTO bookmarks (id, user_id, book_id, chapter_index, file_name, position_ms, label, note, quote_text, created_at, updated_at, deleted_at)
@@ -439,7 +510,13 @@ app.put('/v1/annotations/:bookId', async (c) => {
            deleted_at = excluded.deleted_at
          WHERE bookmarks.user_id = excluded.user_id
            AND bookmarks.book_id = excluded.book_id
-           AND COALESCE(bookmarks.updated_at, bookmarks.deleted_at, bookmarks.created_at) <= excluded.updated_at`
+           AND (
+             MAX(COALESCE(bookmarks.updated_at, ''), COALESCE(bookmarks.deleted_at, ''), COALESCE(bookmarks.created_at, '')) < excluded.updated_at
+             OR (
+               MAX(COALESCE(bookmarks.updated_at, ''), COALESCE(bookmarks.deleted_at, ''), COALESCE(bookmarks.created_at, '')) = excluded.updated_at
+               AND (excluded.deleted_at IS NOT NULL OR bookmarks.deleted_at IS NULL)
+             )
+           )`
       ).bind(
         b.id,
         userId,
@@ -450,13 +527,14 @@ app.put('/v1/annotations/:bookId', async (c) => {
         b.label,
         b.note,
         b.quoteText ?? null,
-        b.createdAt,
+        normalizeUtcIso(b.createdAt) ?? bmUpdatedAt,
         bmUpdatedAt,
-        b.deletedAt ?? null
+        normalizeUtcIso(b.deletedAt)
       )
     );
   }
   for (const ch of parsed.data.characters) {
+    const chUpdatedAt = maxIsoTimestamp(ch.updatedAt, ch.deletedAt);
     stmts.push(
       c.env.DB.prepare(
         `INSERT INTO characters (id, user_id, book_id, name, role_note, first_heard_chapter_index, first_heard_ms, series_tag, updated_at, deleted_at)
@@ -471,7 +549,13 @@ app.put('/v1/annotations/:bookId', async (c) => {
            deleted_at = excluded.deleted_at
          WHERE characters.user_id = excluded.user_id
            AND characters.book_id = excluded.book_id
-           AND characters.updated_at <= excluded.updated_at`
+           AND (
+             MAX(COALESCE(characters.updated_at, ''), COALESCE(characters.deleted_at, '')) < excluded.updated_at
+             OR (
+               MAX(COALESCE(characters.updated_at, ''), COALESCE(characters.deleted_at, '')) = excluded.updated_at
+               AND (excluded.deleted_at IS NOT NULL OR characters.deleted_at IS NULL)
+             )
+           )`
       ).bind(
         ch.id,
         userId,
@@ -481,8 +565,8 @@ app.put('/v1/annotations/:bookId', async (c) => {
         ch.firstHeardChapterIndex ?? null,
         ch.firstHeardMs ?? null,
         ch.seriesTag ?? null,
-        ch.updatedAt,
-        ch.deletedAt ?? null
+        chUpdatedAt,
+        normalizeUtcIso(ch.deletedAt)
       )
     );
   }
@@ -497,11 +581,12 @@ app.get('/v1/sessions', async (c) => {
   const { results } = await c.env.DB.prepare(
     `SELECT id, book_id AS bookId, day_iso AS dayIso, listened_ms AS listenedMs,
             saved_by_speed_ms AS savedBySpeedMs, saved_by_silence_ms AS savedBySilenceMs, updated_at AS updatedAt
-     FROM listening_sessions WHERE user_id = ? ORDER BY day_iso DESC LIMIT 500`
+     FROM listening_sessions WHERE user_id = ? ORDER BY day_iso DESC LIMIT ${MAX_SESSIONS_LIMIT + 1}`
   )
     .bind(userId)
     .all();
-  return c.json({ sessions: results });
+  const truncated = results.length > MAX_SESSIONS_LIMIT;
+  return c.json({ sessions: truncated ? results.slice(0, MAX_SESSIONS_LIMIT) : results, truncated });
 });
 
 app.put('/v1/sessions', async (c) => {
@@ -530,13 +615,14 @@ app.put('/v1/sessions', async (c) => {
 
 app.get('/v1/backup', async (c) => {
   const userId = c.get('userId');
+  const limitPlusOne = MAX_BACKUP_ROWS + 1;
   const [progress, bookmarks, characters, sessions] = await Promise.all([
     c.env.DB.prepare(
       `SELECT book_id AS bookId, source_kind AS sourceKind, file_fingerprint AS fileFingerprint,
               chapter_index AS chapterIndex, position_ms AS positionMs, duration_ms AS durationMs,
               total_chapters AS totalChapters, status, manual_status AS manualStatus,
               active_audio_lang AS activeAudioLang, playback_speed AS playbackSpeed, updated_at AS updatedAt
-       FROM book_progress WHERE user_id = ? ORDER BY updated_at DESC LIMIT ${MAX_BACKUP_ROWS}`
+       FROM book_progress WHERE user_id = ? ORDER BY updated_at DESC LIMIT ${limitPlusOne}`
     )
       .bind(userId)
       .all(),
@@ -544,7 +630,7 @@ app.get('/v1/backup', async (c) => {
       `SELECT id, book_id AS bookId, chapter_index AS chapterIndex, file_name AS fileName,
               position_ms AS positionMs, label, note, quote_text AS quoteText,
               created_at AS createdAt, updated_at AS updatedAt, deleted_at AS deletedAt
-       FROM bookmarks WHERE user_id = ? ORDER BY created_at DESC LIMIT ${MAX_BACKUP_ROWS}`
+       FROM bookmarks WHERE user_id = ? ORDER BY created_at DESC LIMIT ${limitPlusOne}`
     )
       .bind(userId)
       .all(),
@@ -552,26 +638,33 @@ app.get('/v1/backup', async (c) => {
       `SELECT id, book_id AS bookId, name, role_note AS roleNote,
               first_heard_chapter_index AS firstHeardChapterIndex, first_heard_ms AS firstHeardMs,
               series_tag AS seriesTag, updated_at AS updatedAt, deleted_at AS deletedAt
-       FROM characters WHERE user_id = ? ORDER BY updated_at DESC LIMIT ${MAX_BACKUP_ROWS}`
+       FROM characters WHERE user_id = ? ORDER BY updated_at DESC LIMIT ${limitPlusOne}`
     )
       .bind(userId)
       .all(),
     c.env.DB.prepare(
       `SELECT id, book_id AS bookId, day_iso AS dayIso, listened_ms AS listenedMs,
               saved_by_speed_ms AS savedBySpeedMs, saved_by_silence_ms AS savedBySilenceMs, updated_at AS updatedAt
-       FROM listening_sessions WHERE user_id = ? ORDER BY day_iso DESC LIMIT ${MAX_BACKUP_ROWS}`
+       FROM listening_sessions WHERE user_id = ? ORDER BY day_iso DESC LIMIT ${limitPlusOne}`
     )
       .bind(userId)
       .all()
   ]);
 
+  const truncated =
+    progress.results.length > MAX_BACKUP_ROWS ||
+    bookmarks.results.length > MAX_BACKUP_ROWS ||
+    characters.results.length > MAX_BACKUP_ROWS ||
+    sessions.results.length > MAX_BACKUP_ROWS;
+
   return c.json({
     schemaVersion: 3,
     exportedAt: new Date().toISOString(),
-    progress: progress.results,
-    bookmarks: bookmarks.results,
-    characters: characters.results,
-    listeningSessions: sessions.results,
+    truncated,
+    progress: progress.results.slice(0, MAX_BACKUP_ROWS),
+    bookmarks: bookmarks.results.slice(0, MAX_BACKUP_ROWS),
+    characters: characters.results.slice(0, MAX_BACKUP_ROWS),
+    listeningSessions: sessions.results.slice(0, MAX_BACKUP_ROWS),
     settings: {}
   });
 });
@@ -633,10 +726,12 @@ app.get('/v1/proxy', async (c) => {
   });
 
   if (upstream.status >= 300 && upstream.status < 400) {
+    await upstream.body?.cancel().catch(() => {});
     return c.json({ error: 'Upstream redirect blocked' }, 502);
   }
   const ct = upstream.headers.get('content-type');
   if (upstream.ok && !isAllowedAudioMime(ct)) {
+    await upstream.body?.cancel().catch(() => {});
     return c.json({ error: 'Disallowed upstream content type' }, 502);
   }
 

@@ -101,8 +101,8 @@ export function buildFallbackCoverSvg(title: string, author: string): string {
   const key = `${title}\u0000${author}`;
   const hit = svgCoverCache.get(key);
   if (hit) return hit;
-  const safeTitle = sliceGraphemes((title || 'Audiobook').replace(/[<>&"]/g, ''), 18);
-  const safeAuthor = sliceGraphemes((author || '').replace(/[<>&"]/g, ''), 24);
+  const safeTitle = sliceGraphemes((title || 'Audiobook').replace(/[\x00-\x08\x0B\x0C\x0E-\x1F<>&"]/g, ''), 18);
+  const safeAuthor = sliceGraphemes((author || '').replace(/[\x00-\x08\x0B\x0C\x0E-\x1F<>&"]/g, ''), 24);
   const hue = [...safeTitle].reduce((acc, ch) => acc + ch.charCodeAt(0), 0) % 36;
   const bg1 = `hsl(${18 + hue}, 32%, 24%)`;
   const bg2 = `hsl(${24 + hue}, 44%, 14%)`;

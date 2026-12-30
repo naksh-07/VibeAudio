@@ -57,7 +57,11 @@ class UsbBackupWorker(private val context: Context) {
         var copiedBytes = 0L
         var firstError: String? = null
 
-        fun mirrorDir(src: DocumentFile, dst: DocumentFile) {
+        val visitedDirs = mutableSetOf<String>()
+        val maxDepth = 12
+
+        fun mirrorDir(src: DocumentFile, dst: DocumentFile, depth: Int = 0) {
+            if (depth > maxDepth || !visitedDirs.add(src.uri.toString())) return
             val srcChildren = try { src.listFiles() } catch (_: Throwable) {
                 failed += 1
                 return
@@ -71,7 +75,7 @@ class UsbBackupWorker(private val context: Context) {
             for (child in srcChildren) {
                 if (cancelled.get()) return
                 val name = child.name ?: continue
-                if (name == "VibeAudioBackup" || name.endsWith(".va_part")) continue
+                if (name == "VibeAudioBackup" || name.endsWith(".va_part") || name.endsWith(".va_old")) continue
 
                 if (child.isDirectory) {
                     val existingSub = dstIndex[name]?.takeIf { it.isDirectory }
@@ -80,7 +84,7 @@ class UsbBackupWorker(private val context: Context) {
                         failed += 1
                         continue
                     }
-                    mirrorDir(child, sub)
+                    mirrorDir(child, sub, depth + 1)
                 } else if (child.isFile) {
                     val existing = dstIndex[name]
                     val srcLen = child.length()
@@ -159,16 +163,44 @@ class UsbBackupWorker(private val context: Context) {
                                     throw IllegalStateException("Cannot swap replacement for $name")
                                 }
                             } else {
-                                context.contentResolver.openInputStream(doc.uri)?.use { input ->
-                                    context.contentResolver.openOutputStream(existing.uri, "rwt")?.use { out ->
-                                        verified = input.copyTo(out)
-                                        out.flush()
-                                    } ?: throw IllegalStateException("Cannot overwrite existing backup for $name")
-                                } ?: throw IllegalStateException("Cannot reopen temp backup stream")
-                                if (verified != fileBytes) {
-                                    throw IllegalStateException("Overwrite backup size mismatch for $name")
+                                // Keep intact .va_part on failure; only delete after a verified write
+                                var fallbackCopyOk = false
+                                dst.findFile("$name.va_bak")?.delete()
+                                val origBackup = dst.createFile("application/octet-stream", "$name.va_bak")
+                                    ?: throw IllegalStateException("Cannot create rollback backup for $name")
+                                try {
+                                    var bakBytes = 0L
+                                    context.contentResolver.openInputStream(existing.uri)?.use { input ->
+                                        context.contentResolver.openOutputStream(origBackup.uri)?.use { out ->
+                                            bakBytes = input.copyTo(out); out.flush()
+                                        } ?: throw IllegalStateException("Cannot write rollback backup for $name")
+                                    } ?: throw IllegalStateException("Cannot read existing backup for $name")
+                                    if (existing.length() > 0L && bakBytes != existing.length()) {
+                                        throw IllegalStateException("Incomplete rollback backup for $name")
+                                    }
+                                    context.contentResolver.openInputStream(doc.uri)?.use { input ->
+                                        context.contentResolver.openOutputStream(existing.uri, "rwt")?.use { out ->
+                                            verified = input.copyTo(out)
+                                            out.flush()
+                                        } ?: throw IllegalStateException("Cannot overwrite existing backup for $name")
+                                    } ?: throw IllegalStateException("Cannot reopen temp backup stream")
+                                    if (verified != fileBytes) {
+                                        runCatching {
+                                            context.contentResolver.openInputStream(origBackup.uri)?.use { input ->
+                                                context.contentResolver.openOutputStream(existing.uri, "rwt")?.use { out ->
+                                                    input.copyTo(out); out.flush()
+                                                }
+                                            }
+                                        }
+                                        throw IllegalStateException("Overwrite backup size mismatch for $name")
+                                    }
+                                    fallbackCopyOk = true
+                                } finally {
+                                    if (fallbackCopyOk) {
+                                        runCatching { doc.delete() }
+                                    }
+                                    runCatching { origBackup.delete() }
                                 }
-                                runCatching { doc.delete() }
                             }
                         }
                         partDoc = null
@@ -176,7 +208,10 @@ class UsbBackupWorker(private val context: Context) {
                         copiedBytes += fileBytes
                         onProgress(copied, skipped, name, copiedBytes)
                     } catch (e: Throwable) {
-                        runCatching { partDoc?.delete() }
+                        // Preserve .va_part only when fully copied; remove incomplete/corrupt partials
+                        if (partDoc != null && partDoc.length() != srcLen) {
+                            runCatching { partDoc.delete() }
+                        }
                         failed += 1
                         if (firstError == null) firstError = "$name: ${e.message ?: "error"}"
                     }
@@ -184,11 +219,12 @@ class UsbBackupWorker(private val context: Context) {
             }
         }
 
-        mirrorDir(srcRoot, mirrorRoot)
+        mirrorDir(srcRoot, mirrorRoot, 0)
 
-        // Write latest scrubbed portable backup JSON snapshot safely via .va_part
+        // Write latest scrubbed portable backup JSON snapshot safely via .va_part + .va_old swap
         if (!cancelled.get() && !backupJson.isNullOrBlank()) {
             var jsonPart: DocumentFile? = null
+            var jsonWriteSucceeded = false
             try {
                 mirrorRoot.findFile("vibeaudio-backup.json.va_part")?.delete()
                 val jDoc = mirrorRoot.createFile("application/octet-stream", "vibeaudio-backup.json.va_part")
@@ -211,15 +247,57 @@ class UsbBackupWorker(private val context: Context) {
                             runCatching { jDoc.delete() }
                         }
                     } else {
-                        context.contentResolver.openOutputStream(existingJson.uri, "rwt")?.use {
-                            it.write(bytes); it.flush()
-                        } ?: throw IllegalStateException("Cannot overwrite backup.json")
-                        runCatching { jDoc.delete() }
+                        val oldJsonName = "vibeaudio-backup.json.va_old"
+                        mirrorRoot.findFile(oldJsonName)?.delete()
+                        val backedUpOld = runCatching { existingJson.renameTo(oldJsonName) }.getOrDefault(false)
+                        if (backedUpOld) {
+                            val renamed = runCatching { jDoc.renameTo("vibeaudio-backup.json") }.getOrDefault(false)
+                            if (renamed) {
+                                runCatching { existingJson.delete() }
+                            } else {
+                                runCatching { existingJson.renameTo("vibeaudio-backup.json") }
+                                throw IllegalStateException("Cannot swap replacement for backup.json")
+                            }
+                        } else {
+                            // Do not truncate existingJson directly; require a verified rollback copy first
+                            val oldCopy = mirrorRoot.createFile("application/octet-stream", oldJsonName)
+                                ?: throw IllegalStateException("Cannot create rollback copy for backup.json")
+                            try {
+                                var bakBytes = 0L
+                                context.contentResolver.openInputStream(existingJson.uri)?.use { input ->
+                                    context.contentResolver.openOutputStream(oldCopy.uri)?.use { out ->
+                                        bakBytes = input.copyTo(out); out.flush()
+                                    } ?: throw IllegalStateException("Cannot write rollback copy for backup.json")
+                                } ?: throw IllegalStateException("Cannot read existing backup.json")
+                                if (existingJson.length() > 0L && bakBytes != existingJson.length()) {
+                                    throw IllegalStateException("Incomplete rollback copy for backup.json")
+                                }
+                                context.contentResolver.openOutputStream(existingJson.uri, "rwt")?.use {
+                                    it.write(bytes); it.flush()
+                                } ?: throw IllegalStateException("Cannot overwrite backup.json")
+                                runCatching { jDoc.delete() }
+                            } catch (err: Throwable) {
+                                runCatching {
+                                    context.contentResolver.openInputStream(oldCopy.uri)?.use { input ->
+                                        context.contentResolver.openOutputStream(existingJson.uri, "rwt")?.use { out ->
+                                            input.copyTo(out); out.flush()
+                                        }
+                                    }
+                                }
+                                throw err
+                            } finally {
+                                runCatching { oldCopy.delete() }
+                            }
+                        }
                     }
+                    jsonWriteSucceeded = true
                     jsonPart = null
                 }
             } catch (e: Throwable) {
-                runCatching { jsonPart?.delete() }
+                val expectedJsonBytes = backupJson.toByteArray(Charsets.UTF_8).size.toLong()
+                if (!jsonWriteSucceeded && jsonPart != null && jsonPart.length() != expectedJsonBytes) {
+                    runCatching { jsonPart.delete() }
+                }
                 failed += 1
                 if (firstError == null) firstError = "backup.json: ${e.message ?: "error"}"
             }

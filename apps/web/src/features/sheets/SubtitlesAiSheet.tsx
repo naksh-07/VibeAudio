@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { findActiveCueIndex, formatSrt, formatTimecode, parseSrt, searchSpoilerFreeCues, type SubtitleCue } from '@vibeaudio/core';
+import { findActiveCueIndex, formatShortChapterLabel, formatTimecode, parseSrt, searchSpoilerFreeCues } from '@vibeaudio/core';
 import { Cpu, ShieldCheck, Sparkles, Square, Upload } from 'lucide-react';
 import { vibeAiAdapter, vibeToolsAdapter } from '../../adapters/capacitor-native-adapter.ts';
 import type { RagSearchHit } from '../../adapters/contracts.ts';
@@ -13,11 +13,11 @@ export function SubtitlesAiSheet() {
     positionMs,
     subtitleMap,
     offlineMap,
-    liveAiCues,
     aiRunning,
     aiStatusText,
     setLiveAiState,
     importSrtText,
+    openBook,
     seekTo,
     addBookmark,
     openSheet,
@@ -36,11 +36,7 @@ export function SubtitlesAiSheet() {
   const [ragHits, setRagHits] = useState<RagSearchHit[]>([]);
   const [ragLoading, setRagLoading] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
-  const liveCuesRef = useRef<SubtitleCue[]>(liveAiCues);
-
-  useEffect(() => {
-    liveCuesRef.current = liveAiCues;
-  }, [liveAiCues]);
+  const ragSeqRef = useRef(0);
 
   const key = currentBook ? `${currentBook.bookId}:${currentChapterIndex}` : '';
   const track = key ? subtitleMap[key] : undefined;
@@ -51,14 +47,25 @@ export function SubtitlesAiSheet() {
     : cues;
   const visibleCues = showAllCues ? filteredCues : filteredCues.slice(0, 120);
 
+  // Reset search & spoiler-guarded RAG state on book or chapter switch
+  useEffect(() => {
+    ragSeqRef.current += 1;
+    setRagAnswer('');
+    setRagHits([]);
+    setRagLoading(false);
+    setPrompt('');
+    setSearch('');
+    setShowAllCues(false);
+  }, [currentBook?.bookId, currentChapterIndex]);
+
   useEffect(() => {
     if (!currentBook) return;
     let cancelled = false;
-    // Restore cached native .srt if Dexie has none yet
+    // Restore cached native .srt silently if Dexie has none yet
     if (vibeAiAdapter.supported && cues.length === 0) {
       vibeAiAdapter.getCachedSrt(currentBook.bookId, currentChapterIndex).then((res) => {
         if (!cancelled && res.found && res.srt) {
-          importSrtText(currentBook.bookId, currentChapterIndex, res.srt, 'ai').catch(() => {});
+          importSrtText(currentBook.bookId, currentChapterIndex, res.srt, 'ai', true).catch(() => {});
         }
       });
     }
@@ -66,48 +73,6 @@ export function SubtitlesAiSheet() {
       cancelled = true;
     };
   }, [currentBook?.bookId, currentChapterIndex]);
-
-  useEffect(() => {
-    const unsubCue = vibeAiAdapter.onSubtitleCue((ev) => {
-      if (!currentBook || ev.bookId !== currentBook.bookId || ev.chapterIndex !== currentChapterIndex) return;
-      const incoming: SubtitleCue = {
-        index: ev.index,
-        startMs: ev.startMs,
-        endMs: ev.endMs,
-        text: ev.text,
-        lang: aiModel === 'indic-conformer-hi' ? 'hi' : aiModel === 'whisper-hinglish-int8' ? 'hinglish' : 'auto'
-      };
-      // Merge & dedupe within 1200ms so earlier cues are never overwritten
-      const prev = liveCuesRef.current;
-      const exists = prev.some((c) => Math.abs(c.startMs - incoming.startMs) < 1200);
-      const merged = (exists ? prev.map((c) => (Math.abs(c.startMs - incoming.startMs) < 1200 ? incoming : c)) : [...prev, incoming])
-        .sort((a, b) => a.startMs - b.startMs)
-        .map((c, idx) => ({ ...c, index: idx + 1 }));
-      liveCuesRef.current = merged;
-      setLiveAiState({ liveAiCues: merged });
-      importSrtText(
-        currentBook.bookId,
-        currentChapterIndex,
-        formatSrt(merged),
-        incoming.lang,
-        true
-      ).catch(() => {});
-    });
-    const unsubStatus = vibeAiAdapter.onSubtitleStatus((ev) => {
-      if (!currentBook || ev.bookId !== currentBook.bookId || ev.chapterIndex !== currentChapterIndex) return;
-      setLiveAiState({ aiStatusText: ev.message });
-      if (ev.status === 'done' && liveCuesRef.current.length > 0 && vibeAiAdapter.supported) {
-        vibeAiAdapter.indexBookCues(currentBook.bookId, currentChapterIndex, liveCuesRef.current).catch(() => {});
-      }
-      if (ev.status === 'done' || ev.status === 'error' || ev.status === 'paused') {
-        setLiveAiState({ aiRunning: false });
-      }
-    });
-    return () => {
-      unsubCue();
-      unsubStatus();
-    };
-  }, [currentBook?.bookId, currentChapterIndex, aiModel, importSrtText, setLiveAiState]);
 
   const resolvePlayableLocalUri = (): string | null => {
     if (!currentBook) return null;
@@ -135,7 +100,9 @@ export function SubtitlesAiSheet() {
       showToast('Download this chapter offline or open a local book first');
       return;
     }
-    liveCuesRef.current = [...cues];
+    const ch = currentBook.chapters[currentChapterIndex];
+    const off = offlineMap[`${currentBook.bookId}:${currentChapterIndex}`];
+    const chStartOffsetMs = off?.status === 'downloaded' ? 0 : (ch?.startMs ?? 0);
     setLiveAiState({ liveAiCues: [...cues], aiRunning: true, aiStatusText: 'Starting on-device sherpa-onnx...' });
     const res = await vibeAiAdapter.startLookaheadSubtitles({
       bookId: currentBook.bookId,
@@ -144,6 +111,7 @@ export function SubtitlesAiSheet() {
       lang: aiModel === 'indic-conformer-hi' ? 'hi' : 'auto',
       modelId: aiModel,
       startMs: positionMs,
+      chapterOffsetMs: chStartOffsetMs,
       lookaheadSec: 90
     });
     if (!res.ok) {
@@ -155,68 +123,78 @@ export function SubtitlesAiSheet() {
   const runAskBook = async (rawQuery: string) => {
     const q = rawQuery.trim();
     if (!currentBook || !q) return;
+    const seq = ++ragSeqRef.current;
+    const reqBookId = currentBook.bookId;
+    const reqChapterIdx = currentChapterIndex;
+    const reqPosMs = positionMs;
     setRagLoading(true);
     try {
       if (vibeAiAdapter.supported) {
         // Ensure current chapter cues are indexed before searching
         if (cues.length > 0) {
-          await vibeAiAdapter.indexBookCues(currentBook.bookId, currentChapterIndex, cues);
+          await vibeAiAdapter.indexBookCues(reqBookId, reqChapterIdx, cues);
         }
         const res = await vibeAiAdapter.querySpoilerFreeRag({
-          bookId: currentBook.bookId,
-          maxChapterIndex: currentChapterIndex,
-          maxPositionMs: positionMs,
+          bookId: reqBookId,
+          maxChapterIndex: reqChapterIdx,
+          maxPositionMs: reqPosMs,
           query: q,
           limit: 6
         });
+        if (ragSeqRef.current !== seq) return;
         setRagAnswer(res.answer);
         setRagHits(res.hits || []);
       } else {
         // Clean browser fallback strictly obeying `endMs <= positionMs` spoiler guard
-        const matched = searchSpoilerFreeCues(cues, positionMs, q, 6);
-        setRagHits(matched.map((m) => ({ chapterIndex: currentChapterIndex, startMs: m.startMs, endMs: m.endMs, text: m.text })));
+        const matched = searchSpoilerFreeCues(cues, reqPosMs, q, 6);
+        if (ragSeqRef.current !== seq) return;
+        setRagHits(matched.map((m) => ({ chapterIndex: reqChapterIdx, startMs: m.startMs, endMs: m.endMs, text: m.text })));
         setRagAnswer(
           cues.length === 0
             ? 'Import a .srt file first to search spoiler-free.'
             : matched.length
-              ? `Found ${matched.length} spoiler-free cue${matched.length === 1 ? '' : 's'} up to ${formatTimecode(positionMs)}.`
+              ? `Found ${matched.length} spoiler-free cue${matched.length === 1 ? '' : 's'} up to ${formatTimecode(reqPosMs)}.`
               : 'No matches found before your current position.'
         );
       }
+    } catch {
+      if (ragSeqRef.current === seq) showToast('Search failed — try again');
     } finally {
-      setRagLoading(false);
+      if (ragSeqRef.current === seq) setRagLoading(false);
     }
   };
 
   return (
     <div className="flex flex-col gap-3.5">
-      <div className="flex rounded-full bg-[var(--surface-sunken)] p-1" role="tablist" aria-label="Subtitles and AI tabs">
-        <button
-          type="button"
-          role="tab"
-          aria-selected={tab === 'transcript'}
-          onClick={() => setTab('transcript')}
-          className={`min-h-[44px] flex-1 rounded-full text-[12px] font-semibold transition ${
-            tab === 'transcript'
-              ? 'bg-[var(--surface-elevated)] text-[var(--ink-primary)] shadow-sm'
-              : 'text-[var(--ink-secondary)]'
-          }`}
-        >
-          Live Transcript (.srt)
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={tab === 'ai'}
-          onClick={() => setTab('ai')}
-          className={`min-h-[44px] flex-1 rounded-full text-[12px] font-semibold transition ${
-            tab === 'ai'
-              ? 'bg-[var(--surface-elevated)] text-[var(--ink-primary)] shadow-sm'
-              : 'text-[var(--ink-secondary)]'
-          }`}
-        >
-          Ask Book (No Spoilers)
-        </button>
+      <div className="sticky top-0 z-20 -mx-1 bg-[var(--surface-elevated)] px-1 pt-0.5 pb-2">
+        <div className="flex rounded-full bg-[var(--surface-sunken)] p-1" role="tablist" aria-label="Subtitles and AI tabs">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === 'transcript'}
+            onClick={() => setTab('transcript')}
+            className={`min-h-[44px] flex-1 rounded-full text-[12px] font-semibold transition ${
+              tab === 'transcript'
+                ? 'bg-[var(--surface-elevated)] text-[var(--ink-primary)] shadow-sm'
+                : 'text-[var(--ink-secondary)]'
+            }`}
+          >
+            Live Transcript (.srt)
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === 'ai'}
+            onClick={() => setTab('ai')}
+            className={`min-h-[44px] flex-1 rounded-full text-[12px] font-semibold transition ${
+              tab === 'ai'
+                ? 'bg-[var(--surface-elevated)] text-[var(--ink-primary)] shadow-sm'
+                : 'text-[var(--ink-secondary)]'
+            }`}
+          >
+            Ask Book (No Spoilers)
+          </button>
+        </div>
       </div>
 
       {tab === 'transcript' && (
@@ -241,12 +219,20 @@ export function SubtitlesAiSheet() {
                 onChange={async (e) => {
                   const file = e.target.files?.[0];
                   if (file && currentBook) {
-                    const txt = await file.text();
-                    const parsedCount = parseSrt(txt).length;
-                    if (parsedCount > 0) {
-                      await importSrtText(currentBook.bookId, currentChapterIndex, txt, 'auto');
+                    if (file.size > 5 * 1024 * 1024) {
+                      showToast('Subtitle file exceeds 5 MB safety limit');
                     } else {
-                      showToast('No valid subtitle cues found in file');
+                      try {
+                        const txt = await file.text();
+                        const parsedCount = parseSrt(txt).length;
+                        if (parsedCount > 0) {
+                          await importSrtText(currentBook.bookId, currentChapterIndex, txt, 'auto');
+                        } else {
+                          showToast('No valid subtitle cues found in file');
+                        }
+                      } catch {
+                        showToast('Could not read subtitle file');
+                      }
                     }
                   }
                   e.target.value = '';
@@ -281,7 +267,7 @@ export function SubtitlesAiSheet() {
                     onClick={() => setAiModel(m.id)}
                     className={`min-h-[44px] min-w-[48px] rounded-full px-3 text-[11.5px] font-semibold ${
                       aiModel === m.id
-                        ? 'bg-[var(--ink-primary)] text-[var(--canvas)]'
+                        ? 'bg-[var(--accent)] text-[var(--accent-ink)]'
                         : 'bg-[var(--surface-sunken)] text-[var(--ink-secondary)]'
                     }`}
                   >
@@ -319,13 +305,16 @@ export function SubtitlesAiSheet() {
                     showToast('Download this chapter offline or open a local file first');
                     return;
                   }
+                  const ch = currentBook.chapters[currentChapterIndex];
+                  const off = offlineMap[`${currentBook.bookId}:${currentChapterIndex}`];
                   const res = await vibeToolsAdapter.scheduleOvernightSrt({
                     bookId: currentBook.bookId,
                     chapterIndex: currentChapterIndex,
                     fileUri: localUri,
                     modelId: aiModel,
                     lang: aiModel === 'indic-conformer-hi' ? 'hi' : 'auto',
-                    maxSec: 900
+                    maxSec: 900,
+                    startOffsetMs: off?.status === 'downloaded' ? 0 : (ch?.startMs ?? 0)
                   });
                   showToast(res.ok ? 'Scheduled 15m chapter batch when charging' : res.reason || 'Schedule failed');
                 }}
@@ -420,7 +409,7 @@ export function SubtitlesAiSheet() {
         <div className="flex flex-col gap-3">
           <div className="inline-flex w-fit items-center gap-1.5 rounded-full bg-[var(--success-soft)] px-3 py-1 text-[11.5px] font-semibold text-[var(--success)]">
             <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
-            Spoiler-guarded up to Ch {currentChapterIndex + 1} · {formatTimecode(positionMs)}
+            Spoiler-guarded up to {formatShortChapterLabel(currentBook?.chapters[currentChapterIndex]?.name, currentChapterIndex)} · {formatTimecode(positionMs)}
           </div>
 
           <div className="flex flex-wrap gap-1.5">
@@ -471,11 +460,13 @@ export function SubtitlesAiSheet() {
                 <button
                   key={`${hit.chapterIndex}-${hit.startMs}-${idx}`}
                   type="button"
-                  onClick={() => seekTo(hit.startMs, false)}
+                  onClick={() => {
+                    if (currentBook) openBook(currentBook, hit.chapterIndex, true, hit.startMs);
+                  }}
                   className="paper-card flex flex-col gap-1 rounded-[16px] p-3.5 text-left transition active:scale-[0.99]"
                 >
                   <span className="font-mono-num text-[11px] font-semibold text-[var(--accent)]">
-                    Ch {hit.chapterIndex + 1} · {formatTimecode(hit.startMs)}
+                    {formatShortChapterLabel(currentBook?.chapters[hit.chapterIndex]?.name, hit.chapterIndex)} · {formatTimecode(hit.startMs)}
                   </span>
                   <span className="font-display text-[15px] leading-[1.35] text-[var(--ink-primary)]">
                     {hit.text}

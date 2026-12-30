@@ -52,7 +52,8 @@ class SafLibraryPlugin : Plugin() {
                 for (perm in context.contentResolver.persistedUriPermissions) {
                     if (!perm.isReadPermission || perm.uri.authority != uri.authority) continue
                     val treeId = runCatching { DocumentsContract.getTreeDocumentId(perm.uri) }.getOrNull() ?: continue
-                    if (docId == treeId || docId.startsWith("$treeId/")) {
+                    val prefix = if (treeId.endsWith(":")) treeId else "$treeId/"
+                    if (docId == treeId || docId.startsWith(prefix)) {
                         val nestedUri = DocumentsContract.buildDocumentUriUsingTree(perm.uri, docId)
                         DocumentFile.fromTreeUri(context, nestedUri)?.let { doc ->
                             if (doc.isDirectory) return doc
@@ -197,10 +198,26 @@ class SafLibraryPlugin : Plugin() {
     @PluginMethod
     fun fingerprintFile(call: PluginCall) {
         val uriStr = call.getString("uri") ?: return call.reject("Missing uri")
-        val sizeBytes = call.getLong("sizeBytes", 0L) ?: 0L
-        val durationMs = call.getLong("durationMs", 0L) ?: 0L
+        val rawSizeBytes = call.optLongSafe("sizeBytes", 0L)
+        val rawDurationMs = call.optLongSafe("durationMs", 0L)
         ioScope.launch {
-            val fp = computeFileFingerprint(Uri.parse(uriStr), sizeBytes, durationMs)
+            val uri = Uri.parse(uriStr)
+            var sizeBytes = rawSizeBytes
+            var durationMs = rawDurationMs
+            if (sizeBytes <= 0L) {
+                sizeBytes = runCatching { DocumentFile.fromSingleUri(context, uri)?.length() ?: 0L }.getOrDefault(0L)
+            }
+            if (durationMs <= 0L) {
+                val retriever = MediaMetadataRetriever()
+                try {
+                    retriever.setDataSource(context, uri)
+                    durationMs = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+                } catch (_: Throwable) {
+                } finally {
+                    runCatching { retriever.release() }
+                }
+            }
+            val fp = computeFileFingerprint(uri, sizeBytes, durationMs)
             call.resolve(JSObject().put("fingerprint", fp))
         }
     }
@@ -234,15 +251,66 @@ class SafLibraryPlugin : Plugin() {
                 val dir = resolveFolderDocument(folderUriStr)
                 if (dir == null || !dir.isDirectory) false
                 else {
-                    val target = dir.findFile(filename) ?: dir.createFile(mimeForSidecar(filename), filename)
-                    if (target == null) false
-                    else {
-                        val stream = context.contentResolver.openOutputStream(target.uri, "wt")
-                        if (stream == null) false
-                        else {
-                            stream.use { out -> out.write(content.toByteArray(Charsets.UTF_8)) }
-                            true
+                    val bytes = content.toByteArray(Charsets.UTF_8)
+                    val tmpName = "$filename.va_tmp"
+                    val oldName = "$filename.va_old"
+                    dir.findFile(tmpName)?.delete()
+                    val existing = dir.findFile(filename)
+                    val tmpDoc = dir.createFile("application/octet-stream", tmpName)
+                    if (tmpDoc == null) {
+                        false
+                    } else {
+                        var success = false
+                        try {
+                            val tmpStream = context.contentResolver.openOutputStream(tmpDoc.uri)
+                                ?: throw IllegalStateException("Cannot open temp sidecar stream")
+                            tmpStream.use { out ->
+                                out.write(bytes)
+                                out.flush()
+                            }
+                            if (existing == null) {
+                                if (runCatching { tmpDoc.renameTo(filename) }.getOrDefault(false)) {
+                                    success = true
+                                } else {
+                                    val target = dir.createFile(mimeForSidecar(filename), filename)
+                                        ?: throw IllegalStateException("Cannot create sidecar file")
+                                    val outStream = context.contentResolver.openOutputStream(target.uri)
+                                        ?: throw IllegalStateException("Cannot open sidecar stream")
+                                    outStream.use { out ->
+                                        out.write(bytes)
+                                        out.flush()
+                                    }
+                                    runCatching { tmpDoc.delete() }
+                                    success = true
+                                }
+                            } else {
+                                dir.findFile(oldName)?.delete()
+                                val backedUp = runCatching { existing.renameTo(oldName) }.getOrDefault(false)
+                                if (backedUp) {
+                                    if (runCatching { tmpDoc.renameTo(filename) }.getOrDefault(false)) {
+                                        runCatching { existing.delete() }
+                                        success = true
+                                    } else {
+                                        runCatching { existing.renameTo(filename) }
+                                        success = false
+                                    }
+                                } else {
+                                    val outStream = context.contentResolver.openOutputStream(existing.uri, "rwt")
+                                        ?: throw IllegalStateException("Cannot overwrite sidecar stream")
+                                    outStream.use { out ->
+                                        out.write(bytes)
+                                        out.flush()
+                                    }
+                                    runCatching { tmpDoc.delete() }
+                                    success = true
+                                }
+                            }
+                        } finally {
+                            if (!success) {
+                                runCatching { tmpDoc.delete() }
+                            }
                         }
+                        success
                     }
                 }
             } catch (_: Throwable) {
@@ -387,9 +455,14 @@ class SafLibraryPlugin : Plugin() {
                         if (!seen.add(canon.name)) return@forEach
                         try {
                             val head = canon.inputStream().use { inp ->
-                                val buf = ByteArray(1024)
-                                val n = inp.read(buf)
-                                if (n > 0) String(buf, 0, n, Charsets.UTF_8) else ""
+                                val buf = ByteArray(16 * 1024)
+                                var total = 0
+                                while (total < buf.size) {
+                                    val n = inp.read(buf, total, buf.size - total)
+                                    if (n <= 0) break
+                                    total += n
+                                }
+                                if (total > 0) String(buf, 0, total, Charsets.UTF_8) else ""
                             }
                             fun pick(key: String): String {
                                 val m = Regex("\"$key\"\\s*:\\s*\"([^\"]{0,160})\"").find(head)
@@ -493,7 +566,7 @@ class SafLibraryPlugin : Plugin() {
         var firstDurationMs = 0L
         val slug = folderTitle.lowercase(Locale.ROOT).replace(Regex("[^a-z0-9]+"), "-").trim('-').take(32).ifEmpty { "book" }
         val titleHash = MessageDigest.getInstance("SHA-256")
-            .digest(folderTitle.toByteArray(Charsets.UTF_8))
+            .digest("$folderUri|$folderTitle".toByteArray(Charsets.UTF_8))
             .take(4)
             .joinToString("") { "%02x".format(it) }
         val bookId = "local_${slug}_${titleHash}_${sorted.size}"
@@ -553,6 +626,7 @@ class SafLibraryPlugin : Plugin() {
                 put("url", file.uri.toString())
                 put("sourceUri", file.name ?: cleanName)
                 put("sizeBytes", file.length())
+                if (idx == 0 && firstDurationMs > 0L) put("durationMs", firstDurationMs)
                 put("mimeType", file.type ?: "audio/mpeg")
                 put("sourceBadge", (file.name ?: "").substringAfterLast('.', "").uppercase(Locale.ROOT))
             })

@@ -94,7 +94,8 @@ object SafeUriResolver {
             } catch (_: Throwable) {
                 return@any false
             }
-            docId == treeId || docId.startsWith("$treeId/")
+            val prefix = if (treeId.endsWith(":")) treeId else "$treeId/"
+            docId == treeId || docId.startsWith(prefix)
         }
     }
 
@@ -111,6 +112,7 @@ object SafeUriResolver {
         } catch (_: Throwable) {
             return srcTreeUri == dstTreeUri
         }
-        return dstId == srcId || dstId.startsWith("$srcId/")
+        val prefix = if (srcId.endsWith(":")) srcId else "$srcId/"
+        return dstId == srcId || dstId.startsWith(prefix)
     }
 }

@@ -6,10 +6,12 @@ import {
   READOUT_MODES_ORDER,
   computeAutoRewindMs,
   computeTimeSavedMs,
+  compareProgressFreshness,
   createDefaultBookRules,
   deriveBookStatus,
   formatProgressReadout,
   formatShortChapterLabel,
+  formatSrt,
   isPlayableAudioUrl,
   matchChapterNumber,
   mergeProgress,
@@ -93,6 +95,8 @@ interface SleepState {
 }
 
 interface AutoRewindFeedback {
+  bookId: string;
+  chapterIndex: number;
   rewindSec: number;
   pauseGapMin: number;
   previousPosMs: number;
@@ -113,6 +117,7 @@ interface VibeStoreState {
   sheetSubTab: string | null;
   activeBookDetailId: string | null;
   editingBookmarkId: string | null;
+  editingBookmarkBookId: string | null;
   toastMessage: string | null;
   toastAction: ToastAction | null;
 
@@ -170,8 +175,8 @@ interface VibeStoreState {
   openSheet(sheet: Exclude<SheetKind, null>, subTab?: string): void;
   closeSheet(): void;
   openBookDetails(bookId: string): void;
-  openBookmarkEditor(bookmarkId: string | null): void;
-  openQuoteCard(bookmarkId: string | null): void;
+  openBookmarkEditor(bookmarkId: string | null, bookId?: string | null): void;
+  openQuoteCard(bookmarkId: string | null, bookId?: string | null): void;
   setControlsLocked(locked: boolean): void;
   cycleReadoutMode(): void;
   setSubtitleOverlayOpen(open: boolean): void;
@@ -231,7 +236,7 @@ interface VibeStoreState {
   deleteOfflineBook(bookId: string): Promise<void>;
 
   setStoragePrefs(partial: { autoDeleteFinished?: boolean; cacheCapGb?: number }): Promise<void>;
-  syncWithCloud(): Promise<void>;
+  syncWithCloud(force?: boolean): Promise<void>;
 }
 
 const engine: AudioEngineAdapter = createAudioEngine();
@@ -248,9 +253,13 @@ let lastRepeatBookId = '';
 let loadedTrackKey = '';
 let initPromise: Promise<void> | null = null;
 let openSeq = 0;
+let langSwitchSeq = 0;
 let webOutroSkippedKey = '';
 let syncAuthBlocked = false;
 let lastSyncAttemptMs = 0;
+const aiCuesBuffer = new Map<string, SubtitleCue[]>();
+let aiUnsubCues: (() => void) | null = null;
+let aiUnsubStatus: (() => void) | null = null;
 let userEditedMetaMap: Record<string, string[]> = {};
 const activeBlobUrls = new Map<string, string>();
 const blobUrlToMarker = new Map<string, string>();
@@ -282,6 +291,18 @@ async function pushAllBookAnnotations(bookId: string): Promise<void> {
 }
 
 function resetModuleRuntime() {
+  if (sleepInterval !== null) {
+    window.clearInterval(sleepInterval);
+    sleepInterval = null;
+  }
+  if (toastTimer !== null) {
+    window.clearTimeout(toastTimer);
+    toastTimer = null;
+  }
+  if (autoRewindClearTimer !== null) {
+    window.clearTimeout(autoRewindClearTimer);
+    autoRewindClearTimer = null;
+  }
   sessionAccumMs = 0;
   lastSavedProgressMs = 0;
   bookRepeatDone = 0;
@@ -509,6 +530,7 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
   sheetSubTab: null,
   activeBookDetailId: null,
   editingBookmarkId: null,
+  editingBookmarkBookId: null,
   toastMessage: null,
   toastAction: null,
 
@@ -720,6 +742,31 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
     engine.subscribe((snap) => {
       const state = get();
       const now = Date.now();
+      const curTrackKey = state.currentBook ? `${state.currentBook.bookId}:${state.currentChapterIndex}` : '';
+      const snapExt = snap as typeof snap & { bookId?: string; chapterIndex?: number };
+      const snapTrackKey =
+        snapExt.bookId !== undefined && snapExt.chapterIndex !== undefined
+          ? `${snapExt.bookId}:${snapExt.chapterIndex}`
+          : '';
+      const trackMatches =
+        (Boolean(loadedTrackKey) &&
+          loadedTrackKey === curTrackKey &&
+          (!snapTrackKey || snapTrackKey === curTrackKey)) ||
+        (!loadedTrackKey && Boolean(snapTrackKey) && snapTrackKey === curTrackKey);
+
+      if (trackMatches && !loadedTrackKey && snapTrackKey) {
+        loadedTrackKey = snapTrackKey;
+      }
+
+      if (snap.error && (!snapTrackKey || snapTrackKey === curTrackKey)) {
+        state.showToast(snap.error);
+      }
+
+      if (!trackMatches) {
+        lastTickMs = now;
+        return;
+      }
+
       if (snap.isPlaying && state.currentBook) {
         const dt = Math.min(2500, Math.max(0, now - lastTickMs));
         sessionAccumMs += dt;
@@ -771,20 +818,16 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
         }
       }
 
-      if (snap.error) {
-        state.showToast(snap.error);
-      }
-
+      const nextDur = snap.durationMs > 0 ? snap.durationMs : state.durationMs;
       set({
         isPlaying: snap.isPlaying,
         isBuffering: snap.isBuffering,
         positionMs: snap.positionMs,
-        durationMs: snap.durationMs || state.durationMs
+        durationMs: nextDur
       });
 
-      // Persist progress periodically (~5s), guarded by loadedTrackKey so old ticks never stamp onto a new book
-      const curTrackKey = state.currentBook ? `${state.currentBook.bookId}:${state.currentChapterIndex}` : '';
-      if (state.currentBook && (!loadedTrackKey || loadedTrackKey === curTrackKey) && (now - lastSavedProgressMs > 5000 || (!snap.isPlaying && state.isPlaying))) {
+      // Persist progress periodically (~5s), guarded by trackMatches so old ticks never stamp onto a new book
+      if (state.currentBook && (now - lastSavedProgressMs > 5000 || (!snap.isPlaying && state.isPlaying))) {
         lastSavedProgressMs = now;
         const prev = state.progressMap[state.currentBook.bookId];
         const totalChapters = state.currentBook.chapters.length || state.currentBook.totalChapters || 1;
@@ -794,14 +837,14 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
           fileFingerprint: state.currentBook.fileFingerprint ?? prev?.fileFingerprint,
           chapterIndex: state.currentChapterIndex,
           positionMs: Math.round(snap.positionMs),
-          durationMs: Math.round(snap.durationMs || state.durationMs),
+          durationMs: Math.round(nextDur),
           totalChapters,
           manualStatus: prev?.manualStatus ?? null,
           activeAudioLang: prev?.activeAudioLang,
           status: deriveBookStatus({
             chapterIndex: state.currentChapterIndex,
             positionMs: snap.positionMs,
-            durationMs: snap.durationMs || state.durationMs,
+            durationMs: nextDur,
             totalChapters,
             manualStatus: prev?.manualStatus ?? null
           }),
@@ -812,7 +855,10 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
         set((s) => ({ progressMap: { ...s.progressMap, [nextProg.bookId]: nextProg } }));
         if (!syncAuthBlocked && (nextProg.sourceKind === 'cloud' || nextProg.positionMs > 5000)) {
           pushProgressToCloud(nextProg).then((r) => {
-            if (r.status === 401 || r.status === 403) syncAuthBlocked = true;
+            if (r.status === 401 || r.status === 403) {
+              syncAuthBlocked = true;
+              set({ syncStatus: 'error' });
+            }
           }).catch(() => {});
         }
         if (isAndroidNative() && engine instanceof NativeMedia3AudioEngine) {
@@ -820,7 +866,7 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
           const remainingText = formatProgressReadout({
             mode: state.readoutMode,
             positionMs: snap.positionMs,
-            durationMs: snap.durationMs || state.durationMs,
+            durationMs: nextDur,
             chapterIndex: state.currentChapterIndex,
             totalChapters,
             playbackSpeed: state.playbackSpeed
@@ -832,7 +878,7 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
             chapterName: formatShortChapterLabel(ch?.name, state.currentChapterIndex),
             coverUrl: state.currentBook.cover,
             isPlaying: snap.isPlaying,
-            progressRatio: snap.durationMs > 0 ? Math.min(1, snap.positionMs / snap.durationMs) : 0,
+            progressRatio: nextDur > 0 ? Math.min(1, snap.positionMs / nextDur) : 0,
             remainingText
           }).catch(() => {});
         }
@@ -842,32 +888,42 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
     engine.onChapterEnded(() => {
       const state = get();
       const rules = state.currentBook ? state.bookRulesMap[state.currentBook.bookId] : undefined;
-      if (state.autoDeleteFinished && state.currentBook && rules?.repeatMode !== 'file' && rules?.repeatMode !== 'book') {
-        const bookId = state.currentBook.bookId;
-        const chIdx = state.currentChapterIndex;
-        const key = `${bookId}:${chIdx}`;
-        const curUrl = state.currentBook.chapters[chIdx]?.url;
-        const usedElsewhere = state.currentBook.chapters.some(
-          (c, i) => i !== chIdx && c.url === curUrl
-        );
-        const hasBookmarkOnCh = (state.bookmarksMap[bookId] || []).some(
-          (b) => !b.deletedAt && b.chapterIndex === chIdx
-        );
-        if (!usedElsewhere && !hasBookmarkOnCh && state.offlineMap[key]?.status === 'downloaded') {
-          void (async () => {
-            if (isAndroidNative()) {
-              const del = await VibeDownloader.deleteChapterFile({ bookId, chapterIndex: chIdx }).catch(() => ({ deleted: false }));
-              if (!del?.deleted) return;
-            }
-            await db.offlineChapters.delete([bookId, chIdx]).catch(() => {});
-            set((st) => {
-              const nextMap = { ...st.offlineMap };
-              delete nextMap[key];
-              return { offlineMap: nextMap };
-            });
-          })();
-        }
-      }
+      const finishedBookId = state.currentBook?.bookId;
+      const finishedChIdx = state.currentChapterIndex;
+      const finishedChUrl = state.currentBook?.chapters[finishedChIdx]?.url;
+      const finishedUsedElsewhere = Boolean(
+        state.currentBook?.chapters.some((c, i) => i !== finishedChIdx && c.url === finishedChUrl)
+      );
+      const finishedHasBookmark = Boolean(
+        finishedBookId && (state.bookmarksMap[finishedBookId] || []).some(
+          (b) => !b.deletedAt && b.chapterIndex === finishedChIdx
+        )
+      );
+      const shouldAutoDelete =
+        Boolean(state.autoDeleteFinished && finishedBookId) &&
+        rules?.repeatMode !== 'file' &&
+        rules?.repeatMode !== 'book' &&
+        !finishedUsedElsewhere &&
+        !finishedHasBookmark &&
+        state.offlineMap[`${finishedBookId}:${finishedChIdx}`]?.status === 'downloaded';
+
+      const deleteFinishedOffline = () => {
+        if (!shouldAutoDelete || !finishedBookId) return;
+        const key = `${finishedBookId}:${finishedChIdx}`;
+        void (async () => {
+          if (isAndroidNative()) {
+            const del = await VibeDownloader.deleteChapterFile({ bookId: finishedBookId, chapterIndex: finishedChIdx }).catch(() => ({ deleted: false }));
+            if (!del?.deleted) return;
+          }
+          await db.offlineChapters.delete([finishedBookId, finishedChIdx]).catch(() => {});
+          set((st) => {
+            const nextMap = { ...st.offlineMap };
+            delete nextMap[key];
+            return { offlineMap: nextMap };
+          });
+        })();
+      };
+
       if (state.sleep.active && state.sleep.mode === 'end_of_chapter') {
         state.cancelSleepTimer();
         engine.pause().catch(() => {});
@@ -881,7 +937,9 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
         return;
       }
       if (state.currentChapterIndex + 1 < state.currentBook.chapters.length) {
-        state.changeChapter(state.currentChapterIndex + 1, true).catch(() => {});
+        state.changeChapter(state.currentChapterIndex + 1, true)
+          .then(() => deleteFinishedOffline())
+          .catch(() => {});
       } else if (rules?.repeatMode === 'book') {
         const limit = rules.repeatCount ?? 0;
         if (lastRepeatBookId !== state.currentBook.bookId) {
@@ -902,20 +960,40 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
           state.showToast(`Completed ${limit} book repeat${limit === 1 ? '' : 's'}`);
         }
       } else if (state.queueBookIds.length > 0 && rules?.endOfBookAction !== 'library') {
-        const nextId = state.queueBookIds[0];
-        const nextBook = [...state.localBooks, ...state.catalog].find((b) => b.bookId === nextId);
+        const eobAction = rules?.endOfBookAction ?? 'autoplay_preserve_dsp';
+        const auto = eobAction === 'autoplay_next' || eobAction === 'autoplay_preserve_dsp';
+        const allAvailable = [...state.localBooks, ...state.catalog];
+        let nextBook: AudiobookItem | undefined;
+        for (const qId of state.queueBookIds) {
+          const found = allAvailable.find((b) => b.bookId === qId);
+          if (found) {
+            nextBook = found;
+            state.removeFromQueue(qId);
+            break;
+          }
+          // Prune missing queued book IDs so the queue doesn't stall permanently
+          state.removeFromQueue(qId);
+        }
         if (nextBook) {
-          state.removeFromQueue(nextId);
-          const auto = rules?.endOfBookAction === 'autoplay_next' || rules?.endOfBookAction === 'autoplay_preserve_dsp';
-          state.openBook(nextBook, 0, auto).catch(() => {});
+          state.openBook(nextBook, 0, auto)
+            .then(() => deleteFinishedOffline())
+            .catch(() => {});
           state.showToast(
-            rules?.endOfBookAction === 'autoplay_preserve_dsp'
+            eobAction === 'autoplay_preserve_dsp'
               ? `Playing "${nextBook.title}" (DSP preserved)`
               : `Switched to queued "${nextBook.title}"`
           );
+        } else {
+          engine.pause().catch(() => {});
+          deleteFinishedOffline();
         }
       } else if (rules?.endOfBookAction === 'library') {
+        engine.pause().catch(() => {});
+        deleteFinishedOffline();
         set({ playerOpen: false, activeTab: 'library' });
+      } else {
+        engine.pause().catch(() => {});
+        deleteFinishedOffline();
       }
     });
 
@@ -963,6 +1041,24 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
               graceUntilMs: null
             }
           });
+          if (sleepInterval !== null) {
+            window.clearInterval(sleepInterval);
+            sleepInterval = null;
+          }
+          if (ev.mode === 'minutes' && ev.endsAtMs > 0) {
+            sleepInterval = window.setInterval(() => {
+              const s = get();
+              if (!s.sleep.active || s.sleep.mode !== 'minutes' || !s.sleep.endsAtMs) {
+                if (sleepInterval !== null) {
+                  window.clearInterval(sleepInterval);
+                  sleepInterval = null;
+                }
+                return;
+              }
+              const rem = Math.max(0, Math.ceil((s.sleep.endsAtMs - Date.now()) / 1000));
+              set((st) => ({ sleep: { ...st.sleep, remainingSec: rem } }));
+            }, 1000);
+          }
         }
       });
       engine.onPlaybackError((message) => {
@@ -971,14 +1067,20 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
       engine.onShakeDetected(() => {
         get().showToast('Shake detected — sleep timer reset (+15m)');
       });
-      engine.onAutoRewindApplied((rewindMs, pauseGapMs) => {
+      engine.onAutoRewindApplied((arg1: number | { rewindMs: number; pauseGapMs?: number; previousPosMs?: number }, pauseGapArg?: number, prevPosArg?: number) => {
         const s = get();
+        const rewindMs = typeof arg1 === 'object' ? arg1.rewindMs : arg1;
+        const pauseGapMs = typeof arg1 === 'object' ? (arg1.pauseGapMs ?? 0) : (pauseGapArg ?? 0);
+        const nativePrevPos = typeof arg1 === 'object' ? arg1.previousPosMs : prevPosArg;
+        if (!rewindMs || rewindMs <= 0 || !s.currentBook) return;
         const rewindSec = Math.max(1, Math.round(rewindMs / 1000));
         const pauseGapMin = Math.max(0, Math.round(pauseGapMs / 60000));
         const feedback: AutoRewindFeedback = {
+          bookId: s.currentBook.bookId,
+          chapterIndex: s.currentChapterIndex,
           rewindSec,
           pauseGapMin,
-          previousPosMs: s.positionMs + rewindMs,
+          previousPosMs: typeof nativePrevPos === 'number' ? nativePrevPos : s.positionMs + rewindMs,
           expiresAtMs: Date.now() + 8000
         };
         set({ lastAutoRewindFeedback: feedback });
@@ -1044,10 +1146,74 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
       }
     }
 
+    // Background AI subtitle listeners so closing SubtitlesAiSheet never drops cues or strands aiRunning
+    if (!aiUnsubCues) {
+      aiUnsubCues = vibeAiAdapter.onSubtitleCue((ev) => {
+        const st = get();
+        const key = `${ev.bookId}:${ev.chapterIndex}`;
+        const existingTrack = st.subtitleMap[key];
+        const isCurrent = st.currentBook?.bookId === ev.bookId && st.currentChapterIndex === ev.chapterIndex;
+        const lang = existingTrack?.lang || 'auto';
+        const incoming: SubtitleCue = {
+          index: ev.index,
+          startMs: ev.startMs,
+          endMs: ev.endMs,
+          text: ev.text,
+          lang
+        };
+        const buffered = aiCuesBuffer.get(key);
+        const base =
+          buffered && buffered.length >= (existingTrack?.cues.length ?? 0)
+            ? buffered
+            : isCurrent && st.liveAiCues.length >= (existingTrack?.cues.length ?? 0)
+              ? st.liveAiCues
+              : (existingTrack?.cues ?? []);
+        const exists = base.some((c) => Math.abs(c.startMs - incoming.startMs) < 1200);
+        const merged = (exists
+          ? base.map((c) => (Math.abs(c.startMs - incoming.startMs) < 1200 ? incoming : c))
+          : [...base, incoming]
+        )
+          .sort((a, b) => a.startMs - b.startMs)
+          .map((c, idx) => ({ ...c, index: idx + 1 }));
+        aiCuesBuffer.set(key, merged);
+        if (isCurrent) {
+          set({ liveAiCues: merged });
+        }
+        get().importSrtText(ev.bookId, ev.chapterIndex, formatSrt(merged), lang, true).catch(() => {});
+      });
+    }
+    if (!aiUnsubStatus) {
+      aiUnsubStatus = vibeAiAdapter.onSubtitleStatus((ev) => {
+        const st = get();
+        const isCurrent = st.currentBook?.bookId === ev.bookId && st.currentChapterIndex === ev.chapterIndex;
+        if (ev.status === 'done') {
+          const key = `${ev.bookId}:${ev.chapterIndex}`;
+          const cuesToIndex = isCurrent && st.liveAiCues.length > 0
+            ? st.liveAiCues
+            : (st.subtitleMap[key]?.cues ?? []);
+          if (cuesToIndex.length > 0 && vibeAiAdapter.supported) {
+            vibeAiAdapter.indexBookCues(ev.bookId, ev.chapterIndex, cuesToIndex).catch(() => {});
+          }
+        }
+        if (isCurrent) {
+          if (ev.status === 'done' || ev.status === 'error' || ev.status === 'paused') {
+            aiCuesBuffer.delete(`${ev.bookId}:${ev.chapterIndex}`);
+          }
+          set({
+            aiStatusText: ev.message,
+            ...(ev.status === 'done' || ev.status === 'error' || ev.status === 'paused' ? { aiRunning: false } : {})
+          });
+        } else if (ev.status === 'done' || ev.status === 'error' || ev.status === 'paused') {
+          aiCuesBuffer.delete(`${ev.bookId}:${ev.chapterIndex}`);
+        }
+      });
+    }
+
     get().refreshCatalog(false).catch(() => {});
     get().syncWithCloud().catch(() => {});
     })().catch((err) => {
       initPromise = null;
+      get().showToast(err instanceof Error ? `Init failed: ${err.message}` : 'Failed to load local library');
       throw err;
     });
     return initPromise;
@@ -1128,6 +1294,18 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
     savedSubs.forEach((s) => { subtitleMap[s.key] = s; });
     const offlineMap: Record<string, OfflineChapterState> = {};
     savedOffline.forEach((o) => { offlineMap[`${o.bookId}:${o.chapterIndex}`] = o; });
+    const lastBookId = await getSetting<string>('lastBookId', '');
+    const allKnown = [...savedLocalBooks, ...get().catalog];
+    const prevCur = get().currentBook;
+    const targetBookId = lastBookId && (!prevCur || !allKnown.some((b) => b.bookId === prevCur.bookId))
+      ? lastBookId
+      : prevCur?.bookId || lastBookId;
+    const matchedBook = targetBookId ? allKnown.find((b) => b.bookId === targetBookId) || null : null;
+    const savedLastProg = matchedBook ? progressMap[matchedBook.bookId] : undefined;
+    const nextChapterIndex = matchedBook ? (savedLastProg?.chapterIndex ?? 0) : get().currentChapterIndex;
+    const nextPositionMs = matchedBook ? (savedLastProg?.positionMs ?? 0) : get().positionMs;
+    const nextDurationMs = matchedBook ? (savedLastProg?.durationMs ?? matchedBook.chapters[nextChapterIndex]?.durationMs ?? 0) : get().durationMs;
+    const nextPlaybackSpeed = matchedBook ? (savedLastProg?.playbackSpeed ?? get().playbackSpeed) : get().playbackSpeed;
     set({
       themePreference: themePref,
       resolvedTheme,
@@ -1147,7 +1325,16 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
       bookRulesMap,
       subtitleMap,
       historyStack: savedHistory,
-      offlineMap
+      offlineMap,
+      ...(matchedBook
+        ? {
+            currentBook: matchedBook,
+            currentChapterIndex: nextChapterIndex,
+            positionMs: nextPositionMs,
+            durationMs: nextDurationMs,
+            playbackSpeed: nextPlaybackSpeed
+          }
+        : {})
     });
     await engine.applyEffects(mergedEffects);
   },
@@ -1205,19 +1392,29 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
   },
 
   closeSheet() {
-    set({ activeSheet: null, sheetSubTab: null, editingBookmarkId: null });
+    set({ activeSheet: null, sheetSubTab: null, editingBookmarkId: null, editingBookmarkBookId: null });
   },
 
   openBookDetails(bookId) {
     set({ activeBookDetailId: bookId, activeSheet: 'details', sheetSubTab: null });
   },
 
-  openBookmarkEditor(bookmarkId) {
-    set({ editingBookmarkId: bookmarkId, activeSheet: 'mark', sheetSubTab: 'bookmark' });
+  openBookmarkEditor(bookmarkId, bookId) {
+    set({
+      editingBookmarkId: bookmarkId,
+      editingBookmarkBookId: bookId ?? get().currentBook?.bookId ?? null,
+      activeSheet: 'mark',
+      sheetSubTab: 'bookmark'
+    });
   },
 
-  openQuoteCard(bookmarkId) {
-    set({ editingBookmarkId: bookmarkId, activeSheet: 'mark', sheetSubTab: 'quote' });
+  openQuoteCard(bookmarkId, bookId) {
+    set({
+      editingBookmarkId: bookmarkId,
+      editingBookmarkBookId: bookId ?? get().currentBook?.bookId ?? null,
+      activeSheet: 'mark',
+      sheetSubTab: 'quote'
+    });
   },
 
   setControlsLocked(locked) {
@@ -1269,6 +1466,9 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
         if (!prev) return item;
         const edited = new Set(userEditedMetaMap[item.bookId] || []);
         const useUpstream = force || !(prev.chapters?.length);
+        const mergedChapters = useUpstream && item.chapters?.length ? item.chapters : (prev.chapters?.length ? prev.chapters : item.chapters);
+        const mergedChaptersHi = useUpstream && item.chaptersHi?.length ? item.chaptersHi : (prev.chaptersHi?.length ? prev.chaptersHi : item.chaptersHi);
+        const mergedChaptersEn = useUpstream && item.chaptersEn?.length ? item.chaptersEn : (prev.chaptersEn?.length ? prev.chaptersEn : item.chaptersEn);
         return {
           ...item,
           title: edited.has('title') ? prev.title : item.title,
@@ -1277,10 +1477,10 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
           description: edited.has('description') ? prev.description : (item.description ?? prev.description),
           narrator: edited.has('narrator') ? prev.narrator : (prev.narrator ?? item.narrator),
           series: edited.has('series') ? prev.series : (prev.series ?? item.series),
-          chapters: useUpstream && item.chapters?.length ? item.chapters : (prev.chapters?.length ? prev.chapters : item.chapters),
-          chaptersEn: useUpstream && item.chaptersEn?.length ? item.chaptersEn : (prev.chaptersEn?.length ? prev.chaptersEn : item.chaptersEn),
-          chaptersHi: prev.chaptersHi?.length ? prev.chaptersHi : item.chaptersHi,
-          totalChapters: (prev.chapters?.length || item.totalChapters)
+          chapters: mergedChapters,
+          chaptersEn: mergedChaptersEn,
+          chaptersHi: mergedChaptersHi,
+          totalChapters: mergedChapters.length || item.totalChapters
         };
       });
       await db.catalog.bulkPut(mergedCatalog.map((b) => ({ ...b, cachedAt: nowIso })));
@@ -1301,6 +1501,13 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
 
   async openBook(book, chapterIndex, autoPlay = true, overrideStartMs) {
     const seq = ++openSeq;
+    const prevLoadedTrackKey = loadedTrackKey;
+    loadedTrackKey = '__loading__';
+    const restoreLoadedKey = () => {
+      if (openSeq === seq && loadedTrackKey === '__loading__') {
+        loadedTrackKey = prevLoadedTrackKey;
+      }
+    };
     let resolvedBook = book;
 
     // Self-heal previously cached Dexie catalog books that may still contain relative/unhosted URLs
@@ -1328,6 +1535,7 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
         const cleanChapters = normalizeChapterList(detail.chapters);
         const cleanChaptersEn = normalizeChapterList(detail.chapters_en);
         if (cleanChapters.length === 0 && cleanChaptersEn.length === 0) {
+          restoreLoadedKey();
           get().showToast('No direct audio chapters (YouTube-only book skipped)');
           return;
         }
@@ -1347,13 +1555,17 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
           get().showToast('Hindi stream unavailable — playing English Full-Cast');
         }
       } catch {
-        if (openSeq === seq) get().showToast('Failed to load chapter list (check connection)');
+        if (openSeq === seq) {
+          restoreLoadedKey();
+          get().showToast('Failed to load chapter list (check connection)');
+        }
         return;
       }
     }
 
     if (openSeq !== seq) return;
     if (!resolvedBook.chapters.length) {
+      restoreLoadedKey();
       get().showToast('No playable chapters in this book');
       return;
     }
@@ -1370,8 +1582,12 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
         ? (saved?.positionMs ?? 0)
         : 0;
     const ch = resolvedBook.chapters[targetIdx];
-    const rawIntroMs = overrideStartMs === undefined && chapterIndex !== undefined ? rules.skipIntroSec * 1000 : 0;
-    const safeIntroMs = ch.durationMs && ch.durationMs > 1000 ? Math.min(rawIntroMs, ch.durationMs - 1000) : rawIntroMs;
+    const rawIntroMs = overrideStartMs === undefined && baseStartMs === 0 ? rules.skipIntroSec * 1000 : 0;
+    const safeIntroMs = ch.durationMs && ch.durationMs > 1000
+      ? Math.min(rawIntroMs, ch.durationMs - 1000)
+      : ch.durationMs && ch.durationMs > 0
+        ? 0
+        : rawIntroMs;
     const startMs = Math.max(baseStartMs, safeIntroMs);
     const speed = saved?.playbackSpeed ?? get().playbackSpeed ?? 1;
 
@@ -1397,6 +1613,10 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
       bookRepeatDone = 0;
     }
     webOutroSkippedKey = '';
+    if (autoRewindClearTimer !== null) {
+      window.clearTimeout(autoRewindClearTimer);
+      autoRewindClearTimer = null;
+    }
     if (switchedTrack && get().aiRunning) {
       vibeAiAdapter.stopLookaheadSubtitles().catch(() => {});
     }
@@ -1409,6 +1629,7 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
       playbackSpeed: speed,
       ambientGlow: ambient,
       playerOpen: true,
+      lastAutoRewindFeedback: null,
       ...(switchedTrack ? { liveAiCues: [], aiRunning: false, aiStatusText: '' } : {})
     });
 
@@ -1416,29 +1637,38 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
 
     const pitch = semitonesToPitchRatio(get().effects.pitchSemitones);
     if (openSeq !== seq) return;
-    await engine.setSpeed(speed, pitch);
-    if (openSeq !== seq) return;
-    if (engine.setBookRules) await engine.setBookRules(rules);
-    if (openSeq !== seq) return;
-    await engine.loadAndPlay(
-      {
-        bookId: resolvedBook.bookId,
-        title: resolvedBook.title,
-        author: resolvedBook.author,
-        chapterName: ch.name,
-        chapterIndex: targetIdx,
-        totalChapters: resolvedBook.chapters.length,
-        coverUrl: resolvedBook.cover,
-        url: playUrl,
-        startOffsetMs: ch.startMs,
-        durationMs: ch.durationMs,
-        isLocal: resolvedBook.sourceKind === 'local' || off?.status === 'downloaded'
-      },
-      startMs,
-      autoPlay
-    );
-    if (openSeq === seq) {
-      loadedTrackKey = `${resolvedBook.bookId}:${targetIdx}`;
+    try {
+      await engine.setSpeed(speed, pitch);
+      if (openSeq !== seq) return;
+      if (engine.setBookRules) await engine.setBookRules(rules);
+      if (openSeq !== seq) return;
+      const clipChapter = Boolean(resolvedBook.chapters.some((c) => (c.startMs ?? 0) > 0 && c.url === ch.url));
+      await engine.loadAndPlay(
+        {
+          bookId: resolvedBook.bookId,
+          title: resolvedBook.title,
+          author: resolvedBook.author,
+          chapterName: ch.name,
+          chapterIndex: targetIdx,
+          totalChapters: resolvedBook.chapters.length,
+          coverUrl: resolvedBook.cover,
+          url: playUrl,
+          startOffsetMs: ch.startMs,
+          durationMs: ch.durationMs,
+          isLocal: resolvedBook.sourceKind === 'local' || off?.status === 'downloaded',
+          clipChapter
+        } as Parameters<AudioEngineAdapter['loadAndPlay']>[0],
+        startMs,
+        autoPlay
+      );
+      if (openSeq === seq) {
+        loadedTrackKey = `${resolvedBook.bookId}:${targetIdx}`;
+      }
+    } catch (err) {
+      if (openSeq === seq && loadedTrackKey === '__loading__') {
+        loadedTrackKey = '';
+      }
+      get().showToast(err instanceof Error ? `Playback error: ${err.message}` : 'Unable to start playback');
     }
   },
 
@@ -1455,6 +1685,7 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
   },
 
   async switchAudioLanguage(lang) {
+    const mySeq = ++langSwitchSeq;
     const s = get();
     const book = s.currentBook;
     if (!book) return;
@@ -1467,6 +1698,7 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
     const chNum = matchChapterNumber(curChName) ?? 1;
     const matchedIdx = targetList.findIndex((c) => matchChapterNumber(c.name) === chNum);
     const nextIdx = matchedIdx >= 0 ? matchedIdx : Math.min(s.currentChapterIndex, targetList.length - 1);
+    const nextDur = targetList[nextIdx]?.durationMs ?? 0;
     const swapped: AudiobookItem = {
       ...book,
       chapters: targetList,
@@ -1475,13 +1707,42 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
       totalChapters: targetList.length
     };
     const prevProg = s.progressMap[book.bookId];
-    if (prevProg) {
-      const updatedProg: BookProgress = { ...prevProg, activeAudioLang: lang, chapterIndex: nextIdx, updatedAt: new Date().toISOString() };
-      await db.progress.put(updatedProg);
-      set((st) => ({ progressMap: { ...st.progressMap, [book.bookId]: updatedProg } }));
-    }
+    const updatedProg: BookProgress = prevProg
+      ? {
+          ...prevProg,
+          activeAudioLang: lang,
+          chapterIndex: nextIdx,
+          positionMs: 0,
+          durationMs: nextDur,
+          totalChapters: targetList.length,
+          updatedAt: new Date().toISOString()
+        }
+      : {
+          bookId: book.bookId,
+          sourceKind: book.sourceKind,
+          fileFingerprint: book.fileFingerprint,
+          chapterIndex: nextIdx,
+          positionMs: 0,
+          durationMs: nextDur,
+          totalChapters: targetList.length,
+          manualStatus: null,
+          activeAudioLang: lang,
+          status: deriveBookStatus({ chapterIndex: nextIdx, positionMs: 0, durationMs: nextDur, totalChapters: targetList.length }),
+          playbackSpeed: s.playbackSpeed,
+          updatedAt: new Date().toISOString()
+        };
+    await db.progress.put(updatedProg);
+    set((st) => ({ progressMap: { ...st.progressMap, [book.bookId]: updatedProg } }));
+    const seqBeforeOpen = openSeq;
     await s.openBook(swapped, nextIdx, s.isPlaying, 0);
-    s.showToast(`Audio switched to ${lang === 'hi' ? 'Hindi' : 'English'} · Ch ${chNum}`);
+    if (
+      langSwitchSeq === mySeq &&
+      openSeq === seqBeforeOpen + 1 &&
+      get().currentBook?.bookId === book.bookId &&
+      get().currentChapterIndex === nextIdx
+    ) {
+      get().showToast(`Audio switched to ${lang === 'hi' ? 'Hindi' : 'English'} · Ch ${chNum}`);
+    }
   },
 
   async togglePlayPause() {
@@ -1509,6 +1770,8 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
           await engine.seekTo(nextPos);
           set({
             lastAutoRewindFeedback: {
+              bookId: s.currentBook.bookId,
+              chapterIndex: s.currentChapterIndex,
               rewindSec: Math.round(rewindMs / 1000),
               pauseGapMin: Math.round(gap / 60000),
               previousPosMs: prevPos,
@@ -1540,7 +1803,7 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
         reason: 'seek'
       });
       set({ historyStack: nextStack, lastUndoAvailable: nextStack[0] || null });
-      db.history.put(nextStack[0]).catch(() => {});
+      if (nextStack[0]) db.history.put(nextStack[0]).then(() => pruneHistoryTable()).catch(() => {});
     }
     if (s.currentBook) {
       const prev = s.progressMap[s.currentBook.bookId];
@@ -1552,36 +1815,11 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
         positionMs: clampedMs,
         progressMap: nextProg ? { ...st.progressMap, [nextProg.bookId]: nextProg } : st.progressMap
       }));
-      // Cold-launched paused state: prepare track paused at target timestamp instead of dropping seekTo
+      // Cold-launched paused state: delegate to openBook so ABS token, speed, rules & openSeq apply cleanly
       const expectedKey = `${s.currentBook.bookId}:${s.currentChapterIndex}`;
       if (isAndroidNative() && (loadedTrackKey !== expectedKey || !s.currentBook.chapters.length)) {
-        if (!s.currentBook.chapters.length && s.currentBook.sourceKind === 'cloud' && s.currentBook.dataPath) {
-          await s.openBook(s.currentBook, s.currentChapterIndex, false, clampedMs);
-          return;
-        }
-        const ch = s.currentBook.chapters[s.currentChapterIndex];
-        const off = s.offlineMap[expectedKey];
-        if (ch) {
-          await engine.loadAndPlay(
-            {
-              bookId: s.currentBook.bookId,
-              title: s.currentBook.title,
-              author: s.currentBook.author,
-              chapterName: ch.name,
-              chapterIndex: s.currentChapterIndex,
-              totalChapters: s.currentBook.chapters.length,
-              coverUrl: s.currentBook.cover,
-              url: off?.status === 'downloaded' && off.localUri ? off.localUri : ch.url,
-              startOffsetMs: ch.startMs,
-              durationMs: ch.durationMs,
-              isLocal: s.currentBook.sourceKind === 'local' || off?.status === 'downloaded'
-            },
-            clampedMs,
-            false
-          );
-          loadedTrackKey = expectedKey;
-          return;
-        }
+        await s.openBook(s.currentBook, s.currentChapterIndex, false, clampedMs);
+        return;
       }
     }
     await engine.seekTo(clampedMs);
@@ -1624,7 +1862,7 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
       reason: 'chapter'
     });
     set({ historyStack: nextStack, lastUndoAvailable: nextStack[0] || null });
-    db.history.put(nextStack[0]).catch(() => {});
+    if (nextStack[0]) db.history.put(nextStack[0]).then(() => pruneHistoryTable()).catch(() => {});
     await s.openBook(s.currentBook, nextIndex, autoPlay);
   },
 
@@ -1651,6 +1889,11 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
   async undoAutoRewind() {
     const fb = get().lastAutoRewindFeedback;
     if (!fb) return;
+    const cur = get();
+    if (cur.currentBook?.bookId !== fb.bookId || cur.currentChapterIndex !== fb.chapterIndex) {
+      set({ lastAutoRewindFeedback: null });
+      return;
+    }
     set({ lastAutoRewindFeedback: null });
     get().clearToast();
     await engine.seekTo(fb.previousPosMs);
@@ -1714,9 +1957,8 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
     if (typeof partial.denoiseMode === 'string' && isAndroidNative()) {
       const res = await vibeAiAdapter.setDenoiseMode(next.denoiseMode);
       if (!res.ok && next.denoiseMode !== 'off') {
-        const reverted: AudioEffectsConfig = { ...next, denoiseMode: 'off' };
-        set({ effects: reverted });
-        await setSetting('audioEffects', reverted);
+        set((st) => ({ effects: { ...st.effects, denoiseMode: 'off' } }));
+        await setSetting('audioEffects', { ...get().effects, denoiseMode: 'off' });
         get().showToast(res.reason || 'Download GTCRN Denoiser in Model Packs first');
       }
     }
@@ -1848,69 +2090,102 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
     if (!s.currentBook) return null;
     const ch = s.currentBook.chapters[s.currentChapterIndex];
     const targetMs = typeof overridePositionMs === 'number' ? Math.max(0, Math.round(overridePositionMs)) : Math.round(s.positionMs);
-    const bm: BookmarkItem = {
-      id: `bm_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    const nowMs = Date.now();
+    const nowIso = new Date(nowMs).toISOString();
+    const finalLabel = label?.trim() || `${formatShortChapterLabel(ch?.name, s.currentChapterIndex)} mark`;
+    // Prevent rapid double-tap duplicates
+    const existingList = s.bookmarksMap[s.currentBook.bookId] || [];
+    const rapidDup = existingList.find(
+      (b) =>
+        !b.deletedAt &&
+        b.chapterIndex === s.currentChapterIndex &&
+        b.label === finalLabel &&
+        Math.abs(b.positionMs - targetMs) < 1000 &&
+        nowMs - (Date.parse(b.createdAt) || 0) < 1500
+    );
+    if (rapidDup) return rapidDup;
+    const bm = {
+      id: `bm_${nowMs}_${Math.random().toString(36).slice(2, 6)}`,
       bookId: s.currentBook.bookId,
       chapterIndex: s.currentChapterIndex,
       fileName: ch?.sourceUri || ch?.name,
       positionMs: targetMs,
-      label: label?.trim() || `${formatShortChapterLabel(ch?.name, s.currentChapterIndex)} mark`,
+      label: finalLabel,
       note: note.trim(),
       quoteText: quoteText?.trim() || undefined,
-      createdAt: new Date().toISOString(),
+      createdAt: nowIso,
+      updatedAt: nowIso,
       deletedAt: null
-    };
+    } as BookmarkItem & { updatedAt: string };
     await db.bookmarks.put(bm);
-    const list = [...(s.bookmarksMap[bm.bookId] || []), bm];
-    set((st) => ({ bookmarksMap: { ...st.bookmarksMap, [bm.bookId]: list } }));
+    set((st) => {
+      const cur = st.bookmarksMap[bm.bookId] || [];
+      if (cur.some((x) => x.id === bm.id)) return {};
+      return { bookmarksMap: { ...st.bookmarksMap, [bm.bookId]: [...cur, bm] } };
+    });
     pushAllBookAnnotations(bm.bookId).catch(() => {});
     s.showToast('Bookmark saved', {
       label: 'Edit',
-      onClick: () => get().openBookmarkEditor(bm.id)
+      onClick: () => get().openBookmarkEditor(bm.id, bm.bookId)
     });
     return bm;
   },
 
   async updateBookmark(bookId, id, partial) {
-    const s = get();
     const nowIso = new Date().toISOString();
-    const list = (s.bookmarksMap[bookId] || []).map((b) => (b.id === id ? { ...b, ...partial, updatedAt: nowIso } : b));
-    const updated = list.find((b) => b.id === id);
+    const existing = await db.bookmarks.get(id);
+    const localMatch = (get().bookmarksMap[bookId] || []).find((b) => b.id === id);
+    const baseBm = existing ?? localMatch;
+    const updated = baseBm
+      ? ({ ...baseBm, ...partial, updatedAt: nowIso } as BookmarkItem & { updatedAt: string })
+      : undefined;
     if (updated) await db.bookmarks.put(updated);
-    set((st) => ({ bookmarksMap: { ...st.bookmarksMap, [bookId]: list } }));
+    set((st) => {
+      const cur = st.bookmarksMap[bookId] || [];
+      const next = cur.map((b) => (b.id === id ? { ...b, ...partial, updatedAt: nowIso } : b));
+      return { bookmarksMap: { ...st.bookmarksMap, [bookId]: next } };
+    });
     pushAllBookAnnotations(bookId).catch(() => {});
   },
 
   async deleteBookmark(bookId, id) {
-    const s = get();
     const allRows = await db.bookmarks.where('bookId').equals(bookId).toArray();
     const target = allRows.find((b) => b.id === id);
     const nowIso = new Date().toISOString();
     if (target) {
-      const tombstone: BookmarkItem = { ...target, deletedAt: nowIso };
+      const tombstone = { ...target, deletedAt: nowIso, updatedAt: nowIso } as BookmarkItem & { updatedAt: string };
       await db.bookmarks.put(tombstone);
       const nextWithTombstone = allRows.map((b) => (b.id === id ? tombstone : b));
       pushAnnotationsToCloud(bookId, nextWithTombstone, await db.characters.where('bookId').equals(bookId).toArray()).catch(() => {});
     }
-    const nextList = (s.bookmarksMap[bookId] || []).filter((b) => b.id !== id);
-    set((st) => ({ bookmarksMap: { ...st.bookmarksMap, [bookId]: nextList } }));
+    set((st) => ({
+      bookmarksMap: {
+        ...st.bookmarksMap,
+        [bookId]: (st.bookmarksMap[bookId] || []).filter((b) => b.id !== id)
+      }
+    }));
   },
 
   async addCharacter(bookId, name, roleNote, firstHeardMs) {
     const trimmed = name.trim();
     if (!trimmed) return;
+    const nowIso = new Date().toISOString();
+    const stNow = get();
     const entry: CharacterEntry = {
       id: `ch_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
       bookId,
       name: trimmed,
       roleNote: roleNote.trim(),
-      firstHeardChapterIndex: get().currentBook?.bookId === bookId ? get().currentChapterIndex : undefined,
-      firstHeardMs: firstHeardMs ?? (get().currentBook?.bookId === bookId ? Math.round(get().positionMs) : undefined),
-      updatedAt: new Date().toISOString()
+      firstHeardChapterIndex: stNow.currentBook?.bookId === bookId ? stNow.currentChapterIndex : undefined,
+      firstHeardMs: firstHeardMs ?? (stNow.currentBook?.bookId === bookId ? Math.round(stNow.positionMs) : undefined),
+      updatedAt: nowIso
     };
     await db.characters.put(entry);
-    const list = [...(get().charactersMap[bookId] || []), entry];
-    set((st) => ({ charactersMap: { ...st.charactersMap, [bookId]: list } }));
+    set((st) => {
+      const cur = st.charactersMap[bookId] || [];
+      if (cur.some((x) => x.id === entry.id)) return {};
+      return { charactersMap: { ...st.charactersMap, [bookId]: [...cur, entry] } };
+    });
     pushAllBookAnnotations(bookId).catch(() => {});
   },
 
@@ -1935,27 +2210,36 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
   async importCharactersFromBook(sourceBookId, targetBookId) {
     const src = get().charactersMap[sourceBookId] || [];
     const existingNames = new Set((get().charactersMap[targetBookId] || []).map((c) => c.name.toLowerCase()));
+    const nowIso = new Date().toISOString();
     let count = 0;
     const additions: CharacterEntry[] = [];
     for (const c of src) {
       if (existingNames.has(c.name.toLowerCase())) continue;
+      existingNames.add(c.name.toLowerCase());
       const cloned: CharacterEntry = {
         ...c,
-        id: `ch_imp_${Date.now()}_${count}`,
+        id: `ch_imp_${Date.now()}_${count}_${Math.random().toString(36).slice(2, 5)}`,
         bookId: targetBookId,
-        updatedAt: new Date().toISOString()
+        deletedAt: null,
+        updatedAt: nowIso
       };
-      await db.characters.put(cloned);
       additions.push(cloned);
       count += 1;
     }
     if (count > 0) {
-      set((s) => ({
-        charactersMap: {
-          ...s.charactersMap,
-          [targetBookId]: [...(s.charactersMap[targetBookId] || []), ...additions]
-        }
-      }));
+      await db.characters.bulkPut(additions);
+      set((s) => {
+        const cur = s.charactersMap[targetBookId] || [];
+        const existingIds = new Set(cur.map((x) => x.id));
+        const uniqueAdds = additions.filter((a) => !existingIds.has(a.id));
+        return {
+          charactersMap: {
+            ...s.charactersMap,
+            [targetBookId]: [...cur, ...uniqueAdds]
+          }
+        };
+      });
+      pushAllBookAnnotations(targetBookId).catch(() => {});
       get().showToast(`Imported ${count} characters`);
     } else {
       get().showToast('No new characters to import');
@@ -1980,7 +2264,10 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
       updatedAt: new Date().toISOString()
     };
     await db.subtitles.put(record);
-    set((s) => ({ subtitleMap: { ...s.subtitleMap, [key]: record }, subtitleOverlayOpen: true }));
+    set((s) => ({
+      subtitleMap: { ...s.subtitleMap, [key]: record },
+      ...(silent ? {} : { subtitleOverlayOpen: true })
+    }));
     if (!silent && isAndroidNative()) {
       vibeAiAdapter.indexBookCues(bookId, chapterIndex, cues).catch(() => {});
     }
@@ -2013,27 +2300,56 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
   },
 
   async importSabpXmlForBook(bookId, kind, xml) {
+    const book = [...get().localBooks, ...get().catalog].find((b) => b.bookId === bookId);
+    const nowIso = new Date().toISOString();
     if (kind === 'bookmarks') {
-      const parsed = parseSabpBookmarksXml(xml, bookId);
+      const parseFn = parseSabpBookmarksXml as (
+        xml: string,
+        bookId: string,
+        chapters?: AudiobookItem['chapters']
+      ) => BookmarkItem[];
+      const parsed = parseFn(xml, bookId, book?.chapters).map((bm) => {
+        let chIdx = bm.chapterIndex;
+        if (chIdx === 0 && bm.fileName && book?.chapters.length) {
+          const needle = bm.fileName.toLowerCase();
+          const idx = book.chapters.findIndex(
+            (c) =>
+              (c.name && c.name.toLowerCase() === needle) ||
+              (c.sourceUri && decodeURIComponent(c.sourceUri).toLowerCase().endsWith(needle))
+          );
+          if (idx >= 0) chIdx = idx;
+        }
+        return { ...bm, chapterIndex: chIdx, updatedAt: nowIso };
+      });
       if (!parsed.length) return 0;
       await db.bookmarks.bulkPut(parsed);
-      set((s) => ({
-        bookmarksMap: {
-          ...s.bookmarksMap,
-          [bookId]: [...(s.bookmarksMap[bookId] || []), ...parsed]
-        }
-      }));
+      set((s) => {
+        const byId = new Map((s.bookmarksMap[bookId] || []).map((b) => [b.id, b]));
+        for (const p of parsed) byId.set(p.id, p);
+        return {
+          bookmarksMap: {
+            ...s.bookmarksMap,
+            [bookId]: Array.from(byId.values())
+          }
+        };
+      });
+      pushAllBookAnnotations(bookId).catch(() => {});
       return parsed.length;
     }
-    const parsed = parseSabpCharactersXml(xml, bookId);
+    const parsed = parseSabpCharactersXml(xml, bookId).map((c) => ({ ...c, updatedAt: nowIso }));
     if (!parsed.length) return 0;
     await db.characters.bulkPut(parsed);
-    set((s) => ({
-      charactersMap: {
-        ...s.charactersMap,
-        [bookId]: [...(s.charactersMap[bookId] || []), ...parsed]
-      }
-    }));
+    set((s) => {
+      const byId = new Map((s.charactersMap[bookId] || []).map((c) => [c.id, c]));
+      for (const p of parsed) byId.set(p.id, p);
+      return {
+        charactersMap: {
+          ...s.charactersMap,
+          [bookId]: Array.from(byId.values())
+        }
+      };
+    });
+    pushAllBookAnnotations(bookId).catch(() => {});
     return parsed.length;
   },
 
@@ -2056,15 +2372,6 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
       get().showToast('Skipped: file is still used by active/remaining chapters');
       return 0;
     }
-    const bookmarkedSet = new Set(
-      (get().bookmarksMap[bookId] || [])
-        .map((b) => {
-          const chName = book?.chapters[b.chapterIndex]?.sourceUri;
-          return [b.fileName, chName].filter(Boolean) as string[];
-        })
-        .flat()
-        .map((n) => n.toLowerCase())
-    );
     const getDecodedBasename = (rawUri: string): string => {
       try {
         const decoded = decodeURIComponent(rawUri);
@@ -2074,18 +2381,65 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
         return (rawUri.split(/[/:]/).pop() || rawUri).toLowerCase();
       }
     };
+    const activeBookmarks = (get().bookmarksMap[bookId] || []).filter((b) => !b.deletedAt);
+    const bookmarkedChapterIndices = new Set(activeBookmarks.map((b) => b.chapterIndex));
+    const bookmarkedSet = new Set<string>();
+    for (const b of activeBookmarks) {
+      const ch = book?.chapters[b.chapterIndex];
+      for (const raw of [b.fileName, ch?.sourceUri, ch?.url]) {
+        if (!raw) continue;
+        const base = getDecodedBasename(raw);
+        bookmarkedSet.add(base);
+        bookmarkedSet.add(base.replace(/\.[a-z0-9]+$/i, ''));
+      }
+    }
     const safeUris = includeBookmarked
       ? uniqueUris
       : uniqueUris.filter((u) => {
           const base = getDecodedBasename(u);
           const baseNoExt = base.replace(/\.[a-z0-9]+$/i, '');
-          return !bookmarkedSet.has(base) && !bookmarkedSet.has(baseNoExt);
+          if (bookmarkedSet.has(base) || bookmarkedSet.has(baseNoExt)) return false;
+          const matchingChapter = book?.chapters.find((c) => c.url === u || c.sourceUri === u);
+          if (matchingChapter && bookmarkedChapterIndices.has(matchingChapter.index)) return false;
+          return true;
         });
     if (safeUris.length === 0) {
       get().showToast('All candidate files have bookmarks (protected)');
       return 0;
     }
     const count = await localLib.deleteFinishedFiles(safeUris, includeBookmarked);
+    if (count > 0 && book) {
+      const deletedSet = new Set(safeUris);
+      const remaining = book.chapters
+        .filter((c) => !deletedSet.has(c.url))
+        .map((c, idx) => ({ ...c, index: idx }));
+      if (remaining.length > 0 && remaining.length < book.chapters.length) {
+        const updatedBook: AudiobookItem = { ...book, chapters: remaining, totalChapters: remaining.length };
+        set((st) => {
+          const isActiveBook = st.currentBook?.bookId === bookId;
+          const activeUrl = isActiveBook ? book.chapters[st.currentChapterIndex]?.url : undefined;
+          const removedBefore = isActiveBook
+            ? book.chapters.slice(0, st.currentChapterIndex).filter((c) => deletedSet.has(c.url)).length
+            : 0;
+          const nextIdx = isActiveBook
+            ? Math.max(0, Math.min(remaining.length - 1, st.currentChapterIndex - removedBefore))
+            : st.currentChapterIndex;
+          if (isActiveBook) {
+            if (activeUrl && !deletedSet.has(activeUrl) && loadedTrackKey === `${bookId}:${st.currentChapterIndex}`) {
+              loadedTrackKey = `${bookId}:${nextIdx}`;
+            } else if (activeUrl && deletedSet.has(activeUrl)) {
+              loadedTrackKey = '';
+            }
+          }
+          return {
+            localBooks: st.localBooks.map((b) => (b.bookId === bookId ? updatedBook : b)),
+            currentBook: isActiveBook ? updatedBook : st.currentBook,
+            currentChapterIndex: nextIdx
+          };
+        });
+      }
+      get().rescanSafFolders().catch(() => {});
+    }
     get().showToast(`Deleted ${count} finished files`);
     return count;
   },
@@ -2189,9 +2543,13 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
     const oldRows = await db.localBlobs.where('bookId').equals(liveBook.bookId).toArray().catch(() => []);
     if (oldRows.length > 0) {
       await db.localBlobs.where('bookId').equals(liveBook.bookId).delete();
+      const curBook = get().currentBook;
       for (const r of oldRows) {
         const oldUrl = activeBlobUrls.get(r.key);
-        if (oldUrl && !blobSlotByChapterUrl[oldUrl]) {
+        const isCurrentlyPlaying = Boolean(
+          oldUrl && curBook && (curBook.cover === oldUrl || curBook.chapters.some((c) => c.url === oldUrl))
+        );
+        if (oldUrl && !blobSlotByChapterUrl[oldUrl] && !isCurrentlyPlaying) {
           activeBlobUrls.delete(r.key);
           blobUrlToMarker.delete(oldUrl);
           try { URL.revokeObjectURL(oldUrl); } catch { /* ignore */ }
@@ -2350,22 +2708,78 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
   },
 
   async downloadChapter(book, chapterIndex) {
-    const ch = book.chapters[chapterIndex];
-    if (!ch) return;
+    let resolvedBook = book;
+    if ((!resolvedBook.chapters || resolvedBook.chapters.length === 0) && resolvedBook.sourceKind === 'cloud') {
+      if (resolvedBook.dataPath) {
+        try {
+          const res = await fetch(resolvedBook.dataPath);
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          const detail = (await res.json()) as RawCatalogEntry;
+          const cleanChapters = normalizeChapterList(detail.chapters);
+          const cleanChaptersEn = normalizeChapterList(detail.chapters_en);
+          resolvedBook = {
+            ...resolvedBook,
+            chapters: cleanChapters.length ? cleanChapters : cleanChaptersEn,
+            chaptersHi: cleanChapters.length ? cleanChapters : undefined,
+            chaptersEn: cleanChaptersEn.length ? cleanChaptersEn : undefined,
+            totalChapters: cleanChapters.length || cleanChaptersEn.length
+          };
+          await db.catalog.put({ ...resolvedBook, cachedAt: new Date().toISOString() });
+          set((s) => ({
+            catalog: s.catalog.map((b) => (b.bookId === resolvedBook.bookId ? resolvedBook : b))
+          }));
+        } catch {
+          get().showToast('Could not load chapter list for download');
+          return;
+        }
+      }
+    }
+    const ch = resolvedBook.chapters[chapterIndex];
+    if (!ch) {
+      get().showToast('No playable chapter found to download');
+      return;
+    }
     const queued: OfflineChapterState = {
-      bookId: book.bookId,
+      bookId: resolvedBook.bookId,
       chapterIndex,
       status: 'queued',
       progressPercent: 0
     };
     await db.offlineChapters.put(queued);
     set((s) => ({
-      offlineMap: { ...s.offlineMap, [`${book.bookId}:${chapterIndex}`]: queued }
+      offlineMap: { ...s.offlineMap, [`${resolvedBook.bookId}:${chapterIndex}`]: queued }
     }));
 
     if (isAndroidNative()) {
-      const fileName = `${book.bookId}_${chapterIndex}.mp3`.replace(/[^a-zA-Z0-9._-]/g, '_');
-      await VibeDownloader.enqueueChapter({ bookId: book.bookId, chapterIndex, url: ch.url, fileName });
+      let downloadUrl = ch.url;
+      if (resolvedBook.bookId.startsWith('abs_')) {
+        const [servers, tokens] = await Promise.all([
+          db.servers.toArray().catch(() => [] as RemoteServerConfig[]),
+          getSetting<Record<string, string>>('serverTokens', {})
+        ]);
+        const srv = servers.find((sr) => resolvedBook.bookId.startsWith(`abs_${sr.id}_`));
+        if (srv && tokens[srv.id]) {
+          downloadUrl = attachAbsToken(downloadUrl, srv.baseUrl, tokens[srv.id], Boolean(srv.allowLanHttp));
+        }
+      }
+      const inferExt = (): string => {
+        const mime = (ch.mimeType || '').toLowerCase();
+        if (mime.includes('mp4') || mime.includes('m4a') || mime.includes('m4b')) return '.m4a';
+        if (mime.includes('opus')) return '.opus';
+        if (mime.includes('ogg')) return '.ogg';
+        if (mime.includes('flac')) return '.flac';
+        if (mime.includes('wav')) return '.wav';
+        try {
+          const p = new URL(ch.url).pathname;
+          const m = /\.([a-z0-9]{2,5})$/i.exec(p);
+          if (m && ['mp3', 'm4a', 'm4b', 'opus', 'ogg', 'flac', 'wav', 'aac', 'mka'].includes(m[1].toLowerCase())) {
+            return `.${m[1].toLowerCase()}`;
+          }
+        } catch { /* ignore */ }
+        return '.mp3';
+      };
+      const fileName = `${resolvedBook.bookId}_${chapterIndex}${inferExt()}`.replace(/[^a-zA-Z0-9._-]/g, '_');
+      await VibeDownloader.enqueueChapter({ bookId: resolvedBook.bookId, chapterIndex, url: downloadUrl, fileName });
       get().showToast(`Downloading "${ch.name}"`);
     } else {
       get().showToast('Background offline download runs natively in the Android APK');
@@ -2422,14 +2836,14 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
     }
   },
 
-  async syncWithCloud() {
+  async syncWithCloud(force = false) {
     const cfg = await getSyncConfig();
     if (!cfg.passkey) {
       set({ syncStatus: 'local' });
       return;
     }
     const now = Date.now();
-    if (syncAuthBlocked && now - lastSyncAttemptMs < 60_000) return;
+    if (!force && syncAuthBlocked && now - lastSyncAttemptMs < 60_000) return;
     lastSyncAttemptMs = now;
     try {
       const qRes = await flushSyncQueue();
@@ -2446,8 +2860,8 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
       let changed = false;
       for (const remote of cloud) {
         const cur = localMap[remote.bookId];
-        const merged = cur ? mergeProgress(cur, remote) : remote;
-        if (!cur || merged.updatedAt !== cur.updatedAt) {
+        if (!cur || compareProgressFreshness(remote, cur) > 0) {
+          const merged = cur ? mergeProgress(cur, remote) : remote;
           localMap[remote.bookId] = merged;
           await db.progress.put(merged);
           changed = true;
@@ -2457,7 +2871,7 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
 
       // Sync listening sessions both directions
       const localSessions = get().sessions;
-      if (localSessions.length > 0) await pushSessionsToCloud(localSessions);
+      const pushSessionsOk = localSessions.length > 0 ? await pushSessionsToCloud(localSessions) : true;
       const remoteSessions = await pullSessionsFromCloud();
       if (remoteSessions.length > 0) {
         const sessMap = new Map(localSessions.map((s) => [s.id, s]));
@@ -2473,6 +2887,7 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
 
       // Pull annotations for active book with LWW + tombstone protection (no resurrection!)
       const activeBookId = get().currentBook?.bookId;
+      let annotationsOk = true;
       if (activeBookId) {
         const anns = await pullAnnotationsFromCloud(activeBookId).catch(() => null);
         if (anns) {
@@ -2494,13 +2909,20 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
             bookmarksMap: { ...st.bookmarksMap, [activeBookId]: allBms },
             charactersMap: { ...st.charactersMap, [activeBookId]: allChs }
           }));
+        } else {
+          annotationsOk = false;
         }
       }
 
-      set({ syncStatus: 'synced' });
+      if (!qRes.transientError && pushSessionsOk && annotationsOk) {
+        set({ syncStatus: 'synced' });
+      } else {
+        const pending = await db.syncQueue.count();
+        set({ syncStatus: pending > 0 ? 'pending' : 'error' });
+      }
     } catch {
       const pending = await db.syncQueue.count();
-      set({ syncStatus: pending > 0 ? 'pending' : 'local' });
+      set({ syncStatus: pending > 0 ? 'pending' : 'error' });
     }
   }
 }));

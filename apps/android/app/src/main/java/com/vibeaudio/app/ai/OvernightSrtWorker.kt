@@ -26,6 +26,7 @@ class OvernightSrtWorker(
         val modelId = inputData.getString(KEY_MODEL_ID) ?: "whisper-base-en-hi"
         val lang = inputData.getString(KEY_LANG) ?: "auto"
         val maxSec = inputData.getInt(KEY_MAX_SEC, 180).coerceIn(30, 1800)
+        val startOffsetMs = inputData.getLong(KEY_START_OFFSET_MS, 0L).coerceAtLeast(0L)
 
         if (fileUri.lowercase(Locale.ROOT).startsWith("file://") &&
             SafeUriResolver.resolveAllowedLocalFile(applicationContext, fileUri) == null
@@ -61,6 +62,8 @@ class OvernightSrtWorker(
                     lang = lang,
                     startMs = offsetMs,
                     lookaheadSec = chunkSec,
+                    keepRecognizerLoaded = true,
+                    chapterOffsetMs = startOffsetMs,
                     onCue = { _, _, _, _ -> cueCount.incrementAndGet() },
                     onStatus = { status, _ ->
                         if (status == "done" || status == "error" || status == "paused") {
@@ -98,5 +101,6 @@ class OvernightSrtWorker(
         const val KEY_MODEL_ID = "modelId"
         const val KEY_LANG = "lang"
         const val KEY_MAX_SEC = "maxSec"
+        const val KEY_START_OFFSET_MS = "startOffsetMs"
     }
 }

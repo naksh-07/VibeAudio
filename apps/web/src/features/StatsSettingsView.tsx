@@ -58,14 +58,20 @@ export function StatsSettingsView() {
   const [verifying, setVerifying] = useState(false);
   const [selectedDay, setSelectedDay] = useState<{ iso: string; minutes: number } | null>(null);
   const importRef = useRef<HTMLInputElement>(null);
+  const syncFormDirtyRef = useRef(false);
 
   useEffect(() => {
+    let mounted = true;
     getSyncConfig()
       .then((cfg) => {
+        if (!mounted || syncFormDirtyRef.current) return;
         setApiUrl(cfg.apiUrl || DEFAULT_SYNC_API_URL);
         setPasskey(cfg.passkey || '');
       })
       .catch(() => {});
+    return () => {
+      mounted = false;
+    };
   }, []);
 
   const progressValues = Object.values(progressMap);
@@ -108,15 +114,20 @@ export function StatsSettingsView() {
       return;
     }
     setVerifying(true);
-    const ok = await verifySyncPasskey(apiUrl, passkey);
-    setVerifying(false);
-    if (!ok) {
-      showToast('Invalid passkey or unreachable sync API');
-      return;
+    try {
+      const ok = await verifySyncPasskey(apiUrl, passkey);
+      if (!ok) {
+        showToast('Invalid passkey or unreachable sync API');
+        return;
+      }
+      await saveSyncConfig({ apiUrl, passkey });
+      await syncWithCloud(true);
+      showToast('Cloudflare D1 sync paired!');
+    } catch (e) {
+      showToast(e instanceof Error ? e.message : 'Failed to save sync settings');
+    } finally {
+      setVerifying(false);
     }
-    await saveSyncConfig({ apiUrl, passkey });
-    await syncWithCloud();
-    showToast('Cloudflare D1 sync paired!');
   };
 
   const handleExport = async () => {
@@ -186,8 +197,25 @@ export function StatsSettingsView() {
       <section className="paper-card flex flex-col gap-4 rounded-[22px] p-4">
         <div className="flex items-center justify-between">
           <span className="text-[13px] font-semibold text-[var(--ink-primary)]">Listening Cadence</span>
-          <span className="inline-flex items-center gap-1 rounded-full bg-[var(--success-soft)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--success)]">
-            <ShieldCheck className="h-3.5 w-3.5 shrink-0" /> {syncStatus === 'synced' ? 'Synced' : 'Local Only'}
+          <span
+            className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+              syncStatus === 'synced'
+                ? 'bg-[var(--success-soft)] text-[var(--success)]'
+                : syncStatus === 'error'
+                  ? 'bg-[var(--danger-soft)] text-[var(--danger)]'
+                  : syncStatus === 'pending'
+                    ? 'bg-[var(--warning-soft)] text-[var(--warning)]'
+                    : 'bg-[var(--surface-sunken)] text-[var(--ink-secondary)]'
+            }`}
+          >
+            <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
+            {syncStatus === 'synced'
+              ? 'Synced'
+              : syncStatus === 'pending'
+                ? 'Pending'
+                : syncStatus === 'error'
+                  ? 'Sync Error'
+                  : 'Local Only'}
           </span>
         </div>
 
@@ -442,7 +470,10 @@ export function StatsSettingsView() {
         <input
           type="url"
           value={apiUrl}
-          onChange={(e) => setApiUrl(e.target.value)}
+          onChange={(e) => {
+            syncFormDirtyRef.current = true;
+            setApiUrl(e.target.value);
+          }}
           aria-label="Sync server HTTPS URL"
           placeholder="https://your-sync-worker.workers.dev"
           className="h-10 rounded-full bg-[var(--surface-sunken)] px-3.5 text-[12.5px] text-[var(--ink-primary)] placeholder:text-[var(--ink-tertiary)] focus:outline-none"
@@ -454,7 +485,10 @@ export function StatsSettingsView() {
               type="password"
               aria-label="Sync passkey"
               value={passkey}
-              onChange={(e) => setPasskey(e.target.value)}
+              onChange={(e) => {
+                syncFormDirtyRef.current = true;
+                setPasskey(e.target.value);
+              }}
               placeholder="Paste sync passkey (optional)..."
               className="min-w-0 flex-1 bg-transparent text-[13px] text-[var(--ink-primary)] focus:outline-none"
             />

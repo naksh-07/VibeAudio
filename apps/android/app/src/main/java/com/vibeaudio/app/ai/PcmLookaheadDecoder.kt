@@ -21,6 +21,8 @@ import kotlin.math.min
  * - Guards against malformed formats (`sampleRate`/`channels` = 0) and stalled codec loops
  */
 object PcmLookaheadDecoder {
+    enum class DecodeOutcome { OK, CANCELLED, BATTERY_LOW, STALL, BAD_SOURCE }
+
     const val TARGET_SAMPLE_RATE = 16_000
     private const val MAX_STALL_ITERS = 250
 
@@ -33,19 +35,20 @@ object PcmLookaheadDecoder {
         uriStr: String,
         startMs: Long,
         endMs: Long,
+        shouldAbort: () -> DecodeOutcome? = { null },
         onChunk: (samples: FloatArray, chunkStartMs: Long) -> Boolean
-    ) {
+    ): DecodeOutcome {
         val extractor = MediaExtractor()
         var codec: MediaCodec? = null
         try {
             val uri = Uri.parse(uriStr)
             when (uri.scheme?.lowercase()) {
                 "file" -> {
-                    val safeFile = SafeUriResolver.resolveAllowedLocalFile(context, uriStr) ?: return
+                    val safeFile = SafeUriResolver.resolveAllowedLocalFile(context, uriStr) ?: return DecodeOutcome.BAD_SOURCE
                     extractor.setDataSource(safeFile.absolutePath)
                 }
                 "content" -> extractor.setDataSource(context, uri, null)
-                else -> return // Only local / SAF / cached offline files
+                else -> return DecodeOutcome.BAD_SOURCE // Only local / SAF / cached offline files
             }
 
             var audioTrack = -1
@@ -59,14 +62,14 @@ object PcmLookaheadDecoder {
                     break
                 }
             }
-            if (audioTrack < 0 || format == null) return
+            if (audioTrack < 0 || format == null) return DecodeOutcome.BAD_SOURCE
 
             extractor.selectTrack(audioTrack)
             if (startMs > 0L) {
                 extractor.seekTo(startMs * 1000L, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
             }
 
-            val mime = format.getString(MediaFormat.KEY_MIME) ?: return
+            val mime = format.getString(MediaFormat.KEY_MIME) ?: return DecodeOutcome.BAD_SOURCE
             var srcSampleRate = (if (format.containsKey(MediaFormat.KEY_SAMPLE_RATE)) format.getInteger(MediaFormat.KEY_SAMPLE_RATE) else TARGET_SAMPLE_RATE).coerceAtLeast(8000)
             var srcChannels = (if (format.containsKey(MediaFormat.KEY_CHANNEL_COUNT)) format.getInteger(MediaFormat.KEY_CHANNEL_COUNT) else 1).coerceAtLeast(1)
             var pcmEncoding = if (format.containsKey(MediaFormat.KEY_PCM_ENCODING)) format.getInteger(MediaFormat.KEY_PCM_ENCODING) else AudioFormat.ENCODING_PCM_16BIT
@@ -83,10 +86,13 @@ object PcmLookaheadDecoder {
             var accumLen = 0
             var accumStartMs = startMs
             var resamplePhase = 0.0
+            var prevSample = 0f
+            var hasPrevSample = false
             var lpState = 0f
             var stallIters = 0
 
             while (!outputEos) {
+                shouldAbort()?.let { return it }
                 var progressed = false
                 if (!inputEos) {
                     val inIdx = codec.dequeueInputBuffer(10_000L)
@@ -100,7 +106,7 @@ object PcmLookaheadDecoder {
                                 codec.queueInputBuffer(inIdx, 0, 0, 0L, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
                                 inputEos = true
                             } else {
-                                codec.queueInputBuffer(inIdx, 0, sampleSize, sampleTimeUs, 0)
+                                codec.queueInputBuffer(inIdx, 0, sampleSize, sampleTimeUs.coerceAtLeast(0L), 0)
                                 extractor.advance()
                             }
                         }
@@ -167,19 +173,27 @@ object PcmLookaheadDecoder {
                                 var frameMs = ptsMs.coerceAtLeast(currentOutMs)
                                 while (pos < totalFrames - 1) {
                                     val i0 = floor(pos).toInt()
-                                    val frac = (pos - i0).toFloat()
-                                    val sample = mono[i0] * (1f - frac) + mono[min(i0 + 1, totalFrames - 1)] * frac
+                                    val sample = if (i0 < 0) {
+                                        val frac = (pos + 1.0).toFloat().coerceIn(0f, 1f)
+                                        if (hasPrevSample) prevSample * (1f - frac) + mono[0] * frac else mono[0]
+                                    } else {
+                                        val frac = (pos - i0).toFloat()
+                                        mono[i0] * (1f - frac) + mono[i0 + 1] * frac
+                                    }
                                     if (accumLen == 0) accumStartMs = frameMs
                                     accum[accumLen++] = sample
                                     if (accumLen >= accum.size) {
+                                        shouldAbort()?.let { return it }
                                         val keepGoing = onChunk(accum.copyOf(accumLen), accumStartMs)
                                         accumLen = 0
-                                        if (!keepGoing) return
+                                        if (!keepGoing) return shouldAbort() ?: DecodeOutcome.CANCELLED
                                     }
                                     pos += step
                                     frameMs = ptsMs + ((pos / srcSampleRate.toDouble()) * 1000.0).toLong()
                                 }
-                                resamplePhase = (pos - totalFrames).coerceAtLeast(0.0)
+                                prevSample = mono[totalFrames - 1]
+                                hasPrevSample = true
+                                resamplePhase = pos - totalFrames
                                 currentOutMs = frameMs
                             }
                         }
@@ -195,13 +209,16 @@ object PcmLookaheadDecoder {
                     stallIters = 0
                 } else {
                     stallIters += 1
-                    if (stallIters >= MAX_STALL_ITERS) break
+                    if (stallIters >= MAX_STALL_ITERS) return DecodeOutcome.STALL
                 }
             }
 
             if (accumLen > 0) {
-                onChunk(accum.copyOf(accumLen), accumStartMs)
+                shouldAbort()?.let { return it }
+                val keepGoing = onChunk(accum.copyOf(accumLen), accumStartMs)
+                if (!keepGoing) return shouldAbort() ?: DecodeOutcome.CANCELLED
             }
+            return DecodeOutcome.OK
         } finally {
             try { codec?.stop() } catch (_: Throwable) {}
             try { codec?.release() } catch (_: Throwable) {}

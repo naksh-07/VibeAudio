@@ -210,10 +210,14 @@ export class WebAudioEngine implements AudioEngineAdapter {
 
     if (!sameSource) {
       if (!this.dspAttached) {
-        if (corsSafe) {
-          this.audio.crossOrigin = 'anonymous';
-        } else {
-          this.audio.removeAttribute('crossorigin');
+        try {
+          if (corsSafe) {
+            this.audio.crossOrigin = 'anonymous';
+          } else {
+            this.audio.removeAttribute('crossorigin');
+          }
+        } catch {
+          // Ignore environments that disallow toggling crossOrigin
         }
       }
       this.audio.src = track.url;
@@ -255,6 +259,8 @@ export class WebAudioEngine implements AudioEngineAdapter {
       await this.audio.play();
       if ('mediaSession' in navigator) navigator.mediaSession.playbackState = 'playing';
     } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') return;
+      if (err && typeof err === 'object' && 'name' in err && (err as { name?: string }).name === 'AbortError') return;
       this.emitSnapshot(err instanceof Error ? err.message : 'Unable to start playback');
     }
   }
@@ -274,13 +280,13 @@ export class WebAudioEngine implements AudioEngineAdapter {
     }
   }
 
-  async setSpeed(speed: number, pitchRatio = 1): Promise<void> {
+  async setSpeed(speed: number, _pitchRatio = 1): Promise<void> {
     const clamped = Math.min(3.0, Math.max(0.5, speed));
     this.audio.playbackRate = clamped;
     this.audio.defaultPlaybackRate = clamped;
-    // Web <audio> preserves pitch by default; allow slight experimental disable when pitch deviates strongly
+    // HTMLAudioElement cannot shift pitch independently of speed without resampling; keep preservesPitch true
     if ('preservesPitch' in this.audio) {
-      (this.audio as HTMLAudioElement & { preservesPitch: boolean }).preservesPitch = Math.abs(pitchRatio - 1) < 0.05;
+      (this.audio as HTMLAudioElement & { preservesPitch: boolean }).preservesPitch = true;
     }
     this.emitSnapshot();
   }

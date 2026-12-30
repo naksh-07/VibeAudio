@@ -23,6 +23,13 @@ export function MiniPlayerDock() {
 
   const ch = currentBook.chapters[currentChapterIndex];
   const totalCh = Math.max(currentBook.chapters.length, currentBook.totalChapters || 1);
+  const hasAllChapterDurs = currentBook.chapters.length > 0 && currentBook.chapters.every((c) => (c.durationMs ?? 0) > 0);
+  const bookTotalMs = hasAllChapterDurs
+    ? currentBook.chapters.reduce((sum, c) => sum + (c.durationMs ?? 0), 0)
+    : undefined;
+  const bookElapsedMs = hasAllChapterDurs
+    ? currentBook.chapters.slice(0, currentChapterIndex).reduce((sum, c) => sum + (c.durationMs ?? 0), 0) + positionMs
+    : undefined;
   const progressPct = durationMs > 0 ? Math.min(100, (positionMs / durationMs) * 100) : 0;
   const readout = formatProgressReadout({
     mode: readoutMode,
@@ -30,14 +37,12 @@ export function MiniPlayerDock() {
     durationMs,
     chapterIndex: currentChapterIndex,
     totalChapters: totalCh,
-    playbackSpeed
+    playbackSpeed,
+    bookElapsedMs,
+    bookTotalMs
   });
   const chLabel = formatShortChapterLabel(ch?.name, currentChapterIndex);
-  const subtitleText = readout
-    ? readout.startsWith('File ')
-      ? `${chLabel} · ${readout}`
-      : `${chLabel} · ${readout}`
-    : chLabel;
+  const subtitleText = readout ? `${chLabel} · ${readout}` : chLabel;
 
   return (
     <div

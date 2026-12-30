@@ -8,6 +8,7 @@ import { useVibeStore } from '../../stores/useVibeStore.ts';
 export function CharactersSheet() {
   const {
     currentBook,
+    currentChapterIndex,
     localBooks,
     catalog,
     charactersMap,
@@ -15,7 +16,7 @@ export function CharactersSheet() {
     deleteCharacter,
     importCharactersFromBook,
     exportSabpXmlForBook,
-    seekTo,
+    openBook,
     closeSheet,
     showToast
   } = useVibeStore();
@@ -36,9 +37,13 @@ export function CharactersSheet() {
       c.roleNote.toLowerCase().includes(search.toLowerCase())
   );
 
-  const otherBooksWithChars = [...localBooks, ...catalog].filter(
-    (b) => b.bookId !== currentBook.bookId && (charactersMap[b.bookId]?.length ?? 0) > 0
-  );
+  const seenCharBooks = new Set<string>();
+  const otherBooksWithChars = [...localBooks, ...catalog].filter((b) => {
+    if (b.bookId === currentBook.bookId || seenCharBooks.has(b.bookId)) return false;
+    if ((charactersMap[b.bookId]?.length ?? 0) === 0) return false;
+    seenCharBooks.add(b.bookId);
+    return true;
+  });
 
   const handleExportXml = async () => {
     const all = charactersMap[currentBook.bookId] || [];
@@ -46,10 +51,14 @@ export function CharactersSheet() {
       showToast('Add a character first before exporting');
       return;
     }
-    const xml = await exportSabpXmlForBook(currentBook.bookId, 'characters');
-    const blob = new Blob([xml], { type: 'application/xml' });
-    downloadBlob(blob, 'characters.sabp.xml');
-    showToast('Exported characters.sabp.xml');
+    try {
+      const xml = await exportSabpXmlForBook(currentBook.bookId, 'characters');
+      const blob = new Blob([xml], { type: 'application/xml' });
+      downloadBlob(blob, 'characters.sabp.xml');
+      showToast('Exported characters.sabp.xml');
+    } catch {
+      showToast('Could not export characters XML');
+    }
   };
 
   return (
@@ -109,7 +118,10 @@ export function CharactersSheet() {
           <button
             type="button"
             disabled={!sourceBookId}
-            onClick={() => importCharactersFromBook(sourceBookId, currentBook.bookId)}
+            onClick={async () => {
+              await importCharactersFromBook(sourceBookId, currentBook.bookId);
+              setSourceBookId('');
+            }}
             className="inline-flex h-10 items-center gap-1 rounded-full bg-[var(--accent-soft)] px-3 text-[12px] font-semibold text-[var(--accent)] disabled:opacity-40"
           >
             <Import className="h-3.5 w-3.5 shrink-0" /> Import
@@ -149,7 +161,7 @@ export function CharactersSheet() {
                 <button
                   type="button"
                   onClick={() => {
-                    seekTo(ch.firstHeardMs!, false);
+                    openBook(currentBook, ch.firstHeardChapterIndex ?? currentChapterIndex, true, ch.firstHeardMs!);
                     closeSheet();
                   }}
                   className="font-mono-num mt-0.5 text-[11px] font-semibold text-[var(--accent)] underline decoration-dotted underline-offset-2"

@@ -40,29 +40,31 @@ export function AudioStudioSheet() {
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex rounded-full bg-[var(--surface-sunken)] p-1" role="tablist" aria-label="Audio studio tabs">
-        {(
-          [
-            { id: 'voice', label: 'Voice' },
-            { id: 'eq', label: '5-Band EQ' },
-            { id: 'res', label: 'Book Rules' }
-          ] as const
-        ).map((t) => (
-          <button
-            key={t.id}
-            type="button"
-            role="tab"
-            aria-selected={tab === t.id}
-            onClick={() => setTab(t.id)}
-            className={`min-h-[40px] flex-1 rounded-full text-[12px] font-semibold transition ${
-              tab === t.id
-                ? 'bg-[var(--surface-elevated)] text-[var(--ink-primary)] shadow-sm'
-                : 'text-[var(--ink-secondary)]'
-            }`}
-          >
-            {t.label}
-          </button>
-        ))}
+      <div className="sticky top-0 z-20 -mx-1 bg-[var(--surface-elevated)] px-1 pt-0.5 pb-2">
+        <div className="flex rounded-full bg-[var(--surface-sunken)] p-1" role="tablist" aria-label="Audio studio tabs">
+          {(
+            [
+              { id: 'voice', label: 'Voice' },
+              { id: 'eq', label: '5-Band EQ' },
+              { id: 'res', label: 'Book Rules' }
+            ] as const
+          ).map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              role="tab"
+              aria-selected={tab === t.id}
+              onClick={() => setTab(t.id)}
+              className={`min-h-[40px] flex-1 rounded-full text-[12px] font-semibold transition ${
+                tab === t.id
+                  ? 'bg-[var(--surface-elevated)] text-[var(--ink-primary)] shadow-sm'
+                  : 'text-[var(--ink-secondary)]'
+              }`}
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
       </div>
 
       {tab === 'voice' && (

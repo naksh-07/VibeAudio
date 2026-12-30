@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { formatTimecode } from '@vibeaudio/core';
+import { formatShortChapterLabel, formatTimecode } from '@vibeaudio/core';
 import { Download, Pause, Play, RotateCcw, RotateCw, Scissors, Share2, Trash2 } from 'lucide-react';
 import { vibeToolsAdapter } from '../../adapters/capacitor-native-adapter.ts';
 import { VibeToggle } from '../../components/StudioControls.tsx';
@@ -11,6 +11,8 @@ export function BookmarkQuoteSheet() {
   const {
     sheetSubTab,
     currentBook,
+    localBooks,
+    catalog,
     currentChapterIndex,
     isPlaying,
     positionMs,
@@ -18,11 +20,12 @@ export function BookmarkQuoteSheet() {
     bookmarksMap,
     offlineMap,
     editingBookmarkId,
+    editingBookmarkBookId,
     addBookmark,
     updateBookmark,
     deleteBookmark,
     togglePlayPause,
-    previewSeek,
+    seekTo,
     showToast,
     closeSheet
   } = useVibeStore();
@@ -34,8 +37,19 @@ export function BookmarkQuoteSheet() {
     if (sheetSubTab === 'bookmark' || sheetSubTab === 'quote' || sheetSubTab === 'clip') setTab(sheetSubTab);
   }, [sheetSubTab]);
 
-  const bookmarks = currentBook ? bookmarksMap[currentBook.bookId] || [] : [];
+  const targetBookId = editingBookmarkBookId || currentBook?.bookId || '';
+  const targetBook =
+    [...localBooks, ...catalog].find((b) => b.bookId === targetBookId) ?? currentBook;
+  const bookmarks = targetBookId ? bookmarksMap[targetBookId] || [] : [];
   const existing = editingBookmarkId ? bookmarks.find((b) => b.id === editingBookmarkId) : null;
+  const targetChIndex = existing ? existing.chapterIndex : currentChapterIndex;
+  const isEditingActiveChapter = Boolean(
+    targetBook && currentBook && targetBook.bookId === currentBook.bookId && targetChIndex === currentChapterIndex
+  );
+  const targetDurationMs = isEditingActiveChapter
+    ? (durationMs || targetBook?.chapters[targetChIndex]?.durationMs || 0)
+    : (targetBook?.chapters[targetChIndex]?.durationMs || 0);
+  const targetChLabel = formatShortChapterLabel(targetBook?.chapters[targetChIndex]?.name, targetChIndex);
 
   const [label, setLabel] = useState(existing?.label ?? '');
   const [note, setNote] = useState(existing?.note ?? '');
@@ -65,36 +79,36 @@ export function BookmarkQuoteSheet() {
   }, [existing?.id]);
 
   const handleSaveBookmark = async () => {
-    if (!currentBook) return;
+    if (!targetBook) return;
     if (existing) {
-      await updateBookmark(currentBook.bookId, existing.id, { label, note, quoteText, positionMs: trimmedMs });
+      await updateBookmark(targetBook.bookId, existing.id, { label, note, quoteText, positionMs: trimmedMs });
       showToast('Bookmark updated');
-    } else {
-      await addBookmark(label || `Ch ${currentChapterIndex + 1} mark`, note, quoteText, trimmedMs);
+    } else if (currentBook) {
+      await addBookmark(label || `${targetChLabel} mark`, note, quoteText, trimmedMs);
     }
     closeSheet();
   };
 
   const handleExportQuote = async () => {
-    if (!currentBook) return;
+    if (!targetBook) return;
     if (!quoteText.trim()) {
       showToast('Enter a quote first');
       return;
     }
     setExporting(true);
     try {
-      const ch = currentBook.chapters[currentChapterIndex];
+      const ch = targetBook.chapters[targetChIndex];
       const blob = await renderQuoteCardPng({
         quote: quoteText,
-        bookTitle: currentBook.title,
-        author: currentBook.author,
-        chapterLabel: ch?.name || `Chapter ${currentChapterIndex + 1}`,
+        bookTitle: targetBook.title,
+        author: targetBook.author,
+        chapterLabel: ch?.name || targetChLabel,
         timestampLabel: formatTimecode(trimmedMs),
         aspect,
         theme: cardTheme,
         showWatermark: watermark
       });
-      const slug = currentBook.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+      const slug = targetBook.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
       downloadBlob(blob, `${slug || 'vibeaudio'}-quote.png`);
       showToast('Quote card PNG saved!');
     } catch {
@@ -104,33 +118,37 @@ export function BookmarkQuoteSheet() {
     }
   };
 
-  if (!currentBook) {
+  if (!targetBook) {
     return <p className="py-10 text-center text-[13px] text-[var(--ink-secondary)]">Open an audiobook first.</p>;
   }
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex rounded-full bg-[var(--surface-sunken)] p-1">
-        {(
-          [
-            { id: 'bookmark', label: 'Bookmark' },
-            { id: 'quote', label: 'Quote Card' },
-            { id: 'clip', label: 'Audio Clip' }
-          ] as const
-        ).map((t) => (
-          <button
-            key={t.id}
-            type="button"
-            onClick={() => setTab(t.id)}
-            className={`h-8 flex-1 rounded-full text-[12px] font-semibold transition ${
-              tab === t.id
-                ? 'bg-[var(--surface-elevated)] text-[var(--ink-primary)] shadow-sm'
-                : 'text-[var(--ink-secondary)]'
-            }`}
-          >
-            {t.label}
-          </button>
-        ))}
+      <div className="sticky top-0 z-20 -mx-1 bg-[var(--surface-elevated)] px-1 pt-0.5 pb-2">
+        <div className="flex rounded-full bg-[var(--surface-sunken)] p-1" role="tablist" aria-label="Bookmark and quote tabs">
+          {(
+            [
+              { id: 'bookmark', label: 'Bookmark' },
+              { id: 'quote', label: 'Quote Card' },
+              { id: 'clip', label: 'Audio Clip' }
+            ] as const
+          ).map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              role="tab"
+              aria-selected={tab === t.id}
+              onClick={() => setTab(t.id)}
+              className={`min-h-[40px] flex-1 rounded-full text-[12px] font-semibold transition ${
+                tab === t.id
+                  ? 'bg-[var(--surface-elevated)] text-[var(--ink-primary)] shadow-sm'
+                  : 'text-[var(--ink-secondary)]'
+              }`}
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
       </div>
 
       {tab === 'bookmark' && (
@@ -139,7 +157,7 @@ export function BookmarkQuoteSheet() {
           <div className="paper-card flex flex-col gap-2.5 rounded-[20px] p-3.5">
             <div className="flex items-center justify-between text-[11px]">
               <span className="truncate font-semibold text-[var(--ink-secondary)]">
-                {currentBook.chapters[currentChapterIndex]?.name || `Chapter ${currentChapterIndex + 1}`}
+                {targetChLabel}
               </span>
               <span className="font-mono-num font-bold text-[var(--accent)]">
                 {formatTimecode(trimmedMs)}
@@ -149,8 +167,9 @@ export function BookmarkQuoteSheet() {
               <button
                 type="button"
                 onClick={() => {
-                  setTrimmedMs((t) => Math.max(0, t - 5000));
-                  previewSeek(-5000);
+                  const nextMs = Math.max(0, trimmedMs - 5000);
+                  setTrimmedMs(nextMs);
+                  if (isEditingActiveChapter) seekTo(nextMs, false);
                 }}
                 className="flex h-11 items-center gap-1 rounded-full bg-[var(--surface-sunken)] px-4 text-[12px] font-bold text-[var(--ink-primary)]"
               >
@@ -158,17 +177,19 @@ export function BookmarkQuoteSheet() {
               </button>
               <button
                 type="button"
+                disabled={!isEditingActiveChapter}
                 onClick={() => togglePlayPause()}
-                className="flex h-12 w-12 items-center justify-center rounded-full bg-[var(--accent)] text-[var(--accent-ink)]"
-                aria-label={isPlaying ? 'Pause' : 'Play'}
+                className="flex h-12 w-12 items-center justify-center rounded-full bg-[var(--accent)] text-[var(--accent-ink)] disabled:opacity-40"
+                aria-label={isPlaying && isEditingActiveChapter ? 'Pause' : 'Play'}
               >
-                {isPlaying ? <Pause className="h-5 w-5 shrink-0 fill-current" /> : <Play className="ml-0.5 h-5 w-5 shrink-0 fill-current" />}
+                {isPlaying && isEditingActiveChapter ? <Pause className="h-5 w-5 shrink-0 fill-current" /> : <Play className="ml-0.5 h-5 w-5 shrink-0 fill-current" />}
               </button>
               <button
                 type="button"
                 onClick={() => {
-                  setTrimmedMs((t) => (durationMs > 0 ? Math.min(durationMs, t + 5000) : t + 5000));
-                  previewSeek(5000);
+                  const nextMs = targetDurationMs > 0 ? Math.min(targetDurationMs, trimmedMs + 5000) : trimmedMs + 5000;
+                  setTrimmedMs(nextMs);
+                  if (isEditingActiveChapter) seekTo(nextMs, false);
                 }}
                 className="flex h-11 items-center gap-1 rounded-full bg-[var(--surface-sunken)] px-4 text-[12px] font-bold text-[var(--ink-primary)]"
               >
@@ -206,7 +227,7 @@ export function BookmarkQuoteSheet() {
               <button
                 type="button"
                 onClick={() => {
-                  deleteBookmark(currentBook.bookId, existing.id);
+                  deleteBookmark(targetBook.bookId, existing.id);
                   closeSheet();
                 }}
                 className="flex h-11 w-11 items-center justify-center rounded-full bg-[var(--danger-soft)] text-[var(--danger)]"
@@ -237,8 +258,8 @@ export function BookmarkQuoteSheet() {
             </p>
             <div className="flex items-end justify-between text-[11px] opacity-80">
               <div>
-                <p className="font-display font-semibold">{currentBook.title}</p>
-                <p className="font-mono-num">{formatTimecode(trimmedMs)}</p>
+                <p className="font-display font-semibold">{targetBook.title}</p>
+                <p className="font-mono-num">{targetChLabel} · {formatTimecode(trimmedMs)}</p>
               </div>
               {watermark && <span className="font-bold tracking-widest uppercase">VibeAudio</span>}
             </div>
@@ -353,8 +374,8 @@ export function BookmarkQuoteSheet() {
             type="button"
             disabled={clipExporting}
             onClick={async () => {
-              const off = offlineMap[`${currentBook.bookId}:${currentChapterIndex}`];
-              const ch = currentBook.chapters[currentChapterIndex];
+              const off = offlineMap[`${targetBook.bookId}:${targetChIndex}`];
+              const ch = targetBook.chapters[targetChIndex];
               const uri =
                 off?.status === 'downloaded' && off.localUri
                   ? off.localUri
@@ -365,17 +386,24 @@ export function BookmarkQuoteSheet() {
                 showToast('Download this chapter offline or open a local file first');
                 return;
               }
+              const chOffsetMs = off?.status === 'downloaded' ? 0 : (ch?.startMs ?? 0);
+              const rawEndMs = trimmedMs + clipDurationSec * 1000;
+              const safeEndMs = targetDurationMs > 0 ? Math.min(targetDurationMs, rawEndMs) : rawEndMs;
+              if (safeEndMs <= trimmedMs + 500) {
+                showToast('Clip start is too close to the end of this chapter');
+                return;
+              }
               setClipExporting(true);
               try {
                 const res = await vibeToolsAdapter.exportAudioClip({
                   fileUri: uri,
-                  startMs: trimmedMs,
-                  endMs: trimmedMs + clipDurationSec * 1000,
+                  startMs: chOffsetMs + trimmedMs,
+                  endMs: chOffsetMs + safeEndMs,
                   format: clipFormat,
                   share: true
                 });
                 if (res.ok) {
-                  showToast(`Exported ${clipDurationSec}s .${clipFormat} clip`);
+                  showToast(`Exported ${Math.round((safeEndMs - trimmedMs) / 1000)}s .${clipFormat} clip`);
                 } else {
                   showToast(res.reason || 'Clip export failed');
                 }
