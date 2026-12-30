@@ -1,16 +1,23 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildChapterSyncIndex,
+  buildCumulativeCharWeights,
   computeConsecutiveStreak,
   createSyncAnchorState,
   estimateIndexWeighted,
   findActiveSentence,
   findActiveWordIndex,
+  findParallelSentenceIndex,
   normalizeTextForMatch,
-  type EbookSentence
+  searchSpoilerFreeCues,
+  stripQuestionWords,
+  stripRunningHeaderNoise,
+  type EbookSentence,
+  type SubtitleCue
 } from '@vibeaudio/core';
 import { importEbookBundle } from '../adapters/ebook-loader.ts';
 import { isValidHttpsOriginUrl } from '../adapters/sync-client.ts';
+import { useVibeStore } from '../stores/useVibeStore.ts';
 
 describe('Sync v2 & Polish regressions', () => {
   it('computes real consecutive listening streak instead of total unique days', () => {
@@ -98,5 +105,67 @@ describe('Sync v2 & Polish regressions', () => {
     expect(isValidHttpsOriginUrl('https://100.64.1.1')).toBe(false);
     expect(isValidHttpsOriginUrl('https://224.0.0.1')).toBe(false);
     expect(isValidHttpsOriginUrl('https://example.com')).toBe(true);
+  });
+
+  it('pairs parallel EN+HI sentences by cumulative char length ratio and honors offset', () => {
+    const primary: EbookSentence[] = [
+      { id: 'e1', chapterNum: 10, text: 'Short.' },
+      { id: 'e2', chapterNum: 10, text: 'A much longer English sentence describing Troll footsteps echoing sharply down the cold stone dungeon corridor.' },
+      { id: 'e3', chapterNum: 10, text: 'Harry ran.' }
+    ];
+    const secondary: EbookSentence[] = [
+      { id: 'h1', chapterNum: 10, text: 'छोटा।' },
+      { id: 'h2', chapterNum: 10, text: 'एक बहुत लंबा हिंदी वाक्य जिसमें ट्रोल के कदमों की गूँज ठंडे पत्थर के तहखाने में सुनाई दे रही थी।' },
+      { id: 'h3', chapterNum: 10, text: 'दूसरा भाग।' },
+      { id: 'h4', chapterNum: 10, text: 'हैरी भागा।' }
+    ];
+    const pCum = buildCumulativeCharWeights(primary);
+    const sCum = buildCumulativeCharWeights(secondary);
+    expect(findParallelSentenceIndex(0, pCum, sCum, 0)).toBe(0);
+    expect(findParallelSentenceIndex(1, pCum, sCum, 0)).toBe(1);
+    expect(findParallelSentenceIndex(2, pCum, sCum, 0)).toBe(3);
+    expect(findParallelSentenceIndex(1, pCum, sCum, 1)).toBe(2);
+    expect(findParallelSentenceIndex(0, pCum, sCum, -5)).toBe(0);
+    expect(findParallelSentenceIndex(2, pCum, sCum, 5)).toBe(3);
+    expect(stripRunningHeaderNoise('72 Harry Potter ‘What?’ said Harry.')).toBe('‘What?’ said Harry.');
+    expect(stripRunningHeaderNoise('Normal sentence.')).toBe('Normal sentence.');
+  });
+
+  it('strips question prefixes before offline spoiler-free keyword search and slices recaps', () => {
+    expect(stripQuestionWords('Who is Hagrid?')).toBe('Hagrid');
+    expect(stripQuestionWords('Tell me about what is Nicolas Flamel?')).toBe('Nicolas Flamel');
+    expect(stripQuestionWords('कौन है हैग्रिड?')).toBe('हैग्रिड');
+
+    const cues: SubtitleCue[] = [
+      { index: 1, startMs: 1000, endMs: 3000, text: 'Who was that tapping on the window?' },
+      { index: 2, startMs: 4000, endMs: 6000, text: 'Hagrid knocked softly at the hut door.' },
+      { index: 3, startMs: 7000, endMs: 9000, text: 'The rain is still pouring outside.' },
+      { index: 4, startMs: 12000, endMs: 15000, text: 'Future spoiler: Hagrid leaves tomorrow.' }
+    ];
+    const hits = searchSpoilerFreeCues(cues, 10_000, 'Who is Hagrid?', 6);
+    expect(hits.map((h) => h.index)).toEqual([2]);
+
+    const recap = searchSpoilerFreeCues(cues, 10_000, 'Recap last cues', 2);
+    expect(recap.map((h) => h.index)).toEqual([2, 3]);
+  });
+
+  it('extendSleepTimer preserves active end_of_chapter sleep mode', () => {
+    const prev = useVibeStore.getState().sleep;
+    try {
+      useVibeStore.setState({
+        sleep: {
+          active: true,
+          mode: 'end_of_chapter',
+          endsAtMs: null,
+          remainingSec: 0,
+          graceUntilMs: null
+        }
+      });
+      useVibeStore.getState().extendSleepTimer(5);
+      expect(useVibeStore.getState().sleep.mode).toBe('end_of_chapter');
+      expect(useVibeStore.getState().sleep.active).toBe(true);
+    } finally {
+      useVibeStore.setState({ sleep: prev });
+    }
   });
 });

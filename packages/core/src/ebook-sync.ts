@@ -315,6 +315,67 @@ export function fuzzyMatchSentenceInWindow(
   return bestIdx >= 0 && bestScore >= minScore ? { index: bestIdx, score: bestScore } : null;
 }
 
+const RUNNING_HEADER_PREFIX_RE = /^\d{1,4}\s+[A-Z][A-Za-z'’.\s-]{2,36}(?=[‘“"'])/;
+
+/**
+ * Strips stray leading PDF page-number running headers (e.g. `"72 Harry Potter ‘What?’"`)
+ * for clean display/weighting without mutating sentence IDs or sync maps.
+ */
+export function stripRunningHeaderNoise(text: string): string {
+  const trimmed = (text || '').trim();
+  const stripped = trimmed.replace(RUNNING_HEADER_PREFIX_RE, '').trim();
+  return stripped.length >= 2 ? stripped : trimmed;
+}
+
+/**
+ * Precomputes cumulative character lengths for a chapter's sentences so parallel
+ * editions (e.g., EN + HI with different sentence segmentation) can be paired by
+ * cumulative text-length proportion instead of raw sentence index.
+ */
+export function buildCumulativeCharWeights(sentences: EbookSentence[]): { weights: number[]; total: number } {
+  const weights: number[] = new Array(sentences.length);
+  let total = 0;
+  for (let i = 0; i < sentences.length; i += 1) {
+    const len = Math.max(1, stripRunningHeaderNoise(sentences[i]?.text || '').length);
+    total += len;
+    weights[i] = total;
+  }
+  return { weights, total };
+}
+
+/**
+ * Binary-searches the secondary edition for the sentence whose cumulative
+ * character proportion best matches `primaryIdx`, then applies an optional
+ * manual sentence `offset` (e.g., `-1 / 0 / +1`) clamped safely to bounds.
+ */
+export function findParallelSentenceIndex(
+  primaryIdx: number,
+  primaryCum: { weights: number[]; total: number },
+  secondaryCum: { weights: number[]; total: number },
+  offset = 0
+): number {
+  const pLen = primaryCum.weights.length;
+  const sLen = secondaryCum.weights.length;
+  if (sLen === 0) return -1;
+  if (pLen === 0 || primaryCum.total <= 0 || secondaryCum.total <= 0) {
+    return Math.max(0, Math.min(sLen - 1, Math.round(offset)));
+  }
+  const safeP = Math.max(0, Math.min(pLen - 1, primaryIdx));
+  const prevCum = safeP > 0 ? primaryCum.weights[safeP - 1] : 0;
+  const midCum = (prevCum + primaryCum.weights[safeP]) / 2;
+  const target = (midCum / primaryCum.total) * secondaryCum.total;
+
+  let lo = 0;
+  let hi = sLen - 1;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (secondaryCum.weights[mid] < target) lo = mid + 1;
+    else hi = mid;
+  }
+  const safeOffset = Number.isFinite(offset) ? Math.trunc(offset) : 0;
+  return Math.max(0, Math.min(sLen - 1, lo + safeOffset));
+}
+
 export interface ActiveSentenceResult {
   index: number;
   tier: SyncTier;

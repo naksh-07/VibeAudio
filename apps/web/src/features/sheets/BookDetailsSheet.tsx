@@ -42,6 +42,7 @@ export function BookDetailsSheet() {
   const [preview, setPreview] = useState<EnrichedBookPreview | null>(null);
   const xmlRef = useRef<HTMLInputElement>(null);
   const enrichSeqRef = useRef(0);
+  const [confirmDeleteOffline, setConfirmDeleteOffline] = useState(false);
   const coverSeqRef = useRef(0);
   const activeBookIdRef = useRef(book?.bookId ?? '');
   activeBookIdRef.current = book?.bookId ?? '';
@@ -125,8 +126,8 @@ export function BookDetailsSheet() {
     try {
       const xml = await exportSabpXmlForBook(book.bookId, kind);
       const blob = new Blob([xml], { type: 'application/xml' });
-      downloadBlob(blob, `${kind}.sabp.xml`);
-      showToast(`Exported ${kind}.sabp.xml`);
+      const res = await downloadBlob(blob, `${kind}.sabp.xml`);
+      showToast(res.ok ? `Ready to save ${kind}.sabp.xml` : res.reason || 'Failed to export SABP XML');
     } catch {
       showToast('Failed to export SABP XML');
     }
@@ -180,11 +181,24 @@ export function BookDetailsSheet() {
           hasOffline ? (
             <button
               type="button"
-              onClick={() => deleteOfflineBook(book.bookId)}
-              aria-label="Remove offline files"
-              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[var(--danger-soft)] text-[var(--danger)]"
+              onClick={async () => {
+                if (!confirmDeleteOffline) {
+                  setConfirmDeleteOffline(true);
+                  window.setTimeout(() => setConfirmDeleteOffline(false), 4000);
+                  showToast('Tap again to delete offline files');
+                  return;
+                }
+                setConfirmDeleteOffline(false);
+                await deleteOfflineBook(book.bookId);
+              }}
+              aria-label={confirmDeleteOffline ? 'Confirm remove offline files' : 'Remove offline files'}
+              className={`flex h-11 shrink-0 items-center justify-center rounded-full text-[11.5px] font-bold transition ${
+                confirmDeleteOffline
+                  ? 'bg-[var(--danger)] px-3.5 text-[var(--danger-ink)]'
+                  : 'w-11 bg-[var(--danger-soft)] text-[var(--danger)]'
+              }`}
             >
-              <Trash2 className="h-4.5 w-4.5 shrink-0" />
+              {confirmDeleteOffline ? 'Confirm' : <Trash2 className="h-4.5 w-4.5 shrink-0" />}
             </button>
           ) : (
             <button

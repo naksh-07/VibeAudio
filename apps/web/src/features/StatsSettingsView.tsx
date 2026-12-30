@@ -15,6 +15,7 @@ import {
   Upload,
   Wrench
 } from 'lucide-react';
+import { BackupPreviewCard, isValidBackupShape } from '../components/BackupPreviewCard.tsx';
 import { VibeToggle } from '../components/StudioControls.tsx';
 import { isAndroidNative, VibeDownloader } from '../adapters/capacitor-native-adapter.ts';
 import {
@@ -29,6 +30,31 @@ import {
 import { todayIso } from '../adapters/local-db.ts';
 import { downloadBlob } from '../domain/download-blob.ts';
 import { useVibeStore } from '../stores/useVibeStore.ts';
+
+function SyncBadge({ status }: { status: 'local' | 'pending' | 'synced' | 'error' }) {
+  return (
+    <span
+      className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+        status === 'synced'
+          ? 'bg-[var(--success-soft)] text-[var(--success)]'
+          : status === 'error'
+            ? 'bg-[var(--danger-soft)] text-[var(--danger)]'
+            : status === 'pending'
+              ? 'bg-[var(--warning-soft)] text-[var(--warning)]'
+              : 'bg-[var(--surface-sunken)] text-[var(--ink-secondary)]'
+      }`}
+    >
+      <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
+      {status === 'synced'
+        ? 'Synced'
+        : status === 'pending'
+          ? 'Pending'
+          : status === 'error'
+            ? 'Sync Error'
+            : 'Local Only'}
+    </span>
+  );
+}
 
 export function StatsSettingsView() {
   const progressMap = useVibeStore((s) => s.progressMap);
@@ -54,8 +80,12 @@ export function StatsSettingsView() {
   const showToast = useVibeStore((s) => s.showToast);
 
   const [passkey, setPasskey] = useState('');
+  const [hasSavedPasskey, setHasSavedPasskey] = useState(false);
+  const [confirmDisconnect, setConfirmDisconnect] = useState(false);
   const [apiUrl, setApiUrl] = useState(DEFAULT_SYNC_API_URL);
   const [verifying, setVerifying] = useState(false);
+  const [syncingNow, setSyncingNow] = useState(false);
+  const [restorePreview, setRestorePreview] = useState<{ payload: BackupPayload; fileName: string } | null>(null);
   const [selectedDay, setSelectedDay] = useState<{ iso: string; minutes: number } | null>(null);
   const [offlineStats, setOfflineStats] = useState<{ usedBytes: number; fileCount: number } | null>(null);
   const importRef = useRef<HTMLInputElement>(null);
@@ -77,6 +107,7 @@ export function StatsSettingsView() {
         if (!mounted || syncFormDirtyRef.current) return;
         setApiUrl(cfg.apiUrl || DEFAULT_SYNC_API_URL);
         setPasskey(cfg.passkey || '');
+        setHasSavedPasskey(Boolean(cfg.passkey?.trim()));
       })
       .catch(() => {});
     return () => {
@@ -131,6 +162,8 @@ export function StatsSettingsView() {
         return;
       }
       await saveSyncConfig({ apiUrl, passkey });
+      setHasSavedPasskey(Boolean(passkey.trim()));
+      syncFormDirtyRef.current = false;
       await syncWithCloud(true);
       showToast('Cloudflare D1 sync paired!');
     } catch (e) {
@@ -140,12 +173,26 @@ export function StatsSettingsView() {
     }
   };
 
+  const handleDisconnect = async () => {
+    try {
+      await saveSyncConfig({ passkey: '' });
+      setPasskey('');
+      setHasSavedPasskey(false);
+      setConfirmDisconnect(false);
+      syncFormDirtyRef.current = false;
+      await syncWithCloud(true);
+      showToast('Cloud sync disconnected');
+    } catch {
+      showToast('Could not disconnect sync');
+    }
+  };
+
   const handleExport = async () => {
     try {
       const payload = await buildPortableBackup();
       const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
-      downloadBlob(blob, `vibeaudio-backup-${todayIso()}.json`);
-      showToast('Backup JSON exported');
+      const res = await downloadBlob(blob, `vibeaudio-backup-${todayIso()}.json`);
+      showToast(res.ok ? 'Backup JSON exported' : res.reason || 'Could not export backup JSON');
     } catch {
       showToast('Could not export backup JSON');
     }
@@ -158,10 +205,12 @@ export function StatsSettingsView() {
         return;
       }
       const text = await file.text();
-      const parsed = JSON.parse(text) as BackupPayload;
-      await restorePortableBackup(parsed, 'merge');
-      await reloadFromDb();
-      showToast('Backup restored & merged');
+      const parsed: unknown = JSON.parse(text);
+      if (!isValidBackupShape(parsed)) {
+        showToast('Invalid backup JSON structure');
+        return;
+      }
+      setRestorePreview({ payload: parsed, fileName: file.name });
     } catch {
       showToast('Invalid backup JSON file');
     }
@@ -207,26 +256,7 @@ export function StatsSettingsView() {
       <section className="paper-card flex flex-col gap-4 rounded-[22px] p-4">
         <div className="flex items-center justify-between">
           <span className="text-[13px] font-semibold text-[var(--ink-primary)]">Listening Cadence</span>
-          <span
-            className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
-              syncStatus === 'synced'
-                ? 'bg-[var(--success-soft)] text-[var(--success)]'
-                : syncStatus === 'error'
-                  ? 'bg-[var(--danger-soft)] text-[var(--danger)]'
-                  : syncStatus === 'pending'
-                    ? 'bg-[var(--warning-soft)] text-[var(--warning)]'
-                    : 'bg-[var(--surface-sunken)] text-[var(--ink-secondary)]'
-            }`}
-          >
-            <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
-            {syncStatus === 'synced'
-              ? 'Synced'
-              : syncStatus === 'pending'
-                ? 'Pending'
-                : syncStatus === 'error'
-                  ? 'Sync Error'
-                  : 'Local Only'}
-          </span>
+          <SyncBadge status={syncStatus} />
         </div>
 
         <div className="flex h-[84px] items-end justify-between gap-2 px-1">
@@ -470,15 +500,7 @@ export function StatsSettingsView() {
             <Cloud className="h-4.5 w-4.5 shrink-0 text-[var(--accent)]" />
             <span className="text-[13.5px] font-semibold text-[var(--ink-primary)]">Cloud Sync (Optional)</span>
           </div>
-          <span
-            className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold uppercase ${
-              syncStatus === 'synced'
-                ? 'bg-[var(--success-soft)] text-[var(--success)]'
-                : 'bg-[var(--surface-sunken)] text-[var(--ink-secondary)]'
-            }`}
-          >
-            {syncStatus}
-          </span>
+          <SyncBadge status={syncStatus} />
         </div>
         <input
           type="url"
@@ -512,9 +534,65 @@ export function StatsSettingsView() {
             onClick={handlePair}
             className="h-11 shrink-0 rounded-full bg-[var(--accent)] px-4 text-[13px] font-semibold text-[var(--accent-ink)] disabled:opacity-40"
           >
-            {verifying ? '...' : 'Pair'}
+            {verifying ? '...' : hasSavedPasskey ? 'Update' : 'Pair'}
           </button>
         </div>
+        {hasSavedPasskey && (
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={syncingNow}
+              onClick={async () => {
+                setSyncingNow(true);
+                try {
+                  await syncWithCloud(true);
+                  const latest = useVibeStore.getState().syncStatus;
+                  showToast(
+                    latest === 'synced'
+                      ? 'Cloud sync complete'
+                      : latest === 'error'
+                        ? 'Sync failed — check passkey or network'
+                        : latest === 'pending'
+                          ? 'Changes queued for sync'
+                          : 'Cloud sync paused'
+                  );
+                } finally {
+                  setSyncingNow(false);
+                }
+              }}
+              className="inline-flex min-h-[40px] flex-1 items-center justify-center gap-1.5 rounded-full bg-[var(--accent-soft)] px-3 text-[12px] font-semibold text-[var(--accent)] disabled:opacity-40"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 shrink-0 ${syncingNow ? 'animate-spin' : ''}`} />
+              {syncingNow ? 'Syncing…' : 'Sync Now'}
+            </button>
+            {confirmDisconnect ? (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setConfirmDisconnect(false)}
+                  className="min-h-[40px] rounded-full bg-[var(--surface-sunken)] px-3 text-[12px] font-semibold text-[var(--ink-primary)]"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={handleDisconnect}
+                  className="min-h-[40px] rounded-full bg-[var(--danger)] px-3 text-[12px] font-semibold text-[var(--danger-ink)]"
+                >
+                  Confirm Disconnect
+                </button>
+              </>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setConfirmDisconnect(true)}
+                className="min-h-[40px] rounded-full bg-[var(--danger-soft)] px-3.5 text-[12px] font-semibold text-[var(--danger)]"
+              >
+                Disconnect
+              </button>
+            )}
+          </div>
+        )}
         <input
           ref={importRef}
           type="file"
@@ -526,6 +604,23 @@ export function StatsSettingsView() {
             e.target.value = '';
           }}
         />
+        {restorePreview && (
+          <BackupPreviewCard
+            payload={restorePreview.payload}
+            fileName={restorePreview.fileName}
+            onCancel={() => setRestorePreview(null)}
+            onConfirm={async (mode) => {
+              try {
+                await restorePortableBackup(restorePreview.payload, mode);
+                await reloadFromDb();
+                setRestorePreview(null);
+                showToast(mode === 'replace' ? 'Backup restored (replaced local data)' : 'Backup restored & merged');
+              } catch {
+                showToast('Could not restore backup JSON');
+              }
+            }}
+          />
+        )}
         <div className="grid grid-cols-2 gap-2 border-t border-[var(--hairline)] pt-3">
           <button
             type="button"

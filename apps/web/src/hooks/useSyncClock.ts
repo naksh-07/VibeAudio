@@ -8,9 +8,9 @@ export function getAudioRouteLatencyMs(route?: 'bt_a2dp' | 'bt_le' | 'wired' | '
 }
 
 /**
- * High-precision display clock for live CC & Immersion Reader highlighting.
- * Interpolates smoothly between native playbackState ticks via requestAnimationFrame,
- * compensates for Bluetooth A2DP / LE Audio codec latency, and applies user `syncNudgeMs`.
+ * Display-synchronized playback clock for live CC & Immersion Reader highlighting.
+ * Throttled to ~6 Hz (160ms) with >=100ms delta deadband to keep jank low on Android WebView
+ * while interpolating smoothly between native playbackState ticks and compensating for BT latency.
  */
 export function useSyncClock(active = true): number {
   const positionMs = useVibeStore((s) => s.positionMs);
@@ -24,33 +24,35 @@ export function useSyncClock(active = true): number {
     posMs: positionMs,
     perfMs: typeof performance !== 'undefined' ? performance.now() : 0
   });
+  const lastEmittedRef = useRef(positionMs);
   const [displayMs, setDisplayMs] = useState(positionMs);
 
-  // Re-anchor whenever authoritative player position updates
   useEffect(() => {
     const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
     anchorRef.current = { posMs: positionMs, perfMs: now };
     const compensated = Math.max(0, positionMs - getAudioRouteLatencyMs(audioRoute) + syncNudgeMs);
-    setDisplayMs(durationMs > 0 ? Math.min(durationMs, compensated) : compensated);
+    const clamped = durationMs > 0 ? Math.min(durationMs, compensated) : compensated;
+    if (!isPlaying || Math.abs(clamped - lastEmittedRef.current) >= 80) {
+      lastEmittedRef.current = clamped;
+      setDisplayMs(clamped);
+    }
   }, [positionMs, durationMs, audioRoute, syncNudgeMs, isPlaying]);
 
   useEffect(() => {
-    if (!active || !isPlaying || typeof requestAnimationFrame !== 'function') return;
-    let rafId = 0;
-    let lastPush = 0;
-    const step = (now: number) => {
-      // Update React at ~20 Hz (50ms) — silky for word/sentence sync with minimal CPU overhead
-      if (now - lastPush >= 50) {
-        lastPush = now;
-        const elapsed = Math.max(0, Math.min(1200, now - anchorRef.current.perfMs));
-        const pred = anchorRef.current.posMs + elapsed * playbackSpeed;
-        const compensated = Math.max(0, pred - getAudioRouteLatencyMs(audioRoute) + syncNudgeMs);
-        setDisplayMs(durationMs > 0 ? Math.min(durationMs, compensated) : compensated);
+    if (!active || !isPlaying || typeof window === 'undefined') return;
+    const id = window.setInterval(() => {
+      if (typeof document !== 'undefined' && document.hidden) return;
+      const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+      const elapsed = Math.max(0, Math.min(1200, now - anchorRef.current.perfMs));
+      const pred = anchorRef.current.posMs + elapsed * playbackSpeed;
+      const compensated = Math.max(0, pred - getAudioRouteLatencyMs(audioRoute) + syncNudgeMs);
+      const clamped = durationMs > 0 ? Math.min(durationMs, compensated) : compensated;
+      if (Math.abs(clamped - lastEmittedRef.current) >= 100) {
+        lastEmittedRef.current = clamped;
+        setDisplayMs(clamped);
       }
-      rafId = requestAnimationFrame(step);
-    };
-    rafId = requestAnimationFrame(step);
-    return () => cancelAnimationFrame(rafId);
+    }, 160);
+    return () => window.clearInterval(id);
   }, [active, isPlaying, playbackSpeed, audioRoute, syncNudgeMs, durationMs]);
 
   return displayMs;

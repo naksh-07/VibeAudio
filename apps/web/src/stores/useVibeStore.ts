@@ -119,6 +119,7 @@ interface VibeStoreState {
   activeBookDetailId: string | null;
   editingBookmarkId: string | null;
   editingBookmarkBookId: string | null;
+  libraryIntent: { source?: 'local' | 'all' | 'cloud'; status?: 'all' | 'new' | 'started' | 'finished'; focusSearch?: number } | null;
   toastMessage: string | null;
   toastAction: ToastAction | null;
 
@@ -168,6 +169,8 @@ interface VibeStoreState {
   init(): Promise<void>;
   reloadFromDb(): Promise<void>;
   setTab(tab: AppTab): void;
+  openLibrary(intent?: { source?: 'local' | 'all' | 'cloud'; status?: 'all' | 'new' | 'started' | 'finished'; focusSearch?: number }): void;
+  consumeLibraryIntent(): void;
   setTheme(pref: ThemePreference): void;
   cycleTheme(): void;
   setBlurEnabled(enabled: boolean): void;
@@ -538,6 +541,7 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
   activeBookDetailId: null,
   editingBookmarkId: null,
   editingBookmarkBookId: null,
+  libraryIntent: null,
   toastMessage: null,
   toastAction: null,
 
@@ -1384,6 +1388,14 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
 
   setTab(tab) {
     set({ activeTab: tab });
+  },
+
+  openLibrary(intent) {
+    set({ activeTab: 'library', libraryIntent: intent ?? null });
+  },
+
+  consumeLibraryIntent() {
+    set({ libraryIntent: null });
   },
 
   setTheme(pref) {
@@ -2596,6 +2608,9 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
 
   extendSleepTimer(extraMin) {
     const s = get();
+    if (s.sleep.active && s.sleep.mode === 'end_of_chapter') {
+      return;
+    }
     const curMin = s.sleep.active && s.sleep.mode === 'minutes' ? Math.ceil(s.sleep.remainingSec / 60) : 0;
     s.startSleepTimer(Math.min(180, curMin + extraMin));
   },

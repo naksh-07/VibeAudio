@@ -107,7 +107,7 @@ export function RulerScrubber({
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!dragging || isDisabled || e.pointerId !== activePointerIdRef.current) return;
+    if (isDisabled || e.pointerId !== activePointerIdRef.current) return;
     const rect = trackRef.current?.getBoundingClientRect();
     if (!rect || rect.width <= 0) return;
 

@@ -111,6 +111,27 @@ export function findActiveCue(cues: SubtitleCue[], positionMs: number): Subtitle
   return idx >= 0 ? cues[idx] : null;
 }
 
+const LEADING_QUESTION_RE =
+  /^(?:who\s+(?:is|was|are|were)|what\s+(?:is|was|are|were|happened\s+to|happened\s+in)|where\s+(?:is|was|are|were)|when\s+(?:is|was|did)|why\s+(?:is|was|did)|tell\s+me\s+about|explain|describe|who's|what's|कौन\s+है|कौन\s+था|क्या\s+है|क्या\s+था)\s+/i;
+
+const OFFLINE_STOPWORDS = new Set([
+  'the', 'and', 'for', 'that', 'this', 'with', 'from', 'about', 'into', 'are', 'was', 'were',
+  'who', 'what', 'where', 'when', 'why', 'how', 'tell', 'me', 'is', 'in', 'on', 'at', 'of', 'to',
+  'क्या', 'कौन', 'है', 'था', 'थे', 'की', 'का', 'के', 'में', 'से', 'को', 'और'
+]);
+
+/** Strips conversational question prefixes so offline keyword search hits entity names cleanly. */
+export function stripQuestionWords(rawQuery: string): string {
+  let cleaned = rawQuery.trim().replace(/[?!।]+$/g, '').trim();
+  // Strip up to 2 leading question prefixes (e.g., "Tell me about who is Hagrid")
+  for (let i = 0; i < 2; i += 1) {
+    const next = cleaned.replace(LEADING_QUESTION_RE, '').trim();
+    if (next === cleaned) break;
+    cleaned = next;
+  }
+  return cleaned;
+}
+
 /**
  * Pure spoiler-free cue search matching native SQLite FTS5 guard:
  * NEVER returns any cue with `endMs > maxPositionMs`.
@@ -123,14 +144,17 @@ export function searchSpoilerFreeCues(
 ): SubtitleCue[] {
   const safeCap = Math.max(0, maxPositionMs);
   const eligible = cues.filter((c) => c.endMs <= safeCap);
-  const q = query.trim().toLowerCase();
-  if (!q || q.includes('recap')) {
+  const raw = query.trim().toLowerCase();
+  if (!raw || /\brecap\b/i.test(raw)) {
     return eligible.slice(-Math.max(1, limit));
   }
-  const terms = q
+  const stripped = stripQuestionWords(raw);
+  const allTerms = stripped
     .replace(/[^\p{L}\p{M}\p{N}\s]/gu, ' ')
     .split(/\s+/)
     .filter((w) => w.length >= 2);
+  const focused = allTerms.filter((w) => !OFFLINE_STOPWORDS.has(w));
+  const terms = focused.length > 0 ? focused : allTerms;
   if (!terms.length) return eligible.slice(-Math.max(1, limit));
   return eligible
     .filter((c) => {

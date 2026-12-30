@@ -53,6 +53,7 @@ export function App() {
   const driveModeOpen = useVibeStore((s) => s.driveModeOpen);
   const readerOpen = useVibeStore((s) => s.readerOpen);
   const activeSheet = useVibeStore((s) => s.activeSheet);
+  const currentBook = useVibeStore((s) => s.currentBook);
   const toastMessage = useVibeStore((s) => s.toastMessage);
   const toastAction = useVibeStore((s) => s.toastAction);
   const init = useVibeStore((s) => s.init);
@@ -154,14 +155,14 @@ export function App() {
             )}
           </main>
 
-          {/* Smooth multi-stop bottom floor eliminating leaks & harsh banding */}
-          {!playerOpen && !driveModeOpen && (
+          {/* Smooth multi-stop bottom floor sealing dock-to-tab gap with zero card bleed */}
+          {!playerOpen && !driveModeOpen && !readerOpen && (
             <div
               aria-hidden="true"
               className="pointer-events-none fixed inset-x-0 bottom-0 z-30"
               style={{
-                height: 'calc(184px + var(--safe-bottom))',
-                background: 'linear-gradient(180deg, transparent 0%, color-mix(in srgb, var(--canvas) 78%, transparent) 38%, var(--canvas) 74%, var(--canvas) 100%)'
+                height: 'calc(188px + var(--safe-bottom))',
+                background: 'linear-gradient(180deg, transparent 0%, color-mix(in srgb, var(--canvas) 88%, transparent) 24%, var(--canvas) 44%, var(--canvas) 100%)'
               }}
             />
           )}
@@ -223,7 +224,7 @@ export function App() {
                   setInitError(null);
                   init().catch((err) => setInitError(err instanceof Error ? err.message : 'Retry failed'));
                 }}
-                className="shrink-0 rounded-full bg-[var(--danger)] px-3 py-1 text-[11px] font-bold text-white"
+                className="min-h-[44px] shrink-0 rounded-full bg-[var(--danger)] px-4 text-[12px] font-bold text-[var(--danger-ink)]"
               >
                 Retry
               </button>
@@ -238,9 +239,11 @@ export function App() {
               style={
                 readerOpen || driveModeOpen
                   ? { bottom: 'calc(84px + var(--safe-bottom))' }
-                  : playerOpen || activeSheet
-                    ? { top: 'calc(66px + var(--safe-top))' }
-                    : { bottom: 'calc(162px + var(--safe-bottom))' }
+                  : playerOpen
+                    ? { top: 'calc(76px + var(--safe-top))' }
+                    : activeSheet
+                      ? { top: 'calc(18px + var(--safe-top))' }
+                      : { bottom: currentBook ? 'calc(162px + var(--safe-bottom))' : 'calc(88px + var(--safe-bottom))' }
               }
             >
               <span>{toastMessage}</span>
@@ -248,7 +251,7 @@ export function App() {
                 <button
                   type="button"
                   onClick={toastAction.onClick}
-                  className="min-h-[38px] shrink-0 rounded-full bg-[var(--accent)] px-3.5 text-[11.5px] font-bold text-[var(--accent-ink)]"
+                  className="min-h-[44px] shrink-0 rounded-full bg-[var(--accent)] px-3.5 text-[11.5px] font-bold text-[var(--accent-ink)]"
                 >
                   {toastAction.label}
                 </button>

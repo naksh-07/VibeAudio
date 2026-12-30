@@ -85,7 +85,11 @@ try {
         }
       }
       if (!current) continue;
-      const clean = p.text.replace(/(\w)[-]\s*(\w)/g, '$1$2').trim();
+      const clean = p.text
+        .replace(/(\w)[-]\s*(\w)/g, '$1$2')
+        .replace(/^\d{1,4}\s+[A-Z][^\n]{2,40}\n+/, '')
+        .replace(/\n+\d{1,4}\s+[A-Z][^\n]{2,40}$/, '')
+        .trim();
       current.sentences.push(...splitIntoSentences(clean, current.chapterNum, p.pageNum, 'hp1en'));
     }
     if (current) chapters.push(current);

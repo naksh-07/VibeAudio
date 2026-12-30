@@ -1,15 +1,19 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   applySyncMapToChapter,
   buildChapterSyncIndex,
+  buildCumulativeCharWeights,
   createSyncAnchorState,
   findActiveCue,
   findActiveSentence,
   findActiveWordIndex,
+  findParallelSentenceIndex,
   formatTimecode,
   matchChapterNumber,
+  stripRunningHeaderNoise,
   type EbookDocument,
   type EbookLang,
+  type EbookSentence,
   type EbookSyncMap,
   type SyncAnchorState
 } from '@vibeaudio/core';
@@ -28,11 +32,66 @@ import {
 } from 'lucide-react';
 import { isAndroidNative, SafLibrary } from '../adapters/capacitor-native-adapter.ts';
 import { importEbookBundle, importSyncMapFile } from '../adapters/ebook-loader.ts';
-import { db } from '../adapters/local-db.ts';
+import { db, getSetting, setSetting } from '../adapters/local-db.ts';
 import { useSyncClock } from '../hooks/useSyncClock.ts';
 import { useVibeStore } from '../stores/useVibeStore.ts';
 
 type ReaderViewMode = 'en' | 'hi' | 'both';
+
+interface ReaderSentenceRowProps {
+  idx: number;
+  sent: EbookSentence;
+  pairedText?: string;
+  isActive: boolean;
+  activeWordIdx: number;
+  readingRuler: boolean;
+  activeRef?: React.RefObject<HTMLButtonElement | null>;
+  onSelect: (idx: number, startMs?: number) => void;
+}
+
+const ReaderSentenceRow = memo(function ReaderSentenceRow({
+  idx,
+  sent,
+  pairedText,
+  isActive,
+  activeWordIdx,
+  readingRuler,
+  activeRef,
+  onSelect
+}: ReaderSentenceRowProps) {
+  return (
+    <button
+      type="button"
+      ref={isActive ? activeRef : undefined}
+      onClick={() => onSelect(idx, sent.startMs)}
+      className={`w-full cursor-pointer rounded-[12px] px-2.5 py-1.5 text-left transition-colors duration-200 ${
+        isActive
+          ? 'border-l-[3px] border-[var(--accent)] bg-[var(--accent-soft)] font-medium text-[var(--ink-primary)]'
+          : readingRuler
+            ? 'text-[var(--ink-secondary)] opacity-45 hover:opacity-90'
+            : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
+      }`}
+    >
+      <span>
+        {isActive && sent.words?.length && activeWordIdx >= 0
+          ? sent.words.map((w, wi) => (
+              <span
+                key={wi}
+                className={wi === activeWordIdx ? 'rounded-[4px] bg-[var(--accent)]/25 px-0.5 text-[var(--ink-primary)]' : ''}
+              >
+                {w.text}{' '}
+              </span>
+            ))
+          : stripRunningHeaderNoise(sent.text)}
+      </span>
+      {pairedText && (
+        <span className="mt-1 block border-t border-[var(--hairline)] pt-1 text-[0.84em] leading-[1.6] text-[var(--ink-tertiary)]">
+          {stripRunningHeaderNoise(pairedText)}
+        </span>
+      )}
+    </button>
+  );
+});
 
 function resolveTargetChapterNum(rawName: string): number | null {
   const num = matchChapterNumber(rawName);
@@ -89,9 +148,23 @@ export default function ImmersionReaderView() {
   const [readingRuler, setReadingRuler] = useState(false);
   const [fontSize, setFontSize] = useState(19);
   const [followAudio, setFollowAudio] = useState(true);
+  const [linkAudioLang, setLinkAudioLang] = useState(false);
+  const [pairOffset, setPairOffset] = useState(0);
   const [showAa, setShowAa] = useState(false);
   const [userScrolledAway, setUserScrolledAway] = useState(false);
   const [importing, setImporting] = useState(false);
+
+  useEffect(() => {
+    let alive = true;
+    getSetting<boolean>('readerLinkAudioLang', false)
+      .then((v) => {
+        if (alive) setLinkAudioLang(Boolean(v));
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, []);
 
   const fileRef = useRef<HTMLInputElement>(null);
   const syncRef = useRef<HTMLInputElement>(null);
@@ -114,6 +187,7 @@ export default function ImmersionReaderView() {
   useEffect(() => {
     setUserScrolledAway(false);
     setManualChapterNum(null);
+    setPairOffset(0);
     anchorStateRef.current = createSyncAnchorState();
   }, [currentChapterIndex, currentBook?.bookId]);
 
@@ -310,6 +384,28 @@ export default function ImmersionReaderView() {
 
   const chapterSyncIndex = useMemo(() => buildChapterSyncIndex(timedSentences), [timedSentences]);
 
+  const primaryCharWeights = useMemo(
+    () => buildCumulativeCharWeights(timedSentences),
+    [timedSentences]
+  );
+
+  const secondaryCharWeights = useMemo(
+    () => buildCumulativeCharWeights(secondaryChapter?.sentences ?? []),
+    [secondaryChapter?.sentences]
+  );
+
+  const handleSentenceSelect = useCallback(
+    (idx: number, startMs?: number) => {
+      if (typeof startMs === 'number') {
+        seekTo(startMs, false);
+      } else if (durationMs > 0) {
+        seekTo(Math.round((idx / Math.max(1, timedSentences.length)) * durationMs), false);
+      }
+      setUserScrolledAway(false);
+    },
+    [seekTo, durationMs, timedSentences.length]
+  );
+
   useEffect(() => {
     anchorStateRef.current = createSyncAnchorState();
   }, [activeDoc?.id, readerChapter?.chapterNum]);
@@ -465,8 +561,8 @@ export default function ImmersionReaderView() {
     setLang(nextLang);
     setUserScrolledAway(false);
     if (scrollRef.current) scrollRef.current.scrollTop = 0;
-    if (!currentBook) return;
-    // Swap audio track ONLY when target audio language actually exists & differs from active language
+    if (!currentBook || !linkAudioLang) return;
+    // Swap audio track ONLY when user opted into Link Audio AND target audio language actually exists & differs
     const hasAudioForLang = nextLang === 'en' ? Boolean(currentBook.chaptersEn?.length) : Boolean(currentBook.chaptersHi?.length);
     if (hasAudioForLang) {
       const savedLang = progressMap[currentBook.bookId]?.activeAudioLang;
@@ -641,13 +737,57 @@ export default function ImmersionReaderView() {
           <div className="flex items-center justify-between gap-2 text-[11px]">
             <span className="font-semibold text-[var(--ink-secondary)]">Live Sync Nudge</span>
             <div className="flex items-center gap-1.5">
-              <button type="button" onClick={() => setSyncNudgeMs(syncNudgeMs - 250)} className="rounded-full bg-[var(--surface-sunken)] px-2.5 py-1 font-semibold">−0.25s</button>
-              <button type="button" onClick={() => setSyncNudgeMs(0)} className="font-mono-num min-w-[46px] text-center font-bold text-[var(--accent)]">
+              <button type="button" onClick={() => setSyncNudgeMs(syncNudgeMs - 250)} className="min-h-[32px] rounded-full bg-[var(--surface-sunken)] px-2.5 py-1 font-semibold">−0.25s</button>
+              <button type="button" onClick={() => setSyncNudgeMs(0)} className="font-mono-num min-h-[32px] min-w-[46px] text-center font-bold text-[var(--accent)]">
                 {syncNudgeMs === 0 ? '0.0s' : `${syncNudgeMs > 0 ? '+' : ''}${(syncNudgeMs / 1000).toFixed(2).replace(/0$/, '')}s`}
               </button>
-              <button type="button" onClick={() => setSyncNudgeMs(syncNudgeMs + 250)} className="rounded-full bg-[var(--surface-sunken)] px-2.5 py-1 font-semibold">+0.25s</button>
+              <button type="button" onClick={() => setSyncNudgeMs(syncNudgeMs + 250)} className="min-h-[32px] rounded-full bg-[var(--surface-sunken)] px-2.5 py-1 font-semibold">+0.25s</button>
             </div>
           </div>
+          {docs.en && docs.hi && (
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+              <button
+                type="button"
+                onClick={() => {
+                  const next = !linkAudioLang;
+                  setLinkAudioLang(next);
+                  setSetting('readerLinkAudioLang', next).catch(() => {});
+                  showToast(next ? 'Text & audio language linked' : 'Text language decoupled from audio');
+                }}
+                className={`min-h-[32px] rounded-full px-3 font-semibold ${
+                  linkAudioLang
+                    ? 'bg-[var(--accent)] text-[var(--accent-ink)]'
+                    : 'bg-[var(--surface-sunken)] text-[var(--ink-secondary)]'
+                }`}
+              >
+                {linkAudioLang ? 'Link Audio: On' : 'Link Audio: Off'}
+              </button>
+              <div className="flex items-center gap-1.5">
+                <span className="font-semibold text-[var(--ink-secondary)]">Pair Offset</span>
+                <button
+                  type="button"
+                  onClick={() => setPairOffset((v) => Math.max(-5, v - 1))}
+                  className="min-h-[32px] rounded-full bg-[var(--surface-sunken)] px-2.5 font-semibold"
+                >
+                  −1
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPairOffset(0)}
+                  className="font-mono-num min-h-[32px] min-w-[30px] text-center font-bold text-[var(--accent)]"
+                >
+                  {pairOffset > 0 ? `+${pairOffset}` : pairOffset}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPairOffset((v) => Math.min(5, v + 1))}
+                  className="min-h-[32px] rounded-full bg-[var(--surface-sunken)] px-2.5 font-semibold"
+                >
+                  +1
+                </button>
+              </div>
+            </div>
+          )}
           {chapterNums.length > 1 && (
             <div className="flex items-center justify-between gap-2 text-[11px]">
               <button
@@ -778,57 +918,33 @@ export default function ImmersionReaderView() {
               {readerChapter.title || activeDoc.title}
             </h2>
             <div className="flex flex-col gap-3">
-              {timedSentences.map((sent, idx) => {
-                const isActive = idx === syncState.index;
-                const pairedSent = isParallel && secondaryChapter?.sentences?.length
-                  ? secondaryChapter.sentences[
-                      Math.min(
-                        secondaryChapter.sentences.length - 1,
-                        Math.round((idx / Math.max(1, timedSentences.length - 1)) * (secondaryChapter.sentences.length - 1))
-                      )
-                    ]
-                  : null;
-                return (
-                  <button
-                    key={sent.id}
-                    type="button"
-                    ref={isActive ? (activeSentRef as React.RefObject<HTMLButtonElement | null>) : undefined}
-                    onClick={() => {
-                      if (typeof sent.startMs === 'number') {
-                        seekTo(sent.startMs, false);
-                      } else if (durationMs > 0) {
-                        seekTo(Math.round((idx / Math.max(1, timedSentences.length)) * durationMs), false);
-                      }
-                      setUserScrolledAway(false);
-                    }}
-                    className={`w-full cursor-pointer rounded-[12px] px-2.5 py-1.5 text-left transition-all duration-200 ${
-                      isActive
-                        ? 'border-l-[3px] border-[var(--accent)] bg-[var(--accent-soft)] font-medium text-[var(--ink-primary)]'
-                        : readingRuler
-                          ? 'text-[var(--ink-secondary)] opacity-45 hover:opacity-90'
-                          : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
-                    }`}
-                  >
-                    <span>
-                      {isActive && sent.words?.length && activeWordIdx >= 0
-                        ? sent.words.map((w, wi) => (
-                            <span
-                              key={wi}
-                              className={wi === activeWordIdx ? 'rounded-[4px] bg-[var(--accent)]/25 px-0.5 text-[var(--ink-primary)]' : ''}
-                            >
-                              {w.text}{' '}
-                            </span>
-                          ))
-                        : sent.text}
-                    </span>
-                    {pairedSent && (
-                      <span className="mt-1 block border-t border-[var(--hairline)] pt-1 text-[0.84em] leading-[1.6] text-[var(--ink-tertiary)]">
-                        {pairedSent.text}
-                      </span>
-                    )}
-                  </button>
-                );
-              })}
+              {(() => {
+                let lastPairedIdx = -1;
+                return timedSentences.map((sent, idx) => {
+                  const isActive = idx === syncState.index;
+                  const pairedIdx =
+                    isParallel && secondaryChapter?.sentences?.length
+                      ? findParallelSentenceIndex(idx, primaryCharWeights, secondaryCharWeights, pairOffset)
+                      : -1;
+                  // Prevent rendering the exact same secondary paragraph twice back-to-back
+                  const showPaired = pairedIdx >= 0 && pairedIdx !== lastPairedIdx;
+                  if (pairedIdx >= 0) lastPairedIdx = pairedIdx;
+                  const pairedText = showPaired ? secondaryChapter?.sentences?.[pairedIdx]?.text : undefined;
+                  return (
+                    <ReaderSentenceRow
+                      key={sent.id}
+                      idx={idx}
+                      sent={sent}
+                      pairedText={pairedText}
+                      isActive={isActive}
+                      activeWordIdx={isActive ? activeWordIdx : -1}
+                      readingRuler={readingRuler}
+                      activeRef={activeSentRef}
+                      onSelect={handleSentenceSelect}
+                    />
+                  );
+                });
+              })()}
             </div>
           </article>
         )}

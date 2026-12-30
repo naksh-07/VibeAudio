@@ -24,6 +24,7 @@ export function CharactersSheet() {
   const [charName, setCharName] = useState('');
   const [charNote, setCharNote] = useState('');
   const [search, setSearch] = useState('');
+  const [confirmDeleteCharId, setConfirmDeleteCharId] = useState<string | null>(null);
   const [sourceBookId, setSourceBookId] = useState('');
 
   if (!currentBook) {
@@ -54,8 +55,8 @@ export function CharactersSheet() {
     try {
       const xml = await exportSabpXmlForBook(currentBook.bookId, 'characters');
       const blob = new Blob([xml], { type: 'application/xml' });
-      downloadBlob(blob, 'characters.sabp.xml');
-      showToast('Exported characters.sabp.xml');
+      const res = await downloadBlob(blob, 'characters.sabp.xml');
+      showToast(res.ok ? 'Ready to save characters.sabp.xml' : res.reason || 'Could not export characters XML');
     } catch {
       showToast('Could not export characters XML');
     }
@@ -172,11 +173,25 @@ export function CharactersSheet() {
             </div>
             <button
               type="button"
-              onClick={() => deleteCharacter(currentBook.bookId, ch.id)}
-              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-[var(--ink-tertiary)] hover:text-[var(--danger)]"
-              aria-label={`Delete ${ch.name}`}
+              onClick={() => {
+                if (confirmDeleteCharId !== ch.id) {
+                  setConfirmDeleteCharId(ch.id);
+                  window.setTimeout(() => setConfirmDeleteCharId((prev) => (prev === ch.id ? null : prev)), 4000);
+                  showToast(`Tap again to remove ${ch.name}`);
+                  return;
+                }
+                setConfirmDeleteCharId(null);
+                deleteCharacter(currentBook.bookId, ch.id);
+                showToast(`Removed ${ch.name}`);
+              }}
+              className={`flex h-11 shrink-0 items-center justify-center rounded-full text-[11px] font-bold transition ${
+                confirmDeleteCharId === ch.id
+                  ? 'bg-[var(--danger)] px-3 text-[var(--danger-ink)]'
+                  : 'w-11 text-[var(--ink-tertiary)] hover:text-[var(--danger)]'
+              }`}
+              aria-label={confirmDeleteCharId === ch.id ? `Confirm delete ${ch.name}` : `Delete ${ch.name}`}
             >
-              <Trash2 className="h-4 w-4 shrink-0" />
+              {confirmDeleteCharId === ch.id ? 'Confirm' : <Trash2 className="h-4 w-4 shrink-0" />}
             </button>
           </div>
         ))

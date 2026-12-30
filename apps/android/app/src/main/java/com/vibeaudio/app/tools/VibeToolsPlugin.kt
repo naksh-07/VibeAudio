@@ -453,6 +453,68 @@ class VibeToolsPlugin : Plugin() {
         call.resolve(JSObject().put("ok", true))
     }
 
+    private fun exportsDir(): File = File(context.cacheDir, "exports").apply { mkdirs() }
+
+    @PluginMethod
+    fun saveAndShareFile(call: PluginCall) {
+        val rawName = call.getString("filename") ?: return call.resolve(JSObject().put("ok", false).put("reason", "Missing filename."))
+        val mimeType = call.getString("mimeType") ?: "application/octet-stream"
+        val base64Data = call.getString("base64") ?: return call.resolve(JSObject().put("ok", false).put("reason", "Missing file data."))
+
+        val allowedMimes = setOf(
+            "image/png",
+            "image/jpeg",
+            "application/json",
+            "application/xml",
+            "text/xml",
+            "text/plain",
+            "application/x-subrip"
+        )
+        if (mimeType !in allowedMimes) {
+            return call.resolve(JSObject().put("ok", false).put("reason", "Unsupported export file type."))
+        }
+        if (rawName.contains('/') || rawName.contains('\\') || rawName.contains("..")) {
+            return call.resolve(JSObject().put("ok", false).put("reason", "Invalid filename."))
+        }
+        if (base64Data.length > 16 * 1024 * 1024) {
+            return call.resolve(JSObject().put("ok", false).put("reason", "Export file exceeds 12 MB limit."))
+        }
+        val safeName = rawName.replace(Regex("[^a-zA-Z0-9._-]"), "_").take(96).ifBlank { "vibeaudio_export" }
+
+        scope.launch {
+            try {
+                val bytes = android.util.Base64.decode(base64Data, android.util.Base64.DEFAULT)
+                if (bytes.isEmpty() || bytes.size > 12 * 1024 * 1024) {
+                    return@launch call.resolve(JSObject().put("ok", false).put("reason", "Invalid export size."))
+                }
+                val dir = exportsDir()
+                if (!hasFreeSpace(dir, bytes.size.toLong() + 4L * 1024 * 1024)) {
+                    return@launch call.resolve(JSObject().put("ok", false).put("reason", "Not enough free storage to export."))
+                }
+                val outFile = File(dir, safeName)
+                outFile.writeBytes(bytes)
+                val shareUri = androidx.core.content.FileProvider.getUriForFile(
+                    context,
+                    "${context.packageName}.fileprovider",
+                    outFile
+                )
+                val shareIntent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                    type = mimeType
+                    putExtra(android.content.Intent.EXTRA_STREAM, shareUri)
+                    clipData = android.content.ClipData.newRawUri("", shareUri)
+                    addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                val chooser = android.content.Intent.createChooser(shareIntent, "Share or Save $safeName").apply {
+                    addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                context.startActivity(chooser)
+                call.resolve(JSObject().put("ok", true).put("uri", shareUri.toString()).put("sizeBytes", bytes.size))
+            } catch (e: Throwable) {
+                call.resolve(JSObject().put("ok", false).put("reason", e.message ?: "Export failed."))
+            }
+        }
+    }
+
     @PluginMethod
     fun getTaskerSecurity(call: PluginCall) {
         val prefs = context.getSharedPreferences(com.vibeaudio.app.VibeServiceActions.AUTO_PREFS, android.content.Context.MODE_PRIVATE)

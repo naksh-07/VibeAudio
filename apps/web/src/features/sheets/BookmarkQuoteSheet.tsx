@@ -59,6 +59,7 @@ export function BookmarkQuoteSheet() {
   const [cardTheme, setCardTheme] = useState<'light' | 'dark' | 'accent'>('light');
   const [watermark, setWatermark] = useState(true);
   const [exporting, setExporting] = useState(false);
+  const [confirmDeleteBm, setConfirmDeleteBm] = useState(false);
   const [clipDurationSec, setClipDurationSec] = useState<15 | 30 | 60>(15);
   const [clipFormat, setClipFormat] = useState<'m4a' | 'opus'>('m4a');
   const [clipExporting, setClipExporting] = useState(false);
@@ -109,8 +110,8 @@ export function BookmarkQuoteSheet() {
         showWatermark: watermark
       });
       const slug = targetBook.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
-      downloadBlob(blob, `${slug || 'vibeaudio'}-quote.png`);
-      showToast('Quote card PNG saved!');
+      const res = await downloadBlob(blob, `${slug || 'vibeaudio'}-quote.png`);
+      showToast(res.ok ? 'Quote card ready to share/save!' : res.reason || 'Unable to export quote card');
     } catch {
       showToast('Unable to render quote card');
     } finally {
@@ -227,11 +228,23 @@ export function BookmarkQuoteSheet() {
               <button
                 type="button"
                 onClick={() => {
+                  if (!confirmDeleteBm) {
+                    setConfirmDeleteBm(true);
+                    window.setTimeout(() => setConfirmDeleteBm(false), 4000);
+                    showToast('Tap delete again to remove bookmark');
+                    return;
+                  }
+                  setConfirmDeleteBm(false);
                   deleteBookmark(targetBook.bookId, existing.id);
+                  showToast('Bookmark deleted');
                   closeSheet();
                 }}
-                className="flex h-11 w-11 items-center justify-center rounded-full bg-[var(--danger-soft)] text-[var(--danger)]"
-                aria-label="Delete bookmark"
+                className={`flex h-11 shrink-0 items-center justify-center rounded-full text-[11.5px] font-bold transition ${
+                  confirmDeleteBm
+                    ? 'bg-[var(--danger)] px-3.5 text-[var(--danger-ink)]'
+                    : 'w-11 bg-[var(--danger-soft)] text-[var(--danger)]'
+                }`}
+                aria-label={confirmDeleteBm ? 'Confirm delete bookmark' : 'Delete bookmark'}
               >
                 <Trash2 className="h-4.5 w-4.5" />
               </button>

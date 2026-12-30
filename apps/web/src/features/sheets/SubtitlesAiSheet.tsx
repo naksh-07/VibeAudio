@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { findActiveCueIndex, formatShortChapterLabel, formatTimecode, parseSrt, searchSpoilerFreeCues } from '@vibeaudio/core';
-import { Cpu, ShieldCheck, Sparkles, Square, Upload } from 'lucide-react';
+import { findActiveCueIndex, formatShortChapterLabel, formatTimecode, parseSrt, searchSpoilerFreeCues, stripQuestionWords } from '@vibeaudio/core';
+import { Cpu, ShieldCheck, Sparkles, Square, Upload, X } from 'lucide-react';
 import { vibeAiAdapter, vibeToolsAdapter } from '../../adapters/capacitor-native-adapter.ts';
 import { askByokSpoilerFreeAi, DEFAULT_BYOK_CONFIG, type ByokAiConfig, type ByokProvider } from '../../adapters/byok-ai.ts';
 import type { RagSearchHit } from '../../adapters/contracts.ts';
@@ -163,6 +163,8 @@ export function SubtitlesAiSheet() {
   const runAskBook = async (rawQuery: string) => {
     const q = rawQuery.trim();
     if (!currentBook || !q) return;
+    const isRecap = /\brecap\b/i.test(q);
+    const offlineQuery = isRecap ? 'recap' : (stripQuestionWords(q) || q);
     const seq = ++ragSeqRef.current;
     const reqBookId = currentBook.bookId;
     const reqChapterIdx = currentChapterIndex;
@@ -171,7 +173,18 @@ export function SubtitlesAiSheet() {
     try {
       let hits: RagSearchHit[] = [];
       let baseAnswer = '';
-      if (vibeAiAdapter.supported) {
+      if (isRecap && !(byok.provider !== 'none' && byok.apiKey.trim())) {
+        // Real offline recap slice: strictly the last 6 cues ending at or before current playback position
+        const currentCues = subtitleMap[`${reqBookId}:${reqChapterIdx}`]?.cues ?? [];
+        const sliced = currentCues.filter((c) => c.endMs <= reqPosMs).slice(-6);
+        if (ragSeqRef.current !== seq) return;
+        hits = sliced.map((m) => ({ chapterIndex: reqChapterIdx, startMs: m.startMs, endMs: m.endMs, text: m.text }));
+        baseAnswer = currentCues.length === 0
+          ? 'Import a .srt file first to recap recent lines.'
+          : hits.length
+            ? `Last ${hits.length} cue${hits.length === 1 ? '' : 's'} up to ${formatTimecode(reqPosMs)}.`
+            : 'No completed cues yet before your current position.';
+      } else if (vibeAiAdapter.supported) {
         // Index ALL cached chapters for this book so prior chapters are searchable too
         const prefix = `${reqBookId}:`;
         const chapterEntries = Object.entries(subtitleMap).filter(([k, t]) => k.startsWith(prefix) && t.cues.length > 0);
@@ -185,7 +198,7 @@ export function SubtitlesAiSheet() {
           bookId: reqBookId,
           maxChapterIndex: reqChapterIdx,
           maxPositionMs: reqPosMs,
-          query: q,
+          query: offlineQuery,
           limit: byok.provider !== 'none' && byok.apiKey.trim() ? 10 : 6
         });
         if (ragSeqRef.current !== seq) return;
@@ -199,8 +212,9 @@ export function SubtitlesAiSheet() {
           if (!k.startsWith(prefix)) continue;
           const chIdx = Number(k.slice(prefix.length));
           if (!Number.isFinite(chIdx) || chIdx > reqChapterIdx) continue;
+          if (isRecap && chIdx !== reqChapterIdx) continue;
           const cap = chIdx < reqChapterIdx ? Number.MAX_SAFE_INTEGER : reqPosMs;
-          const matched = searchSpoilerFreeCues(trackObj.cues, cap, q, 6);
+          const matched = searchSpoilerFreeCues(trackObj.cues, cap, offlineQuery, 6);
           for (const m of matched) {
             collected.push({ chapterIndex: chIdx, startMs: m.startMs, endMs: m.endMs, text: m.text });
           }
@@ -211,7 +225,9 @@ export function SubtitlesAiSheet() {
           Object.keys(subtitleMap).filter((k) => k.startsWith(prefix)).length === 0
             ? 'Import a .srt file first to search spoiler-free.'
             : hits.length
-              ? `Found ${hits.length} spoiler-free cue${hits.length === 1 ? '' : 's'} up to ${formatTimecode(reqPosMs)}.`
+              ? isRecap
+                ? `Last ${hits.length} cue${hits.length === 1 ? '' : 's'} up to ${formatTimecode(reqPosMs)}.`
+                : `Found ${hits.length} spoiler-free cue${hits.length === 1 ? '' : 's'} up to ${formatTimecode(reqPosMs)}.`
               : 'No matches found before your current position.';
       }
       setRagHits(hits);
@@ -422,15 +438,25 @@ export function SubtitlesAiSheet() {
 
           {cues.length > 0 ? (
             <>
-              <div className="va-search-pill flex h-10 items-center rounded-full bg-[var(--surface-sunken)] px-4">
+              <div className="va-search-pill flex h-11 items-center gap-2 rounded-full bg-[var(--surface-sunken)] pl-4 pr-1.5">
                 <input
                   type="search"
                   aria-label="Search subtitles"
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
                   placeholder="Search subtitles (EN / हिंदी / Hinglish)..."
-                  className="w-full bg-transparent text-[13px] text-[var(--ink-primary)] focus:outline-none"
+                  className="min-w-0 flex-1 bg-transparent text-[13px] text-[var(--ink-primary)] focus:outline-none"
                 />
+                {search && (
+                  <button
+                    type="button"
+                    onClick={() => setSearch('')}
+                    aria-label="Clear subtitle search"
+                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-[var(--ink-tertiary)] transition active:bg-[var(--surface-elevated)]"
+                  >
+                    <X className="h-4 w-4 shrink-0" />
+                  </button>
+                )}
               </div>
               <div className="flex flex-col gap-1.5">
                 {visibleCues.map((cue) => {
@@ -564,14 +590,21 @@ export function SubtitlesAiSheet() {
               <button
                 type="button"
                 onClick={async () => {
+                  const isOffline = byok.provider === 'none';
+                  const cleanKey = isOffline ? '' : byok.apiKey.trim();
+                  const cleanModel = isOffline ? '' : byok.model.trim();
+                  const cleanBase = isOffline ? '' : (byok.baseUrl || '').trim();
                   await Promise.all([
                     setSetting('aiProvider', byok.provider),
-                    setSetting('aiApiKey', byok.apiKey.trim()),
-                    setSetting('aiModel', byok.model.trim()),
-                    setSetting('aiBaseUrl', (byok.baseUrl || '').trim())
+                    setSetting('aiApiKey', cleanKey),
+                    setSetting('aiModel', cleanModel),
+                    setSetting('aiBaseUrl', cleanBase)
                   ]);
+                  if (isOffline) {
+                    setByok({ ...DEFAULT_BYOK_CONFIG });
+                  }
                   setShowByok(false);
-                  showToast(byok.provider === 'none' ? 'Switched to offline-only search' : 'BYOK AI key saved locally');
+                  showToast(isOffline ? 'Switched to offline-only search (API key wiped)' : 'BYOK AI key saved locally');
                 }}
                 className="h-10 rounded-full bg-[var(--accent)] text-[12px] font-semibold text-[var(--accent-ink)]"
               >

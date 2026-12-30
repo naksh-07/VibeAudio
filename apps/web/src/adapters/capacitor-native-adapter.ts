@@ -245,6 +245,7 @@ interface VibeToolsPluginInterface {
   }): Promise<{ ok: boolean }>;
   getTaskerSecurity(): Promise<{ hasToken: boolean; requireTokenForAll: boolean }>;
   setTaskerSecurity(opts: { token?: string; requireTokenForAll?: boolean }): Promise<{ ok: boolean }>;
+  saveAndShareFile(opts: { filename: string; mimeType: string; base64: string }): Promise<{ ok: boolean; uri?: string; reason?: string }>;
   addListener(
     eventName: 'opusProgress' | 'usbBackupProgress',
     cb: (data: unknown) => void

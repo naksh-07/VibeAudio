@@ -10,6 +10,8 @@ export function ModelPacksSheet() {
   const showToast = useVibeStore((s) => s.showToast);
   const [nativeSupported, setNativeSupported] = useState(vibeAiAdapter.supported);
   const [states, setStates] = useState<Record<string, ModelPackState>>({});
+  const [confirmDownloadId, setConfirmDownloadId] = useState<string | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -197,13 +199,35 @@ export function ModelPacksSheet() {
               </div>
 
               {status === 'ready' ? (
-                <button
-                  type="button"
-                  onClick={() => handleDelete(m.id)}
-                  className="inline-flex min-h-[36px] items-center gap-1 rounded-full bg-[var(--danger-soft)] px-3 text-[11.5px] font-semibold text-[var(--danger)]"
-                >
-                  <Trash2 className="h-3.5 w-3.5 shrink-0" /> Delete
-                </button>
+                confirmDeleteId === m.id ? (
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setConfirmDeleteId(null)}
+                      className="min-h-[40px] rounded-full bg-[var(--surface-sunken)] px-3 text-[11.5px] font-semibold text-[var(--ink-primary)]"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setConfirmDeleteId(null);
+                        handleDelete(m.id);
+                      }}
+                      className="inline-flex min-h-[40px] items-center gap-1 rounded-full bg-[var(--danger)] px-3 text-[11.5px] font-semibold text-[var(--danger-ink)]"
+                    >
+                      <Trash2 className="h-3.5 w-3.5 shrink-0" /> Confirm Delete
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setConfirmDeleteId(m.id)}
+                    className="inline-flex min-h-[40px] items-center gap-1 rounded-full bg-[var(--danger-soft)] px-3 text-[11.5px] font-semibold text-[var(--danger)]"
+                  >
+                    <Trash2 className="h-3.5 w-3.5 shrink-0" /> Delete
+                  </button>
+                )
               ) : status === 'downloading' ? (
                 <button
                   type="button"
@@ -214,7 +238,7 @@ export function ModelPacksSheet() {
                       [m.id]: { id: m.id, status: 'not_downloaded', downloadedBytes: 0 }
                     }));
                   }}
-                  className="inline-flex min-h-[36px] items-center gap-1.5 rounded-full bg-[var(--surface-sunken)] px-3 text-[11.5px] font-semibold text-[var(--ink-primary)]"
+                  className="inline-flex min-h-[40px] items-center gap-1.5 rounded-full bg-[var(--surface-sunken)] px-3 text-[11.5px] font-semibold text-[var(--ink-primary)]"
                 >
                   <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" />
                   <span className="font-mono-num">
@@ -222,12 +246,38 @@ export function ModelPacksSheet() {
                   </span>
                   <X className="h-3.5 w-3.5 shrink-0" />
                 </button>
+              ) : confirmDownloadId === m.id ? (
+                <div className="flex w-full flex-col gap-2 rounded-[14px] bg-[var(--warning-soft)] p-2.5">
+                  <p className="text-[11px] font-medium text-[var(--ink-primary)]">
+                    Large pack ({m.sizeMb} MB). Use Wi-Fi &amp; keep phone charging during download.
+                  </p>
+                  <div className="flex justify-end gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setConfirmDownloadId(null)}
+                      className="min-h-[40px] rounded-full bg-[var(--surface-elevated)] px-3 text-[11.5px] font-semibold text-[var(--ink-primary)]"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!nativeSupported}
+                      onClick={() => {
+                        setConfirmDownloadId(null);
+                        handleDownload(m.id);
+                      }}
+                      className="inline-flex min-h-[40px] items-center gap-1 rounded-full bg-[var(--accent)] px-3.5 text-[11.5px] font-semibold text-[var(--accent-ink)] disabled:opacity-40"
+                    >
+                      <Download className="h-3.5 w-3.5 shrink-0" /> Download {m.sizeMb} MB
+                    </button>
+                  </div>
+                </div>
               ) : (
                 <button
                   type="button"
                   disabled={!nativeSupported}
-                  onClick={() => handleDownload(m.id)}
-                  className="inline-flex min-h-[36px] items-center gap-1 rounded-full bg-[var(--accent)] px-3.5 text-[11.5px] font-semibold text-[var(--accent-ink)] disabled:opacity-40"
+                  onClick={() => (m.sizeMb > 200 ? setConfirmDownloadId(m.id) : handleDownload(m.id))}
+                  className="inline-flex min-h-[40px] items-center gap-1 rounded-full bg-[var(--accent)] px-3.5 text-[11.5px] font-semibold text-[var(--accent-ink)] disabled:opacity-40"
                 >
                   <Download className="h-3.5 w-3.5 shrink-0" /> Download
                 </button>

@@ -47,6 +47,7 @@ export function HomeView() {
   const cycleTheme = useVibeStore((s) => s.cycleTheme);
   const cycleReadoutMode = useVibeStore((s) => s.cycleReadoutMode);
   const setTab = useVibeStore((s) => s.setTab);
+  const openLibrary = useVibeStore((s) => s.openLibrary);
   const openBook = useVibeStore((s) => s.openBook);
   const openSheet = useVibeStore((s) => s.openSheet);
   const addBookmark = useVibeStore((s) => s.addBookmark);
@@ -110,7 +111,7 @@ export function HomeView() {
           <div className="flex items-center gap-2">
             <button
               type="button"
-              onClick={() => setTab('library')}
+              onClick={() => openLibrary({ focusSearch: Date.now() })}
               className="liquid-glass flex h-11 w-11 items-center justify-center rounded-full text-[var(--ink-primary)] transition active:scale-90"
               aria-label="Search library"
             >
@@ -314,7 +315,7 @@ export function HomeView() {
               <p className="text-[11px] font-bold tracking-[0.14em] text-[var(--ink-tertiary)] uppercase">In Progress</p>
               <h2 className="font-display text-[22px] leading-tight font-medium text-[var(--ink-primary)]">Picked Up</h2>
             </div>
-            <button type="button" onClick={() => setTab('library')} className="min-h-[44px] text-[12px] font-semibold text-[var(--accent)]">
+            <button type="button" onClick={() => openLibrary({ status: 'started' })} className="min-h-[44px] text-[12px] font-semibold text-[var(--accent)]">
               Manage
             </button>
           </div>
@@ -399,7 +400,7 @@ export function HomeView() {
               Curated Shelf
             </h2>
           </div>
-          <button type="button" onClick={() => setTab('library')} className="min-h-[44px] text-[12px] font-semibold text-[var(--accent)]">
+          <button type="button" onClick={() => openLibrary({ source: 'cloud' })} className="min-h-[44px] text-[12px] font-semibold text-[var(--accent)]">
             Browse
           </button>
         </div>

@@ -300,7 +300,7 @@ export function SleepArcDial({
         >
           End of chapter
         </button>
-        {active && onExtend && (
+        {active && mode !== 'end_of_chapter' && onExtend && (
           <button
             type="button"
             onClick={onExtend}

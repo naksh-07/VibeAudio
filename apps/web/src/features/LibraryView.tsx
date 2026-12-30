@@ -33,6 +33,8 @@ export function LibraryView() {
   const setManualBookStatus = useVibeStore((s) => s.setManualBookStatus);
   const importLocalFiles = useVibeStore((s) => s.importLocalFiles);
   const pickAndScanSafFolder = useVibeStore((s) => s.pickAndScanSafFolder);
+  const libraryIntent = useVibeStore((s) => s.libraryIntent);
+  const consumeLibraryIntent = useVibeStore((s) => s.consumeLibraryIntent);
 
   // Local-first default per user decision
   const [sourceTab, setSourceTab] = useState<SourceTab>('local');
@@ -42,6 +44,19 @@ export function LibraryView() {
   const [sortBy, setSortBy] = useState<SortMode>('recent');
   const [menuBook, setMenuBook] = useState<AudiobookItem | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const searchInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (!libraryIntent) return;
+    if (libraryIntent.source) setSourceTab(libraryIntent.source);
+    if (libraryIntent.status) setStatusFilter(libraryIntent.status);
+    if (libraryIntent.focusSearch) {
+      window.requestAnimationFrame(() => {
+        searchInputRef.current?.focus();
+      });
+    }
+    consumeLibraryIntent();
+  }, [libraryIntent, consumeLibraryIntent]);
 
   useEffect(() => {
     if (!menuBook) return;
@@ -184,6 +199,7 @@ export function LibraryView() {
         <div className="va-search-pill flex h-11 items-center gap-2 rounded-full bg-[var(--surface-sunken)] pl-3.5 pr-1">
           <Search className="h-4 w-4 shrink-0 text-[var(--ink-tertiary)]" />
           <input
+            ref={searchInputRef}
             type="search"
             aria-label="Search library"
             value={query}
@@ -277,22 +293,48 @@ export function LibraryView() {
       ) : filtered.length === 0 ? (
         <div className="paper-card flex flex-col items-center gap-3 rounded-[22px] px-5 py-12 text-center">
           <p className="font-display text-[19px] font-medium text-[var(--ink-primary)]">
-            {sourceTab === 'local' ? 'No local books mounted yet' : 'No matching audiobooks'}
+            {query.trim() || statusFilter !== 'all'
+              ? 'No matching audiobooks'
+              : sourceTab === 'local' && localBooks.length === 0
+                ? safFolders.length > 0
+                  ? 'No audio books found in mounted folder'
+                  : 'No local books mounted yet'
+                : 'No matching audiobooks'}
           </p>
           <p className="max-w-[280px] text-[12.5px] text-[var(--ink-secondary)]">
-            {sourceTab === 'local'
-              ? 'Add a folder from your phone or switch to Cloud to explore curated books.'
-              : 'Try clearing your search or status filter.'}
+            {query.trim() || statusFilter !== 'all'
+              ? sourceTab === 'local' && localBooks.length === 0
+                ? 'No matches on your phone — try clearing filters or browsing Cloud.'
+                : 'Try clearing your search or status filter.'
+              : sourceTab === 'local' && localBooks.length === 0
+                ? safFolders.length > 0
+                  ? 'Supported formats: .m4b, .m4a, .mp3, .opus, .flac. Try rescanning or switch to Cloud.'
+                  : 'Add a folder from your phone or switch to Cloud to explore curated books.'
+                : 'Try clearing your search or status filter.'}
           </p>
-          {sourceTab === 'local' && catalog.length > 0 && (
-            <button
-              type="button"
-              onClick={() => setSourceTab('cloud')}
-              className="rounded-full bg-[var(--surface-sunken)] px-4 py-2 text-[12px] font-semibold text-[var(--ink-primary)]"
-            >
-              Browse Cloud ({catalog.length})
-            </button>
-          )}
+          <div className="flex flex-wrap items-center justify-center gap-2">
+            {(query.trim() || statusFilter !== 'all') && (
+              <button
+                type="button"
+                onClick={() => {
+                  setQuery('');
+                  setStatusFilter('all');
+                }}
+                className="min-h-[44px] rounded-full bg-[var(--accent)] px-4 text-[12px] font-semibold text-[var(--accent-ink)]"
+              >
+                Clear filters
+              </button>
+            )}
+            {sourceTab === 'local' && catalog.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setSourceTab('cloud')}
+                className="min-h-[44px] rounded-full bg-[var(--surface-sunken)] px-4 text-[12px] font-semibold text-[var(--ink-primary)]"
+              >
+                Browse Cloud ({catalog.length})
+              </button>
+            )}
+          </div>
         </div>
       ) : layout === 'grid' ? (
         <div className="grid grid-cols-3 gap-x-3.5 gap-y-5">

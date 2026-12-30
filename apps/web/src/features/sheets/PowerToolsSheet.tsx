@@ -29,6 +29,7 @@ import {
 import { fetchOpdsFeed, type OpdsEntry } from '../../adapters/servers/opds-client.ts';
 import { webDavList, webDavPutText, type WebDavEntry } from '../../adapters/servers/webdav-client.ts';
 import { buildPortableBackup, isValidServerUrl, restorePortableBackup } from '../../adapters/sync-client.ts';
+import { BackupPreviewCard, isValidBackupShape } from '../../components/BackupPreviewCard.tsx';
 import { VibeToggle } from '../../components/StudioControls.tsx';
 import { VibeSelect } from '../../components/VibeSelect.tsx';
 import { useVibeStore } from '../../stores/useVibeStore.ts';
@@ -135,6 +136,8 @@ export function PowerToolsSheet({ mode }: { mode: 'opus' | 'integrations' | 'bac
   const [usbDstLabel, setUsbDstLabel] = useState('');
   const [usbRunning, setUsbRunning] = useState(false);
   const [usbProg, setUsbProg] = useState<UsbBackupProgressEvent | null>(null);
+  const [backupPreview, setBackupPreview] = useState<{ payload: BackupPayload; fileName: string } | null>(null);
+  const [confirmDeleteServerId, setConfirmDeleteServerId] = useState<string | null>(null);
 
   // ── Self-hosted servers + Cast state ──
   const [servers, setServers] = useState<RemoteServerConfig[]>([]);
@@ -564,6 +567,7 @@ export function PowerToolsSheet({ mode }: { mode: 'opus' | 'integrations' | 'bac
         delete tokens[id];
         await setSetting('serverTokens', tokens);
         setServers((prev) => prev.filter((s) => s.id !== id));
+        setConfirmDeleteServerId(null);
         if (browsingId === id) {
           setBrowsingId(null);
           setAbsLibraries([]);
@@ -572,6 +576,7 @@ export function PowerToolsSheet({ mode }: { mode: 'opus' | 'integrations' | 'bac
           setDavEntries([]);
         }
         if (testingId === id) setTestingId(null);
+        showToast('Server removed');
       } catch (e) {
         showToast(e instanceof Error ? e.message : 'Could not delete server');
       }
@@ -694,14 +699,33 @@ export function PowerToolsSheet({ mode }: { mode: 'opus' | 'integrations' | 'bac
                       >
                         {testingId === srv.id ? '…' : 'Browse'}
                       </button>
-                      <button
-                        type="button"
-                        aria-label={`Remove ${srv.label}`}
-                        onClick={() => deleteServer(srv.id)}
-                        className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[var(--danger-soft)] text-[var(--danger)]"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
+                      {confirmDeleteServerId === srv.id ? (
+                        <div className="flex shrink-0 items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteServerId(null)}
+                            className="min-h-[44px] rounded-full bg-[var(--surface-elevated)] px-2.5 text-[11px] font-semibold text-[var(--ink-primary)]"
+                          >
+                            Cancel
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => deleteServer(srv.id)}
+                            className="min-h-[44px] rounded-full bg-[var(--danger)] px-2.5 text-[11px] font-semibold text-[var(--danger-ink)]"
+                          >
+                            Delete
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          aria-label={`Remove ${srv.label}`}
+                          onClick={() => setConfirmDeleteServerId(srv.id)}
+                          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[var(--danger-soft)] text-[var(--danger)]"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      )}
                     </div>
 
                     {isOpen && srv.kind === 'audiobookshelf' && (
@@ -908,7 +932,15 @@ export function PowerToolsSheet({ mode }: { mode: 'opus' | 'integrations' | 'bac
         <div className="paper-card flex flex-col gap-2.5 rounded-[20px] p-4">
           <div className="flex items-center justify-between">
             <span className="text-[13.5px] font-semibold text-[var(--ink-primary)]">Tasker / MacroDroid Intents</span>
-            <span className="rounded-full bg-[var(--success-soft)] px-2.5 py-0.5 text-[11px] font-bold text-[var(--success)]">
+            <span
+              className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
+                taskerHasToken
+                  ? 'bg-[var(--success-soft)] text-[var(--success)]'
+                  : taskerRequireAll
+                    ? 'bg-[var(--danger-soft)] text-[var(--danger)]'
+                    : 'bg-[var(--warning-soft)] text-[var(--warning)]'
+              }`}
+            >
               {taskerHasToken ? 'Token Locked' : taskerRequireAll ? 'Blocked' : 'Open'}
             </span>
           </div>
@@ -920,10 +952,18 @@ export function PowerToolsSheet({ mode }: { mode: 'opus' | 'integrations' | 'bac
                   checked={taskerRequireAll}
                   label="Require token for all Tasker actions"
                   onChange={async (v) => {
-                    const { VibeTools } = await import('../../adapters/capacitor-native-adapter.ts');
-                    await VibeTools.setTaskerSecurity({ requireTokenForAll: v }).catch(() => {});
-                    setTaskerRequireAll(v);
-                    showToast(v ? 'All Tasker actions require token' : 'Non-exit Tasker actions open');
+                    try {
+                      const { VibeTools } = await import('../../adapters/capacitor-native-adapter.ts');
+                      const res = await VibeTools.setTaskerSecurity({ requireTokenForAll: v });
+                      if (res?.ok) {
+                        setTaskerRequireAll(v);
+                        showToast(v ? 'All Tasker actions require token' : 'Non-exit Tasker actions open');
+                      } else {
+                        showToast('Could not update Tasker security');
+                      }
+                    } catch {
+                      showToast('Could not update Tasker security');
+                    }
                   }}
                 />
               </div>
@@ -938,11 +978,20 @@ export function PowerToolsSheet({ mode }: { mode: 'opus' | 'integrations' | 'bac
                 <button
                   type="button"
                   onClick={async () => {
-                    const { VibeTools } = await import('../../adapters/capacitor-native-adapter.ts');
-                    await VibeTools.setTaskerSecurity({ token: taskerTokenInput }).catch(() => {});
-                    setTaskerHasToken(taskerTokenInput.trim().length > 0);
-                    setTaskerTokenInput('');
-                    showToast(taskerTokenInput.trim() ? 'Tasker token saved' : 'Tasker token cleared');
+                    try {
+                      const { VibeTools } = await import('../../adapters/capacitor-native-adapter.ts');
+                      const res = await VibeTools.setTaskerSecurity({ token: taskerTokenInput });
+                      if (res?.ok) {
+                        const has = taskerTokenInput.trim().length > 0;
+                        setTaskerHasToken(has);
+                        setTaskerTokenInput('');
+                        showToast(has ? 'Tasker token saved' : 'Tasker token cleared');
+                      } else {
+                        showToast('Could not save Tasker token');
+                      }
+                    } catch {
+                      showToast('Could not save Tasker token');
+                    }
                   }}
                   className="h-9 rounded-full bg-[var(--accent)] px-3 text-[11px] font-semibold text-[var(--accent-ink)]"
                 >
@@ -984,8 +1033,8 @@ export function PowerToolsSheet({ mode }: { mode: 'opus' | 'integrations' | 'bac
     try {
       const xml = await exportSabpXmlForBook(currentBook.bookId, kind);
       const blob = new Blob([xml], { type: 'application/xml' });
-      downloadBlob(blob, `${kind}.sabp.xml`);
-      showToast(`Exported ${kind}.sabp.xml`);
+      const res = await downloadBlob(blob, `${kind}.sabp.xml`);
+      showToast(res.ok ? `Exported ${kind}.sabp.xml` : res.reason || 'Could not export SABP XML');
     } catch {
       showToast('Could not export SABP XML');
     }
@@ -1008,9 +1057,12 @@ export function PowerToolsSheet({ mode }: { mode: 'opus' | 'integrations' | 'bac
                   showToast('Backup file exceeds 10 MB safety limit');
                   return;
                 }
-                await restorePortableBackup(JSON.parse(await f.text()) as BackupPayload);
-                await reloadFromDb();
-                showToast('Backup restored');
+                const parsed: unknown = JSON.parse(await f.text());
+                if (!isValidBackupShape(parsed)) {
+                  showToast('Invalid JSON backup structure');
+                  return;
+                }
+                setBackupPreview({ payload: parsed, fileName: f.name });
               } catch {
                 showToast('Invalid JSON backup');
               }
@@ -1018,6 +1070,23 @@ export function PowerToolsSheet({ mode }: { mode: 'opus' | 'integrations' | 'bac
             e.target.value = '';
           }}
         />
+        {backupPreview && (
+          <BackupPreviewCard
+            payload={backupPreview.payload}
+            fileName={backupPreview.fileName}
+            onCancel={() => setBackupPreview(null)}
+            onConfirm={async (mode) => {
+              try {
+                await restorePortableBackup(backupPreview.payload, mode);
+                await reloadFromDb();
+                setBackupPreview(null);
+                showToast(mode === 'replace' ? 'Backup restored (replaced local data)' : 'Backup restored & merged');
+              } catch {
+                showToast('Could not restore backup');
+              }
+            }}
+          />
+        )}
         <div className="grid grid-cols-2 gap-2">
           <button
             type="button"
@@ -1025,8 +1094,8 @@ export function PowerToolsSheet({ mode }: { mode: 'opus' | 'integrations' | 'bac
               try {
                 const payload = await buildPortableBackup();
                 const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
-                downloadBlob(blob, `vibeaudio-backup-${todayIso()}.json`);
-                showToast('Exported JSON backup');
+                const res = await downloadBlob(blob, `vibeaudio-backup-${todayIso()}.json`);
+                showToast(res.ok ? 'Exported JSON backup' : res.reason || 'Could not export JSON backup');
               } catch {
                 showToast('Could not export JSON backup');
               }

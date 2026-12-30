@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { motion } from 'framer-motion';
-import { Check, FolderOpen } from 'lucide-react';
+import { Check, Download, FolderOpen } from 'lucide-react';
 import { buildFallbackCoverSvg } from '../domain/cover-palette.ts';
 
 interface HardcoverJacketProps {
@@ -89,12 +89,24 @@ export function HardcoverJacket({
         )}
 
         {(isDownloaded || isFinished) && size !== 'thumb' && (
-          <span
-            className="absolute right-2 bottom-2 z-[6] flex h-5 w-5 items-center justify-center rounded-full bg-[var(--success)] text-[var(--success-ink)] shadow-md"
-            aria-label={isFinished ? 'Finished' : 'Offline'}
-          >
-            <Check className="h-3 w-3 shrink-0 stroke-[2.6]" />
-          </span>
+          <div className="absolute right-2 bottom-2 z-[6] flex items-center gap-1">
+            {isDownloaded && (
+              <span
+                className="flex h-5 w-5 items-center justify-center rounded-full bg-[#1C1814]/86 text-[#F5EFE6] ring-1 ring-white/20 shadow-md"
+                aria-label="Downloaded offline"
+              >
+                <Download className="h-3 w-3 shrink-0 stroke-[2.4]" />
+              </span>
+            )}
+            {isFinished && (
+              <span
+                className="flex h-5 w-5 items-center justify-center rounded-full bg-[var(--success)] text-[var(--success-ink)] shadow-md"
+                aria-label="Finished"
+              >
+                <Check className="h-3 w-3 shrink-0 stroke-[2.6]" />
+              </span>
+            )}
+          </div>
         )}
 
         {clamped > 0 && clamped < 1 && size !== 'thumb' && (

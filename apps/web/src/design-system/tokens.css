@@ -212,15 +212,22 @@ input[type='search']::-webkit-search-results-decoration {
   /* Clean opaque ceramic floating chrome (zero dead GPU backdrop-filter overhead) */
   .liquid-glass {
     position: relative;
+    isolation: isolate;
     background: var(--glass-chrome);
     border: 1px solid var(--glass-border);
     box-shadow: var(--glass-shadow);
+  }
+
+  .liquid-glass > * {
+    position: relative;
+    z-index: 1;
   }
 
   .liquid-glass::after {
     content: '';
     position: absolute;
     inset: 0;
+    z-index: 0;
     border-radius: inherit;
     pointer-events: none;
     background: linear-gradient(
