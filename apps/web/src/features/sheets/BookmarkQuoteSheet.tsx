@@ -4,6 +4,7 @@ import { Download, Pause, Play, RotateCcw, RotateCw, Scissors, Share2, Trash2 } 
 import { vibeToolsAdapter } from '../../adapters/capacitor-native-adapter.ts';
 import { VibeToggle } from '../../components/StudioControls.tsx';
 import { renderQuoteCardPng } from '../../domain/quote-card-canvas.ts';
+import { downloadBlob } from '../../domain/download-blob.ts';
 import { useVibeStore } from '../../stores/useVibeStore.ts';
 
 export function BookmarkQuoteSheet() {
@@ -13,6 +14,7 @@ export function BookmarkQuoteSheet() {
     currentChapterIndex,
     isPlaying,
     positionMs,
+    durationMs,
     bookmarksMap,
     offlineMap,
     editingBookmarkId,
@@ -51,8 +53,12 @@ export function BookmarkQuoteSheet() {
       setTrimmedMs(existing.positionMs);
       setQuoteText(existing.quoteText || existing.note || '');
     } else {
+      setLabel('');
+      setNote('');
+      setQuoteText('');
       setTrimmedMs(positionMs);
     }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [existing?.id]);
 
   const handleSaveBookmark = async () => {
@@ -86,12 +92,7 @@ export function BookmarkQuoteSheet() {
         showWatermark: watermark
       });
       const slug = currentBook.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `${slug || 'vibeaudio'}-quote.png`;
-      a.click();
-      URL.revokeObjectURL(url);
+      downloadBlob(blob, `${slug || 'vibeaudio'}-quote.png`);
       showToast('Quote card PNG saved!');
     } catch {
       showToast('Unable to render quote card');
@@ -163,7 +164,7 @@ export function BookmarkQuoteSheet() {
               <button
                 type="button"
                 onClick={() => {
-                  setTrimmedMs((t) => t + 5000);
+                  setTrimmedMs((t) => (durationMs > 0 ? Math.min(durationMs, t + 5000) : t + 5000));
                   previewSeek(5000);
                 }}
                 className="flex h-11 items-center gap-1 rounded-full bg-[var(--surface-sunken)] px-4 text-[12px] font-bold text-[var(--ink-primary)]"
@@ -223,7 +224,7 @@ export function BookmarkQuoteSheet() {
               cardTheme === 'dark'
                 ? 'bg-[#161311] text-[#F5EFE6]'
                 : cardTheme === 'accent'
-                  ? 'bg-[#96370D] text-[#FAF6EE]'
+                  ? 'bg-[#6E270A] text-[#FAF6EE]'
                   : 'border border-[var(--hairline)] bg-[#F8F4EC] text-[#1C1814]'
             } ${aspect === '9:16' ? 'aspect-[9/16] max-w-[210px]' : 'aspect-square max-w-[260px]'}`}
           >

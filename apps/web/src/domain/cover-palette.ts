@@ -41,7 +41,10 @@ export async function extractCoverAmbient(coverUrl: string): Promise<{ light: st
             count += 1;
           }
         }
-        if (count === 0) return resolve(fallback);
+        if (count === 0) {
+          cache.set(coverUrl, fallback);
+          return resolve(fallback);
+        }
         r = Math.round(r / count);
         g = Math.round(g / count);
         b = Math.round(b / count);
@@ -65,10 +68,23 @@ export async function extractCoverAmbient(coverUrl: string): Promise<{ light: st
   });
 }
 
+function sliceGraphemes(text: string, maxCount: number): string {
+  if (typeof Intl !== 'undefined' && 'Segmenter' in Intl) {
+    const seg = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
+    return Array.from(seg.segment(text), (s) => s.segment).slice(0, maxCount).join('');
+  }
+  return Array.from(text).slice(0, maxCount).join('');
+}
+
+const svgCoverCache = new Map<string, string>();
+
 /** Deterministic SVG data-URI book jacket placeholder when no cover exists (zero external requests!). */
 export function buildFallbackCoverSvg(title: string, author: string): string {
-  const safeTitle = (title || 'Audiobook').replace(/[<>&"]/g, '').slice(0, 32);
-  const safeAuthor = (author || '').replace(/[<>&"]/g, '').slice(0, 26);
+  const key = `${title}\u0000${author}`;
+  const hit = svgCoverCache.get(key);
+  if (hit) return hit;
+  const safeTitle = sliceGraphemes((title || 'Audiobook').replace(/[<>&"]/g, ''), 18);
+  const safeAuthor = sliceGraphemes((author || '').replace(/[<>&"]/g, ''), 24);
   const hue = [...safeTitle].reduce((acc, ch) => acc + ch.charCodeAt(0), 0) % 36;
   const bg1 = `hsl(${18 + hue}, 32%, 24%)`;
   const bg2 = `hsl(${24 + hue}, 44%, 14%)`;
@@ -76,8 +92,10 @@ export function buildFallbackCoverSvg(title: string, author: string): string {
     <defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="${bg1}"/><stop offset="100%" stop-color="${bg2}"/></linearGradient></defs>
     <rect width="300" height="450" fill="url(#g)"/>
     <rect x="22" y="22" width="256" height="406" rx="8" fill="none" stroke="rgba(242,236,228,0.18)" stroke-width="1"/>
-    <text x="150" y="190" text-anchor="middle" fill="#F2ECE4" font-family="Georgia,serif" font-size="24" font-weight="600">${safeTitle.slice(0, 18)}</text>
+    <text x="150" y="190" text-anchor="middle" fill="#F2ECE4" font-family="Georgia,serif" font-size="24" font-weight="600">${safeTitle}</text>
     <text x="150" y="224" text-anchor="middle" fill="#E2924C" font-family="sans-serif" font-size="13">${safeAuthor}</text>
   </svg>`;
-  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+  const uri = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+  svgCoverCache.set(key, uri);
+  return uri;
 }

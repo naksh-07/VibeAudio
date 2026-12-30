@@ -17,8 +17,7 @@ describe('EPUB3 SMIL Media Overlays & Model Catalog', () => {
     expect(parseSmilClockMs('-5s')).toBeNull();
   });
 
-  it('parses EPUB3 SMIL XML <par> entries cleanly when DOMParser exists', () => {
-    if (typeof DOMParser === 'undefined') return;
+  it('parses EPUB3 SMIL XML <par> entries with full path and audioSrc under happy-dom', () => {
     const smil = `<?xml version="1.0" encoding="utf-8"?>
       <smil xmlns="http://www.w3.org/ns/SMIL" version="3.0">
         <body>
@@ -42,8 +41,8 @@ describe('EPUB3 SMIL Media Overlays & Model Catalog', () => {
       </smil>`;
     const parsed = parseSmilXml(smil);
     expect(parsed).toEqual([
-      { src: 'ch1.xhtml', fragmentId: 's1', startMs: 1200, endMs: 5750 },
-      { src: 'ch1.xhtml', fragmentId: 's2', startMs: 5750, endMs: 11000 }
+      { src: 'Text/ch1.xhtml', fragmentId: 's1', audioSrc: 'Audio/ch1.mp3', startMs: 1200, endMs: 5750 },
+      { src: 'Text/ch1.xhtml', fragmentId: 's2', audioSrc: 'Audio/ch1.mp3', startMs: 5750, endMs: 11000 }
     ]);
   });
 

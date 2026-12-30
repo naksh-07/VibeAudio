@@ -4,6 +4,7 @@ export interface ParsedChapterMarker {
   title: string;
   startMs: number;
   durationMs?: number;
+  fileName?: string;
   sourceBadge: 'CUE' | 'OverDrive' | 'Libby';
 }
 
@@ -20,16 +21,22 @@ function parseFlexibleTimeMs(raw: string): number {
   return Math.round((parts[0] || 0) * 1000);
 }
 
-/** Parses `.cue` sheet chapter tracks (MM:SS:FF at 75 frames/sec). */
+/** Parses `.cue` sheet chapter tracks (MM:SS:FF at 75 frames/sec), preserving multi-file `FILE` directives. */
 export function parseCueSheet(raw: string): ParsedChapterMarker[] {
   if (!raw) return [];
   const lines = raw.replace(/^\uFEFF/, '').split(/\r?\n/);
   const out: ParsedChapterMarker[] = [];
+  let currentFile = '';
   let pendingTitle = '';
   let inTrack = false;
 
   for (const line of lines) {
     const trimmed = line.trim();
+    const fileMatch = /^FILE\s+"?(.+?)"?(?:\s+(?:MP3|WAVE|AIFF|BINARY|MOTOROLA))?$/i.exec(trimmed);
+    if (fileMatch) {
+      currentFile = fileMatch[1].trim();
+      continue;
+    }
     if (/^TRACK\s+\d+\s+AUDIO/i.test(trimmed)) {
       inTrack = true;
       pendingTitle = '';
@@ -50,19 +57,24 @@ export function parseCueSheet(raw: string): ParsedChapterMarker[] {
       out.push({
         title: pendingTitle || `Track ${out.length + 1}`,
         startMs,
+        fileName: currentFile || undefined,
         sourceBadge: 'CUE'
       });
       inTrack = false;
     }
   }
   for (let i = 0; i < out.length - 1; i += 1) {
-    out[i].durationMs = Math.max(0, out[i + 1].startMs - out[i].startMs);
+    if (out[i].fileName === out[i + 1].fileName) {
+      out[i].durationMs = Math.max(0, out[i + 1].startMs - out[i].startMs);
+    }
   }
   return out;
 }
 
 function unescapeXml(s: string): string {
   return s
+    .replace(/&#x([0-9a-fA-F]+);/g, (_, hex) => String.fromCodePoint(parseInt(hex, 16)))
+    .replace(/&#(\d+);/g, (_, dec) => String.fromCodePoint(parseInt(dec, 10)))
     .replace(/&lt;/g, '<')
     .replace(/&gt;/g, '>')
     .replace(/&quot;/g, '"')
@@ -108,7 +120,7 @@ export function parseOverDriveMarkers(xml: string): ParsedChapterMarker[] {
   return markers;
 }
 
-/** Parses Libby `openbook.json` (`nav.toc`) chapter metadata. */
+/** Parses Libby `openbook.json` (`nav.toc`) chapter metadata, guarding against NaN durations & `#MM:SS` anchors. */
 export function parseLibbyChapters(rawJson: string): ParsedChapterMarker[] {
   try {
     const data = JSON.parse(rawJson) as {
@@ -122,17 +134,26 @@ export function parseLibbyChapters(rawJson: string): ParsedChapterMarker[] {
     if (Array.isArray(data.spine)) {
       for (const item of data.spine) {
         if (item.path) spineMap.set(item.path, offsetSec);
-        offsetSec += Number(item.duration || 0);
+        const dur = Number(item.duration);
+        if (Number.isFinite(dur) && dur > 0) offsetSec += dur;
       }
     }
     const out: ParsedChapterMarker[] = toc.map((entry, idx) => {
       const rawPath = String(entry.path || '');
       const [filePart, hashPart] = rawPath.split('#');
       const baseSec = spineMap.get(filePart) ?? 0;
-      const hashSec = hashPart ? Number(hashPart) : 0;
+      let hashSec = 0;
+      if (hashPart) {
+        if (hashPart.includes(':')) {
+          hashSec = parseFlexibleTimeMs(hashPart) / 1000;
+        } else {
+          const parsed = Number(hashPart);
+          hashSec = Number.isFinite(parsed) ? parsed : 0;
+        }
+      }
       return {
         title: String(entry.title || `Chapter ${idx + 1}`).trim(),
-        startMs: Math.round((baseSec + (Number.isFinite(hashSec) ? hashSec : 0)) * 1000),
+        startMs: Math.max(0, Math.round((baseSec + hashSec) * 1000)),
         sourceBadge: 'Libby'
       };
     });
@@ -143,6 +164,15 @@ export function parseLibbyChapters(rawJson: string): ParsedChapterMarker[] {
   } catch {
     return [];
   }
+}
+
+function deterministicSabpId(prefix: string, seed: string): string {
+  let h = 2166136261;
+  for (let i = 0; i < seed.length; i += 1) {
+    h ^= seed.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return `${prefix}_${(h >>> 0).toString(16)}`;
 }
 
 /** Parses SABP-compatible `bookmarks.sabp.xml` sidecar into VibeAudio bookmarks. */
@@ -157,12 +187,13 @@ export function parseSabpBookmarksXml(xml: string, bookId: string): BookmarkItem
     const description = extractTagValue(body, 'description');
     const fileName = extractTagValue(body, 'fileName');
     const rawPos = Number(extractTagValue(body, 'filePosition') || '0');
+    const safePos = Number.isFinite(rawPos) ? Math.max(0, Math.round(rawPos)) : 0;
     items.push({
-      id: `sabp_bm_${Date.now()}_${items.length}`,
+      id: deterministicSabpId('sabp_bm', `${bookId}:${fileName}:${safePos}:${title}`),
       bookId,
       chapterIndex: 0,
       fileName: fileName || undefined,
-      positionMs: Number.isFinite(rawPos) ? Math.max(0, Math.round(rawPos)) : 0,
+      positionMs: safePos,
       label: title,
       note: description,
       createdAt: new Date().toISOString(),
@@ -200,7 +231,7 @@ export function parseSabpCharactersXml(xml: string, bookId: string): CharacterEn
     const name = extractTagValue(body, 'name');
     if (!name) continue;
     items.push({
-      id: `sabp_ch_${Date.now()}_${items.length}`,
+      id: deterministicSabpId('sabp_ch', `${bookId}:${name}`),
       bookId,
       name,
       roleNote: extractTagValue(body, 'description'),

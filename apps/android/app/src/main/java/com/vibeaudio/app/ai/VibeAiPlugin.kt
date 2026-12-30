@@ -32,11 +32,12 @@ class VibeAiPlugin : Plugin() {
 
     override fun load() {
         super.load()
+        isPluginAlive = true
         downloader = ModelPackDownloader(context)
-        ragIndex = RagIndexManager(context)
+        ragIndex = RagIndexManager.getInstance(context)
         asrWorker = LookaheadAsrWorker(context, downloader, ragIndex)
-        denoiser = NeuralDenoiserEngine(downloader)
-        activeDenoiser = denoiser
+        denoiser = activeDenoiser ?: NeuralDenoiserEngine(downloader).also { activeDenoiser = it }
+        scope.launch { downloader.verifyLegacyPacks() }
     }
 
     @PluginMethod
@@ -164,7 +165,15 @@ class VibeAiPlugin : Plugin() {
         val startMs = call.getLong("startMs") ?: 0L
         val lookaheadSec = call.getInt("lookaheadSec", 60) ?: 60
 
-        if (!fileUri.startsWith("file://") && !fileUri.startsWith("content://")) {
+        if (fileUri.startsWith("file://")) {
+            if (com.vibeaudio.app.SafeUriResolver.resolveAllowedLocalFile(context, fileUri) == null) {
+                return call.resolve(
+                    JSObject()
+                        .put("ok", false)
+                        .put("reason", "File path is outside allowed VibeAudio offline media storage.")
+                )
+            }
+        } else if (!fileUri.startsWith("content://")) {
             return call.resolve(
                 JSObject()
                     .put("ok", false)
@@ -274,15 +283,22 @@ class VibeAiPlugin : Plugin() {
         }
     }
 
+    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
     override fun handleOnDestroy() {
+        isPluginAlive = false
         asrWorker.release()
-        denoiser.release()
-        activeDenoiser = null
+        // Keep activeDenoiser alive if Media3AudioService is still running in the background;
+        // Media3AudioService.onDestroy() will release it when playback service exits.
+        if (com.vibeaudio.app.Media3AudioService.instance == null) {
+            denoiser.release()
+            activeDenoiser = null
+        }
         scope.cancel()
         super.handleOnDestroy()
     }
 
     companion object {
         @Volatile var activeDenoiser: NeuralDenoiserEngine? = null
+        @Volatile var isPluginAlive: Boolean = false
     }
 }

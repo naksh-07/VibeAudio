@@ -191,7 +191,11 @@ export function StudioEqualizer({
                     value={db}
                     onChange={(e) => onChangeBand(idx, Number(e.target.value))}
                     aria-label={`${label}Hz band`}
-                    className="absolute h-[44px] w-[84px] -rotate-90 cursor-pointer opacity-0"
+                    className="peer absolute h-[44px] w-[84px] -rotate-90 cursor-pointer opacity-0"
+                  />
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-0 rounded-lg peer-focus-visible:ring-2 peer-focus-visible:ring-[var(--accent)]"
                   />
                 </div>
                 <span className="font-mono-num text-[11px] font-medium text-[var(--ink-secondary)]">{label}</span>
@@ -377,7 +381,11 @@ export function SpeedRuler({
             value={speed}
             onChange={(e) => onChange(Number(e.target.value))}
             aria-label="Fine playback speed"
-            className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+            className="peer absolute inset-0 h-full w-full cursor-pointer opacity-0"
+          />
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 rounded-full peer-focus-visible:ring-2 peer-focus-visible:ring-[var(--accent)]"
           />
           <div
             className="pointer-events-none absolute left-[9px] right-[9px]"

@@ -71,6 +71,7 @@ export interface BookProgress {
   totalChapters: number;
   status: BookStatus;
   manualStatus?: BookStatus | null;
+  activeAudioLang?: 'hi' | 'en';
   playbackSpeed: number;
   updatedAt: string;
 }
@@ -97,6 +98,7 @@ export interface CharacterEntry {
   firstHeardMs?: number;
   seriesTag?: string;
   updatedAt: string;
+  deletedAt?: string | null;
 }
 
 export interface HistoryJumpEntry {
@@ -148,7 +150,7 @@ export interface AudioEffectsConfig {
   voiceBoost: boolean;
   /** Independent pitch shift in semitones (-6..+6) */
   pitchSemitones: number;
-  /** Neural speech denoising (Light=GTCRN/RNNoise, Studio=DeepFilterNet3 — Phase 2 native) */
+  /** Neural speech denoising (Light=GTCRN, Studio=DPDFNet baseline) */
   denoiseMode: DenoiseMode;
   mono: boolean;
   /** -1 (Full Left) .. 0 (Center) .. +1 (Full Right) */
@@ -249,11 +251,17 @@ export interface TagEditPayload {
 }
 
 export interface BackupPayload {
-  schemaVersion: 2;
+  schemaVersion: 2 | 3;
   exportedAt: string;
   progress: BookProgress[];
   bookmarks: BookmarkItem[];
   characters: CharacterEntry[];
   listeningSessions: ListeningSession[];
+  bookRules?: PerBookRules[];
+  subtitles?: Array<{ key: string; bookId: string; chapterIndex: number; lang?: string; srtText: string; updatedAt: string }>;
+  ebooks?: unknown[];
+  ebookSyncMaps?: unknown[];
+  history?: HistoryJumpEntry[];
+  servers?: RemoteServerConfig[];
   settings: Record<string, unknown>;
 }

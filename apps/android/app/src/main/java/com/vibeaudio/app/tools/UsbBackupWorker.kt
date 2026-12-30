@@ -3,6 +3,7 @@ package com.vibeaudio.app.tools
 import android.content.Context
 import android.net.Uri
 import androidx.documentfile.provider.DocumentFile
+import com.vibeaudio.app.SafeUriResolver
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.util.concurrent.atomic.AtomicBoolean
@@ -16,8 +17,11 @@ data class UsbBackupResult(
 )
 
 /**
- * Incremental SAF-to-SAF backup worker mirroring audiobook library folders + optional backup JSON/XML
- * onto a USB/OTG drive or secondary folder. Skips unchanged files using name + exact size match.
+ * Hardened incremental SAF-to-SAF backup worker:
+ * - Decoded `DocumentsContract.getTreeDocumentId()` root-collision guard
+ * - `O(N)` destination directory indexing instead of `findFile()` inside loops
+ * - FAT32/exFAT `±2s` timestamp skew tolerance
+ * - Temp `.part` write + exact byte verification before removing/replacing existing backup file
  */
 class UsbBackupWorker(private val context: Context) {
     private val cancelled = AtomicBoolean(false)
@@ -33,12 +37,14 @@ class UsbBackupWorker(private val context: Context) {
         onProgress: (copied: Int, skipped: Int, currentFile: String, copiedBytes: Long) -> Unit
     ): UsbBackupResult = withContext(Dispatchers.IO) {
         cancelled.set(false)
-        val srcRoot = DocumentFile.fromTreeUri(context, Uri.parse(sourceUriStr))
+        val srcUri = Uri.parse(sourceUriStr)
+        val dstUri = Uri.parse(targetUriStr)
+        val srcRoot = DocumentFile.fromTreeUri(context, srcUri)
             ?: return@withContext UsbBackupResult(0, 0, 0, 0L, "Invalid source folder")
-        val dstRoot = DocumentFile.fromTreeUri(context, Uri.parse(targetUriStr))
+        val dstRoot = DocumentFile.fromTreeUri(context, dstUri)
             ?: return@withContext UsbBackupResult(0, 0, 0, 0L, "Invalid USB/backup destination")
-        // Root-collision safety guard: refuse mirroring a folder onto itself or inside its own subtree
-        if (srcRoot.uri == dstRoot.uri || dstRoot.uri.toString().startsWith(srcRoot.uri.toString() + "%2F")) {
+
+        if (SafeUriResolver.isTreeInsideOrEqual(srcUri, dstUri)) {
             return@withContext UsbBackupResult(0, 0, 0, 0L, "Destination cannot be inside source folder")
         }
 
@@ -49,54 +55,97 @@ class UsbBackupWorker(private val context: Context) {
         var skipped = 0
         var failed = 0
         var copiedBytes = 0L
+        var firstError: String? = null
 
         fun mirrorDir(src: DocumentFile, dst: DocumentFile) {
-            for (child in src.listFiles()) {
+            val srcChildren = try { src.listFiles() } catch (_: Throwable) {
+                failed += 1
+                return
+            }
+            val dstIndex = try {
+                dst.listFiles().associateBy { it.name ?: "" }
+            } catch (_: Throwable) {
+                emptyMap()
+            }
+
+            for (child in srcChildren) {
                 if (cancelled.get()) return
                 val name = child.name ?: continue
-                if (name == "VibeAudioBackup") continue
+                if (name == "VibeAudioBackup" || name.endsWith(".va_part")) continue
+
                 if (child.isDirectory) {
-                    val sub = dst.findFile(name) ?: dst.createDirectory(name)
+                    val existingSub = dstIndex[name]?.takeIf { it.isDirectory }
+                    val sub = existingSub ?: dst.createDirectory(name)
                     if (sub == null) {
                         failed += 1
                         continue
                     }
                     mirrorDir(child, sub)
                 } else if (child.isFile) {
-                    val existing = dst.findFile(name)
-                    val sameSize = existing != null && existing.isFile && existing.length() == child.length()
-                    val upToDate = sameSize && (existing!!.lastModified() <= 0L || child.lastModified() <= 0L || existing.lastModified() >= child.lastModified())
+                    val existing = dstIndex[name]
+                    val srcLen = child.length()
+                    val srcMod = child.lastModified()
+                    val existingMod = existing?.lastModified() ?: 0L
+                    val sameSize = existing != null && existing.isFile && existing.length() == srcLen
+                    val upToDate = sameSize && (existingMod <= 0L || srcMod <= 0L || existingMod + 2000L >= srcMod)
                     if (upToDate) {
                         skipped += 1
                         onProgress(copied, skipped, name, copiedBytes)
                         continue
                     }
+
+                    val partName = "$name.va_part"
+                    var partDoc: DocumentFile? = null
                     try {
                         val mime = child.type ?: "application/octet-stream"
-                        if (existing != null) existing.delete()
-                        val targetDoc = dst.createFile(mime, name)
-                        if (targetDoc == null) {
-                            failed += 1
-                            continue
-                        }
+                        dstIndex[partName]?.delete()
+                        val doc = dst.createFile(mime, partName)
+                            ?: throw IllegalStateException("Cannot create temp backup file")
+                        partDoc = doc
+
                         var fileBytes = 0L
                         context.contentResolver.openInputStream(child.uri)?.use { input ->
-                            context.contentResolver.openOutputStream(targetDoc.uri)?.use { out ->
+                            context.contentResolver.openOutputStream(doc.uri)?.use { out ->
                                 val buf = ByteArray(64 * 1024)
                                 while (true) {
-                                    if (cancelled.get()) return
+                                    if (cancelled.get()) {
+                                        runCatching { doc.delete() }
+                                        return
+                                    }
                                     val n = input.read(buf)
                                     if (n == -1) break
                                     out.write(buf, 0, n)
                                     fileBytes += n
                                 }
+                                out.flush()
                             } ?: throw IllegalStateException("Cannot open destination output stream")
                         } ?: throw IllegalStateException("Cannot open source input stream")
+
+                        if (srcLen > 0L && fileBytes != srcLen) {
+                            throw IllegalStateException("Incomplete copy for $name")
+                        }
+
+                        existing?.delete()
+                        val renamed = runCatching { doc.renameTo(name) }.getOrDefault(false)
+                        if (!renamed) {
+                            val finalDoc = dst.createFile(mime, name)
+                                ?: throw IllegalStateException("Cannot finalize $name")
+                            context.contentResolver.openInputStream(doc.uri)?.use { input ->
+                                context.contentResolver.openOutputStream(finalDoc.uri)?.use { out ->
+                                    input.copyTo(out)
+                                    out.flush()
+                                }
+                            }
+                            runCatching { doc.delete() }
+                        }
+                        partDoc = null
                         copied += 1
                         copiedBytes += fileBytes
                         onProgress(copied, skipped, name, copiedBytes)
-                    } catch (_: Throwable) {
+                    } catch (e: Throwable) {
+                        runCatching { partDoc?.delete() }
                         failed += 1
+                        if (firstError == null) firstError = "$name: ${e.message ?: "error"}"
                     }
                 }
             }
@@ -104,22 +153,42 @@ class UsbBackupWorker(private val context: Context) {
 
         mirrorDir(srcRoot, mirrorRoot)
 
-        // Write latest scrubbed portable backup JSON snapshot alongside mirrored folders
+        // Write latest scrubbed portable backup JSON snapshot safely via .va_part
         if (!cancelled.get() && !backupJson.isNullOrBlank()) {
+            var jsonPart: DocumentFile? = null
             try {
-                mirrorRoot.findFile("vibeaudio-backup.json")?.delete()
-                val jsonDoc = mirrorRoot.createFile("application/json", "vibeaudio-backup.json")
-                if (jsonDoc != null) {
-                    context.contentResolver.openOutputStream(jsonDoc.uri)?.use { out ->
-                        out.write(backupJson.toByteArray(Charsets.UTF_8))
+                mirrorRoot.findFile("vibeaudio-backup.json.va_part")?.delete()
+                val jDoc = mirrorRoot.createFile("application/json", "vibeaudio-backup.json.va_part")
+                jsonPart = jDoc
+                if (jDoc != null) {
+                    val bytes = backupJson.toByteArray(Charsets.UTF_8)
+                    context.contentResolver.openOutputStream(jDoc.uri)?.use { out ->
+                        out.write(bytes)
+                        out.flush()
                     }
+                    mirrorRoot.findFile("vibeaudio-backup.json")?.delete()
+                    val renamed = runCatching { jDoc.renameTo("vibeaudio-backup.json") }.getOrDefault(false)
+                    if (!renamed) {
+                        val finalJson = mirrorRoot.createFile("application/json", "vibeaudio-backup.json")
+                        if (finalJson != null) {
+                            context.contentResolver.openOutputStream(finalJson.uri)?.use { it.write(bytes) }
+                        }
+                        runCatching { jDoc.delete() }
+                    }
+                    jsonPart = null
                 }
-            } catch (_: Throwable) {
+            } catch (e: Throwable) {
+                runCatching { jsonPart?.delete() }
                 failed += 1
+                if (firstError == null) firstError = "backup.json: ${e.message ?: "error"}"
             }
         }
 
-        val reason = if (cancelled.get()) "Cancelled" else null
+        val reason = when {
+            cancelled.get() -> "Cancelled"
+            copied == 0 && failed > 0 -> firstError
+            else -> null
+        }
         UsbBackupResult(copied, skipped, failed, copiedBytes, reason)
     }
 }

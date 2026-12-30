@@ -73,7 +73,7 @@ export function NotesView() {
               type="button"
               onClick={() => setNoteQuery('')}
               aria-label="Clear note search"
-              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[var(--ink-tertiary)]"
+              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-[var(--ink-tertiary)]"
             >
               <X className="h-4 w-4 shrink-0" />
             </button>
@@ -160,7 +160,7 @@ export function NotesView() {
 
         {allBookmarks.length === 0 ? (
           <div className="paper-card rounded-[20px] p-5 text-center text-[13px] text-[var(--ink-secondary)]">
-            Save bookmarks while listening to jump back with exact inline -5s / +5s trimming.
+            {nq ? `No bookmarks matching “${noteQuery}”.` : 'Save bookmarks while listening to jump back with exact inline -5s / +5s trimming.'}
           </div>
         ) : (
           <div className="flex flex-col gap-2">
@@ -240,7 +240,7 @@ export function NotesView() {
 
         {allCharacters.length === 0 ? (
           <div className="paper-card rounded-[20px] p-5 text-center text-[13px] text-[var(--ink-secondary)]">
-            Track characters &amp; import glossaries across multi-book series (SABP XML compatible).
+            {nq ? `No characters matching “${noteQuery}”.` : 'Track characters & import glossaries across multi-book series (SABP XML compatible).'}
           </div>
         ) : (
           <div className="flex flex-col gap-2">

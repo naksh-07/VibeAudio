@@ -28,7 +28,7 @@ export const MODEL_PACK_CATALOG: ModelPackDescriptor[] = [
     quant: 'ONNX',
     license: 'Apache-2.0',
     recommended: true,
-    description: 'Higher-clarity DeepFilter-class speech enhancement for noisy commutes & old audiobooks (sherpa-onnx v2.0.4).'
+    description: 'Higher-clarity DPDFNet baseline speech enhancement for noisy commutes & old audiobooks (sherpa-onnx).'
   },
   {
     id: 'silero-vad',
@@ -88,6 +88,6 @@ export const MODEL_PACK_CATALOG: ModelPackDescriptor[] = [
     quant: 'INT8',
     license: 'Apache-2.0',
     chargingOnly: true,
-    description: 'Code-switched Roman Hinglish model (SHA-256 verified). Large Wi-Fi download; charging recommended.'
+    description: 'Code-switched Roman Hinglish model (SHA-256 verified). Large Wi-Fi download; charging & 6 GB+ RAM (~2.5-3.5 GB peak) recommended.'
   }
 ];

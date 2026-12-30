@@ -13,7 +13,10 @@ export default defineConfig({
   },
   server: {
     port: 5173,
-    host: true
+    host: true,
+    fs: {
+      allow: [path.resolve(__dirname, '../..')]
+    }
   },
   build: {
     outDir: 'dist',
@@ -32,7 +35,8 @@ export default defineConfig({
     }
   },
   test: {
-    environment: 'node',
+    environment: 'happy-dom',
+    environmentMatchGlobs: [['../../packages/core/**', 'node']],
     include: ['src/**/*.test.ts', '../../packages/core/src/**/*.test.ts']
   }
 });

@@ -1,20 +1,28 @@
 package com.vibeaudio.app.ai
 
 import android.content.Context
+import android.media.AudioFormat
 import android.media.MediaCodec
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.net.Uri
+import com.vibeaudio.app.SafeUriResolver
 import java.nio.ByteOrder
+import kotlin.math.PI
 import kotlin.math.floor
 import kotlin.math.min
 
 /**
- * Decodes local `file://` or `content://` (SAF) audio segments into 16 kHz mono float32 PCM (`[-1f, 1f]`)
+ * Decodes allowlisted local `file://` or `content://` (SAF) audio segments into 16 kHz mono float32 PCM (`[-1f, 1f]`)
  * for sherpa-onnx Whisper / IndicConformer + Silero VAD without loading whole books into RAM.
+ * - Enforces `SafeUriResolver` on `file://` URIs
+ * - Handles both `ENCODING_PCM_16BIT` and `ENCODING_PCM_FLOAT`
+ * - Applies a 1-pole low-pass anti-aliasing filter before downsampling above 16 kHz
+ * - Guards against malformed formats (`sampleRate`/`channels` = 0) and stalled codec loops
  */
 object PcmLookaheadDecoder {
     const val TARGET_SAMPLE_RATE = 16_000
+    private const val MAX_STALL_ITERS = 250
 
     /**
      * Streams decoded 16 kHz mono float chunks from `[startMs, endMs)` via [onChunk].
@@ -32,7 +40,10 @@ object PcmLookaheadDecoder {
         try {
             val uri = Uri.parse(uriStr)
             when (uri.scheme?.lowercase()) {
-                "file" -> extractor.setDataSource(uri.path ?: return)
+                "file" -> {
+                    val safeFile = SafeUriResolver.resolveAllowedLocalFile(context, uriStr) ?: return
+                    extractor.setDataSource(safeFile.absolutePath)
+                }
                 "content" -> extractor.setDataSource(context, uri, null)
                 else -> return // Only local / SAF / cached offline files
             }
@@ -56,8 +67,9 @@ object PcmLookaheadDecoder {
             }
 
             val mime = format.getString(MediaFormat.KEY_MIME) ?: return
-            var srcSampleRate = if (format.containsKey(MediaFormat.KEY_SAMPLE_RATE)) format.getInteger(MediaFormat.KEY_SAMPLE_RATE) else TARGET_SAMPLE_RATE
-            var srcChannels = if (format.containsKey(MediaFormat.KEY_CHANNEL_COUNT)) format.getInteger(MediaFormat.KEY_CHANNEL_COUNT) else 1
+            var srcSampleRate = (if (format.containsKey(MediaFormat.KEY_SAMPLE_RATE)) format.getInteger(MediaFormat.KEY_SAMPLE_RATE) else TARGET_SAMPLE_RATE).coerceAtLeast(8000)
+            var srcChannels = (if (format.containsKey(MediaFormat.KEY_CHANNEL_COUNT)) format.getInteger(MediaFormat.KEY_CHANNEL_COUNT) else 1).coerceAtLeast(1)
+            var pcmEncoding = if (format.containsKey(MediaFormat.KEY_PCM_ENCODING)) format.getInteger(MediaFormat.KEY_PCM_ENCODING) else AudioFormat.ENCODING_PCM_16BIT
 
             codec = MediaCodec.createDecoderByType(mime)
             codec.configure(format, null, null, 0)
@@ -71,20 +83,26 @@ object PcmLookaheadDecoder {
             var accumLen = 0
             var accumStartMs = startMs
             var resamplePhase = 0.0
+            var lpState = 0f
+            var stallIters = 0
 
             while (!outputEos) {
+                var progressed = false
                 if (!inputEos) {
                     val inIdx = codec.dequeueInputBuffer(10_000L)
                     if (inIdx >= 0) {
-                        val inBuf = codec.getInputBuffer(inIdx) ?: continue
-                        val sampleSize = extractor.readSampleData(inBuf, 0)
-                        val sampleTimeUs = extractor.sampleTime
-                        if (sampleSize < 0 || (endMs > startMs && sampleTimeUs > (endMs + 2000L) * 1000L)) {
-                            codec.queueInputBuffer(inIdx, 0, 0, 0L, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
-                            inputEos = true
-                        } else {
-                            codec.queueInputBuffer(inIdx, 0, sampleSize, sampleTimeUs, 0)
-                            extractor.advance()
+                        val inBuf = codec.getInputBuffer(inIdx)
+                        if (inBuf != null) {
+                            progressed = true
+                            val sampleSize = extractor.readSampleData(inBuf, 0)
+                            val sampleTimeUs = extractor.sampleTime
+                            if (sampleSize < 0 || (endMs > startMs && sampleTimeUs > (endMs + 2000L) * 1000L)) {
+                                codec.queueInputBuffer(inIdx, 0, 0, 0L, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                                inputEos = true
+                            } else {
+                                codec.queueInputBuffer(inIdx, 0, sampleSize, sampleTimeUs, 0)
+                                extractor.advance()
+                            }
                         }
                     }
                 }
@@ -92,6 +110,7 @@ object PcmLookaheadDecoder {
                 val outIdx = codec.dequeueOutputBuffer(info, 10_000L)
                 when {
                     outIdx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
+                        progressed = true
                         val outFmt = codec.outputFormat
                         if (outFmt.containsKey(MediaFormat.KEY_SAMPLE_RATE)) {
                             srcSampleRate = outFmt.getInteger(MediaFormat.KEY_SAMPLE_RATE).coerceAtLeast(8000)
@@ -99,24 +118,48 @@ object PcmLookaheadDecoder {
                         if (outFmt.containsKey(MediaFormat.KEY_CHANNEL_COUNT)) {
                             srcChannels = outFmt.getInteger(MediaFormat.KEY_CHANNEL_COUNT).coerceAtLeast(1)
                         }
+                        if (outFmt.containsKey(MediaFormat.KEY_PCM_ENCODING)) {
+                            pcmEncoding = outFmt.getInteger(MediaFormat.KEY_PCM_ENCODING)
+                        }
                     }
                     outIdx >= 0 -> {
+                        progressed = true
                         val ptsMs = info.presentationTimeUs / 1000L
                         val outBuf = codec.getOutputBuffer(outIdx)
                         if (outBuf != null && info.size > 0 && ptsMs >= startMs - 200L) {
                             outBuf.position(info.offset)
                             outBuf.limit(info.offset + info.size)
                             outBuf.order(ByteOrder.LITTLE_ENDIAN)
-                            val shortBuf = outBuf.asShortBuffer()
-                            val totalFrames = shortBuf.remaining() / srcChannels
-                            if (totalFrames > 0) {
-                                val mono = FloatArray(totalFrames)
-                                for (i in 0 until totalFrames) {
+
+                            val mono: FloatArray = if (pcmEncoding == AudioFormat.ENCODING_PCM_FLOAT) {
+                                val floatBuf = outBuf.asFloatBuffer()
+                                val totalFrames = floatBuf.remaining() / srcChannels
+                                FloatArray(totalFrames) {
                                     var sum = 0f
-                                    for (c in 0 until srcChannels) {
-                                        sum += shortBuf.get().toFloat() / 32768f
+                                    for (c in 0 until srcChannels) sum += floatBuf.get()
+                                    (sum / srcChannels).coerceIn(-1f, 1f)
+                                }
+                            } else {
+                                val shortBuf = outBuf.asShortBuffer()
+                                val totalFrames = shortBuf.remaining() / srcChannels
+                                FloatArray(totalFrames) {
+                                    var sum = 0f
+                                    for (c in 0 until srcChannels) sum += shortBuf.get().toFloat() / 32768f
+                                    (sum / srcChannels).coerceIn(-1f, 1f)
+                                }
+                            }
+
+                            val totalFrames = mono.size
+                            if (totalFrames > 0) {
+                                // 1-pole low-pass anti-aliasing filter (~7 kHz) before downsampling > 16 kHz
+                                if (srcSampleRate > TARGET_SAMPLE_RATE) {
+                                    val rc = 1.0 / (2.0 * PI * 7000.0)
+                                    val dt = 1.0 / srcSampleRate.toDouble()
+                                    val alpha = (dt / (rc + dt)).toFloat().coerceIn(0.05f, 1f)
+                                    for (i in 0 until totalFrames) {
+                                        lpState += alpha * (mono[i] - lpState)
+                                        mono[i] = lpState
                                     }
-                                    mono[i] = (sum / srcChannels).coerceIn(-1f, 1f)
                                 }
 
                                 val step = srcSampleRate.toDouble() / TARGET_SAMPLE_RATE.toDouble()
@@ -147,9 +190,16 @@ object PcmLookaheadDecoder {
                         if (endMs > startMs && currentOutMs >= endMs) outputEos = true
                     }
                 }
+
+                if (progressed) {
+                    stallIters = 0
+                } else {
+                    stallIters += 1
+                    if (stallIters >= MAX_STALL_ITERS) break
+                }
             }
 
-            if (accumLen > TARGET_SAMPLE_RATE / 4) {
+            if (accumLen > 0) {
                 onChunk(accum.copyOf(accumLen), accumStartMs)
             }
         } finally {

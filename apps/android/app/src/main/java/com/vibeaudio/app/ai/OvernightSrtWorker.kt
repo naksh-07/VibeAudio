@@ -3,11 +3,14 @@ package com.vibeaudio.app.ai
 import android.content.Context
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
+import com.vibeaudio.app.SafeUriResolver
 import kotlinx.coroutines.CompletableDeferred
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * WorkManager overnight `.srt` pre-generator scheduled with `requiresCharging = true` & `requiresBatteryNotLow = true`.
- * Processes a full chapter using cached `sherpa-onnx` INT8 model + Silero VAD -> permanent `.srt` cache + FTS5 RAG index.
+ * Processes chapters in <=180s persisted chunks so WorkManager's 10-min limit never restarts from 0ms forever,
+ * shares `LookaheadAsrWorker.asrMutex`, uses singleton WAL `RagIndexManager`, and returns `Result.failure()` on permanent errors.
  */
 class OvernightSrtWorker(
     appContext: Context,
@@ -21,11 +24,26 @@ class OvernightSrtWorker(
         val lang = inputData.getString(KEY_LANG) ?: "auto"
         val maxSec = inputData.getInt(KEY_MAX_SEC, 180).coerceIn(30, 1800)
 
+        if (fileUri.startsWith("file://") && SafeUriResolver.resolveAllowedLocalFile(applicationContext, fileUri) == null) {
+            return Result.failure()
+        }
         val downloader = ModelPackDownloader(applicationContext)
         if (!downloader.isPackReady(modelId)) return Result.failure()
-        val ragIndex = RagIndexManager(applicationContext)
+
+        val prefs = applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val offsetKey = "offset_${bookId}_$chapterIndex"
+        var offsetMs = prefs.getLong(offsetKey, 0L).coerceAtLeast(0L)
+        val targetEndMs = maxSec * 1000L
+        if (offsetMs >= targetEndMs) {
+            prefs.edit().remove(offsetKey).apply()
+            return Result.success()
+        }
+
+        val chunkSec = ((targetEndMs - offsetMs) / 1000L).toInt().coerceIn(30, 180)
+        val ragIndex = RagIndexManager.getInstance(applicationContext)
         val worker = LookaheadAsrWorker(applicationContext, downloader, ragIndex)
-        val done = CompletableDeferred<Boolean>()
+        val done = CompletableDeferred<String>()
+        val cueCount = AtomicInteger(0)
 
         try {
             worker.start(
@@ -34,22 +52,36 @@ class OvernightSrtWorker(
                 fileUri = fileUri,
                 modelId = modelId,
                 lang = lang,
-                startMs = 0L,
-                lookaheadSec = maxSec,
-                onCue = { _, _, _, _ -> },
+                startMs = offsetMs,
+                lookaheadSec = chunkSec,
+                onCue = { _, _, _, _ -> cueCount.incrementAndGet() },
                 onStatus = { status, _ ->
-                    if (status == "done") done.complete(true)
-                    else if (status == "error" || status == "paused") done.complete(false)
+                    if (status == "done" || status == "error" || status == "paused") {
+                        done.complete(status)
+                    }
                 }
             )
-            val ok = done.await()
-            return if (ok) Result.success() else Result.retry()
+            return when (done.await()) {
+                "done" -> {
+                    offsetMs += chunkSec * 1000L
+                    if (offsetMs >= targetEndMs || cueCount.get() == 0) {
+                        prefs.edit().remove(offsetKey).apply()
+                        Result.success()
+                    } else {
+                        prefs.edit().putLong(offsetKey, offsetMs).apply()
+                        Result.retry()
+                    }
+                }
+                "paused" -> Result.retry()
+                else -> Result.failure()
+            }
         } finally {
-            worker.release()
+            worker.releaseAndWait()
         }
     }
 
     companion object {
+        private const val PREFS_NAME = "vibeaudio_overnight_srt"
         const val KEY_BOOK_ID = "bookId"
         const val KEY_CHAPTER_INDEX = "chapterIndex"
         const val KEY_FILE_URI = "fileUri"

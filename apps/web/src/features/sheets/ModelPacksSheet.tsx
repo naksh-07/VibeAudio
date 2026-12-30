@@ -82,8 +82,10 @@ export function ModelPacksSheet() {
   const anyDownloading = Object.values(states).some((s) => s.status === 'downloading');
   useEffect(() => {
     if (!anyDownloading || !nativeSupported) return;
+    let alive = true;
     const timer = window.setInterval(() => {
       vibeAiAdapter.listModelPacks().then((snap) => {
+        if (!alive) return;
         setStates((prev) => {
           let changed = false;
           const next = { ...prev };
@@ -97,7 +99,10 @@ export function ModelPacksSheet() {
         });
       });
     }, 900);
-    return () => window.clearInterval(timer);
+    return () => {
+      alive = false;
+      window.clearInterval(timer);
+    };
   }, [anyDownloading, nativeSupported]);
 
   const handleDelete = async (id: string) => {

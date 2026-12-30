@@ -11,7 +11,8 @@ object VibeServiceActions {
     const val FINISHED_ID = "__FINISHED__"
 
     const val NOTIFICATION_CHANNEL_ID = "vibeaudio_playback"
-    const val NOTIFICATION_ID = 4101
+    // Matches Media3 DefaultMediaNotificationProvider.DEFAULT_NOTIFICATION_ID so zero duplicate notifications appear
+    const val NOTIFICATION_ID = 1001
 
     // 14 Tasker / MacroDroid Intent Actions
     const val ACTION_PLAY_PAUSE = "com.vibeaudio.app.ACTION_PLAY_PAUSE"

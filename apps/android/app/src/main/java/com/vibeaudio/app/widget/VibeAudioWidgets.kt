@@ -20,11 +20,13 @@ import android.widget.RemoteViews
 import androidx.core.content.ContextCompat
 import com.vibeaudio.app.MainActivity
 import com.vibeaudio.app.R
+import com.vibeaudio.app.SafeUriResolver
 import com.vibeaudio.app.VibeServiceActions
+import java.util.concurrent.Executors
 
 /**
- * Widget updater with LruCache downscaled cover thumbnails and diff-gated refreshes.
- * Uses non-@UnstableApi VibeServiceActions so zero UnsafeOptInUsageError lint flags fire.
+ * Widget updater with LruCache downscaled cover thumbnails, cached progress arc bitmaps,
+ * off-main decoding via `goAsync()`, and `SafeUriResolver` confinement for `file://` covers.
  */
 object VibeWidgetUpdater {
     private const val PREFS = "vibeaudio_widget_prefs"
@@ -32,7 +34,11 @@ object VibeWidgetUpdater {
     const val EXTRA_CMD = "cmd"
     private const val TARGET_THUMB_PX = 144
 
+    internal val worker = Executors.newSingleThreadExecutor { r ->
+        Thread(r, "vibeaudio-widget").apply { isDaemon = true }
+    }
     private val thumbCache = LruCache<String, Bitmap>(4)
+    private val arcCache = LruCache<Int, Bitmap>(16)
     @Volatile private var lastHash: Int = 0
 
     fun saveAndRefresh(
@@ -59,7 +65,7 @@ object VibeWidgetUpdater {
             .putInt("progress", progress)
             .putString("remaining", remainingText)
             .apply()
-        refreshAll(context)
+        worker.execute { refreshAll(context.applicationContext) }
     }
 
     fun refreshAll(context: Context) {
@@ -73,6 +79,8 @@ object VibeWidgetUpdater {
     }
 
     private fun drawProgressArcBitmap(progressPct: Int): Bitmap {
+        val clamped = progressPct.coerceIn(0, 100)
+        arcCache.get(clamped)?.let { return it }
         val size = 192
         val stroke = 14f
         val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
@@ -93,8 +101,9 @@ object VibeWidgetUpdater {
             strokeCap = Paint.Cap.ROUND
         }
         canvas.drawOval(oval, trackPaint)
-        val sweep = (progressPct.coerceIn(0, 100) / 100f) * 360f
+        val sweep = (clamped / 100f) * 360f
         if (sweep > 0f) canvas.drawArc(oval, -90f, sweep, false, arcPaint)
+        arcCache.put(clamped, bmp)
         return bmp
     }
 
@@ -118,16 +127,26 @@ object VibeWidgetUpdater {
     }
 
     private fun decodeCoverThumb(context: Context, coverStr: String): Bitmap? {
-        if (coverStr.isBlank() || (!coverStr.startsWith("file://") && !coverStr.startsWith("content://"))) {
-            return null
+        if (coverStr.isBlank()) return null
+        val uri: Uri = when {
+            coverStr.startsWith("file://") -> {
+                val safeFile = SafeUriResolver.resolveAllowedCoverFile(context, coverStr) ?: return null
+                Uri.fromFile(safeFile)
+            }
+            coverStr.startsWith("content://") -> {
+                val parsed = Uri.parse(coverStr)
+                if (!SafeUriResolver.isUnderPersistedSafTree(context, parsed, requireWrite = false)) return null
+                parsed
+            }
+            else -> return null
         }
         thumbCache.get(coverStr)?.let { return it }
         return try {
-            val uri = Uri.parse(coverStr)
             val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             context.contentResolver.openInputStream(uri)?.use { stream ->
                 BitmapFactory.decodeStream(stream, null, boundsOpts)
             }
+            if (boundsOpts.outWidth <= 0 || boundsOpts.outHeight <= 0) return null
             var sample = 1
             while (boundsOpts.outWidth / sample > TARGET_THUMB_PX * 2 || boundsOpts.outHeight / sample > TARGET_THUMB_PX * 2) {
                 sample *= 2
@@ -239,7 +258,6 @@ class VibeWidgetActionReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != VibeWidgetUpdater.ACTION_WIDGET) return
         val cmd = intent.getStringExtra(VibeWidgetUpdater.EXTRA_CMD) ?: return
-        // Single-layer execution directly in Media3AudioService (zero double-seek with JS!)
         val action = when (cmd) {
             "playPause" -> VibeServiceActions.ACTION_PLAY_PAUSE
             "seekBack" -> VibeServiceActions.ACTION_REW_SMALL
@@ -259,18 +277,30 @@ class VibeWidgetActionReceiver : BroadcastReceiver() {
 
 class VibeAudioWidgetCompact : AppWidgetProvider() {
     override fun onUpdate(context: Context, manager: AppWidgetManager, appWidgetIds: IntArray) {
-        VibeWidgetUpdater.updateCompact(context, manager, appWidgetIds)
+        val pending = goAsync()
+        val appCtx = context.applicationContext
+        VibeWidgetUpdater.worker.execute {
+            try { VibeWidgetUpdater.updateCompact(appCtx, manager, appWidgetIds) } finally { pending.finish() }
+        }
     }
 }
 
 class VibeAudioWidgetWide : AppWidgetProvider() {
     override fun onUpdate(context: Context, manager: AppWidgetManager, appWidgetIds: IntArray) {
-        VibeWidgetUpdater.updateWide(context, manager, appWidgetIds)
+        val pending = goAsync()
+        val appCtx = context.applicationContext
+        VibeWidgetUpdater.worker.execute {
+            try { VibeWidgetUpdater.updateWide(appCtx, manager, appWidgetIds) } finally { pending.finish() }
+        }
     }
 }
 
 class VibeAudioWidgetMicro : AppWidgetProvider() {
     override fun onUpdate(context: Context, manager: AppWidgetManager, appWidgetIds: IntArray) {
-        VibeWidgetUpdater.updateMicro(context, manager, appWidgetIds)
+        val pending = goAsync()
+        val appCtx = context.applicationContext
+        VibeWidgetUpdater.worker.execute {
+            try { VibeWidgetUpdater.updateMicro(appCtx, manager, appWidgetIds) } finally { pending.finish() }
+        }
     }
 }

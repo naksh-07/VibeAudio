@@ -58,8 +58,20 @@ export default function ImmersionReaderView() {
   const fileRef = useRef<HTMLInputElement>(null);
   const syncRef = useRef<HTMLInputElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
-  const activeSentRef = useRef<HTMLSpanElement>(null);
+  const activeSentRef = useRef<HTMLButtonElement>(null);
   const programmaticScrollRef = useRef(false);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setReaderOpen(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [setReaderOpen]);
+
+  useEffect(() => {
+    setUserScrolledAway(false);
+  }, [currentChapterIndex]);
 
   useEffect(() => {
     if (!currentBook) return;
@@ -80,7 +92,7 @@ export default function ImmersionReaderView() {
         try {
           const { files } = await SafLibrary.listAppEbooks();
           if (!mounted) return;
-          setStagedFiles(files || []);
+          setStagedFiles((files || []).filter((f) => !f.bookId || f.bookId === currentBook.bookId));
           const matches = (files || []).filter((f) => {
             if (f.bookId !== currentBook.bookId) return false;
             const targetLang = f.lang === 'hi' ? 'hi' : 'en';
@@ -172,6 +184,18 @@ export default function ImmersionReaderView() {
 
   // Smooth auto-scroll to active sentence unless user scrolled away manually
   useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setReaderOpen(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [setReaderOpen]);
+
+  useEffect(() => {
+    setUserScrolledAway(false);
+  }, [currentChapterIndex]);
+
+  useEffect(() => {
     if (!followAudio || userScrolledAway || !activeSentRef.current) return;
     programmaticScrollRef.current = true;
     activeSentRef.current.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -231,6 +255,7 @@ export default function ImmersionReaderView() {
         id: `${currentBook.bookId}:${l}`,
         bookId: currentBook.bookId,
         lang: l,
+        sourceName: `${raw.sourceName || fileName} [v2]`,
         updatedAt: new Date().toISOString()
       };
       await db.ebooks.put(normalized);
@@ -360,16 +385,18 @@ export default function ImmersionReaderView() {
           <div className="flex items-center gap-2">
             <button
               type="button"
+              aria-label="Decrease font size"
               onClick={() => setFontSize((s) => Math.max(15, s - 1))}
-              className="h-9 w-9 rounded-full bg-[var(--surface-sunken)] text-[13px] font-bold"
+              className="h-10 w-10 rounded-full bg-[var(--surface-sunken)] text-[13px] font-bold"
             >
               A-
             </button>
             <span className="font-mono-num w-9 text-center text-[12px] font-semibold">{fontSize}</span>
             <button
               type="button"
+              aria-label="Increase font size"
               onClick={() => setFontSize((s) => Math.min(28, s + 1))}
-              className="h-9 w-9 rounded-full bg-[var(--surface-sunken)] text-[15px] font-bold"
+              className="h-10 w-10 rounded-full bg-[var(--surface-sunken)] text-[15px] font-bold"
             >
               A+
             </button>
@@ -471,25 +498,26 @@ export default function ImmersionReaderView() {
               {timedSentences.map((sent, idx) => {
                 const isActive = idx === syncState.index;
                 return (
-                  <span
+                  <button
                     key={sent.id}
-                    ref={isActive ? activeSentRef : undefined}
+                    type="button"
+                    ref={isActive ? (activeSentRef as React.RefObject<HTMLButtonElement | null>) : undefined}
                     onClick={() => {
-                      const target =
-                        typeof sent.startMs === 'number'
-                          ? sent.startMs
-                          : Math.round((idx / Math.max(1, timedSentences.length)) * Math.max(0, durationMs));
-                      seekTo(target, false);
+                      if (typeof sent.startMs === 'number') {
+                        seekTo(sent.startMs, false);
+                      } else if (durationMs > 0) {
+                        seekTo(Math.round((idx / Math.max(1, timedSentences.length)) * durationMs), false);
+                      }
                       setUserScrolledAway(false);
                     }}
-                    className={`cursor-pointer rounded-[10px] px-2.5 py-1 transition-colors duration-200 ${
+                    className={`w-full cursor-pointer rounded-[10px] px-2.5 py-1 text-left transition-colors duration-200 ${
                       isActive
                         ? 'border-l-[3px] border-[var(--accent)] bg-[var(--accent-soft)] font-medium text-[var(--ink-primary)]'
                         : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
                     }`}
                   >
                     {sent.text}
-                  </span>
+                  </button>
                 );
               })}
             </div>

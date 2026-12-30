@@ -119,26 +119,33 @@ export function formatProgressReadout(params: {
   bookElapsedMs?: number;
   bookTotalMs?: number;
 }): string {
-  const { mode, positionMs, durationMs, chapterIndex, totalChapters, playbackSpeed } = params;
-  const speed = Math.max(0.5, playbackSpeed || 1);
+  const { mode, chapterIndex, totalChapters } = params;
+  const positionMs = Number.isFinite(params.positionMs) ? Math.max(0, params.positionMs) : 0;
+  const durationMs = Number.isFinite(params.durationMs) ? Math.max(0, params.durationMs) : 0;
+  const safeChapter = Number.isFinite(chapterIndex) ? Math.max(0, Math.floor(chapterIndex)) : 0;
+  const safeTotalCh = Number.isFinite(totalChapters) ? Math.max(1, Math.floor(totalChapters)) : 1;
+  const speed = Number.isFinite(params.playbackSpeed) && params.playbackSpeed > 0 ? Math.max(0.5, Math.min(3, params.playbackSpeed)) : 1;
   const speedSuffix = Math.abs(speed - 1) > 0.04 ? ` · ${speed.toFixed(2).replace(/\.?0+$/, '')}×` : '';
 
-  if (mode === 'files' || !Number.isFinite(durationMs) || durationMs <= 0) {
-    return `Ch ${chapterIndex + 1} of ${Math.max(1, totalChapters)}${speedSuffix}`;
+  if (mode === 'files' || durationMs <= 0) {
+    return `Ch ${safeChapter + 1} of ${safeTotalCh}${speedSuffix}`;
   }
 
   const chLeftMs = Math.max(0, durationMs - positionMs) / speed;
+  const total = params.bookTotalMs !== undefined && Number.isFinite(params.bookTotalMs) && params.bookTotalMs > 0
+    ? params.bookTotalMs
+    : durationMs * safeTotalCh;
+  const rawElapsed = params.bookElapsedMs !== undefined && Number.isFinite(params.bookElapsedMs)
+    ? Math.max(0, params.bookElapsedMs)
+    : durationMs * safeChapter + positionMs;
+  const elapsed = Math.min(total, rawElapsed);
 
   if (mode === 'book_left') {
-    const total = params.bookTotalMs && params.bookTotalMs > 0 ? params.bookTotalMs : durationMs * Math.max(1, totalChapters);
-    const elapsed = params.bookElapsedMs !== undefined ? params.bookElapsedMs : durationMs * chapterIndex + positionMs;
     const bookLeft = Math.max(0, total - elapsed) / speed;
     return `-${formatTimecode(bookLeft)} book${speedSuffix}`;
   }
   if (mode === 'percent') {
-    const total = params.bookTotalMs && params.bookTotalMs > 0 ? params.bookTotalMs : durationMs * Math.max(1, totalChapters);
-    const elapsed = params.bookElapsedMs !== undefined ? params.bookElapsedMs : durationMs * chapterIndex + positionMs;
-    const pct = total > 0 ? Math.min(100, Math.round((elapsed / total) * 100)) : 0;
+    const pct = total > 0 ? Math.max(0, Math.min(100, Math.round((elapsed / total) * 100))) : 0;
     return `${pct}% done${speedSuffix}`;
   }
   if (mode === 'elapsed_total') {

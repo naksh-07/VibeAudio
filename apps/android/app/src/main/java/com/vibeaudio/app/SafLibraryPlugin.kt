@@ -4,6 +4,8 @@ import android.app.Activity
 import android.content.Intent
 import android.media.MediaMetadataRetriever
 import android.net.Uri
+import android.os.Environment
+import android.os.StatFs
 import android.provider.DocumentsContract
 import androidx.activity.result.ActivityResult
 import androidx.documentfile.provider.DocumentFile
@@ -43,25 +45,25 @@ class SafLibraryPlugin : Plugin() {
 
     private fun resolveFolderDocument(folderUriStr: String): DocumentFile? {
         val uri = Uri.parse(folderUriStr)
-        // If it's already a document URI inside a tree, fromTreeUri would wrongly jump to the tree root!
+        // Prefer persisted tree grants first so nested subfolders never resolve to the wrong root!
         if (DocumentsContract.isDocumentUri(context, uri)) {
-            try {
-                val docId = DocumentsContract.getDocumentId(uri)
-                val treeDocUri = DocumentsContract.buildTreeDocumentUri(uri.authority, docId)
-                DocumentFile.fromTreeUri(context, treeDocUri)?.let {
-                    if (it.isDirectory) return it
-                }
-            } catch (_: Throwable) {}
-            // Try matching against persisted tree roots
-            for (perm in context.contentResolver.persistedUriPermissions) {
-                if (perm.isReadPermission && perm.uri.authority == uri.authority) {
-                    try {
-                        val docId = DocumentsContract.getDocumentId(uri)
+            val docId = runCatching { DocumentsContract.getDocumentId(uri) }.getOrNull()
+            if (docId != null) {
+                for (perm in context.contentResolver.persistedUriPermissions) {
+                    if (!perm.isReadPermission || perm.uri.authority != uri.authority) continue
+                    val treeId = runCatching { DocumentsContract.getTreeDocumentId(perm.uri) }.getOrNull() ?: continue
+                    if (docId == treeId || docId.startsWith("$treeId/")) {
                         val nestedUri = DocumentsContract.buildDocumentUriUsingTree(perm.uri, docId)
-                        DocumentFile.fromSingleUri(context, nestedUri)?.let { doc ->
+                        DocumentFile.fromTreeUri(context, nestedUri)?.let { doc ->
                             if (doc.isDirectory) return doc
                         }
-                    } catch (_: Throwable) {}
+                    }
+                }
+                runCatching {
+                    val treeDocUri = DocumentsContract.buildTreeDocumentUri(uri.authority, docId)
+                    DocumentFile.fromTreeUri(context, treeDocUri)?.let {
+                        if (it.isDirectory) return it
+                    }
                 }
             }
         }
@@ -120,66 +122,75 @@ class SafLibraryPlugin : Plugin() {
     fun scanFolder(call: PluginCall) {
         val uriStr = call.getString("uri") ?: return call.reject("Missing uri")
         ioScope.launch {
-            val treeUri = Uri.parse(uriStr)
-            val root = DocumentFile.fromTreeUri(context, treeUri)
-            if (root == null) {
-                call.resolve(JSObject().put("books", JSArray()))
-                return@launch
-            }
+            try {
+                val treeUri = Uri.parse(uriStr)
+                val root = DocumentFile.fromTreeUri(context, treeUri)
+                if (root == null) {
+                    call.resolve(JSObject().put("books", JSArray()))
+                    return@launch
+                }
 
-            val booksArray = JSArray()
-            val children = root.listFiles()
+                val booksArray = JSArray()
+                val children = try { root.listFiles() } catch (_: SecurityException) {
+                    call.reject("Folder permission revoked — please re-add folder.")
+                    return@launch
+                }
 
-            fun scanBookDir(dir: DocumentFile, depth: Int) {
-                if (depth > 3) return
-                val entries = dir.listFiles().filterNotNull()
-                val directAudio = entries.filter { it.isFile && audioExtRegex.containsMatchIn(it.name ?: "") }
-                val subDirs = entries.filter { it.isDirectory }.sortedBy { naturalSortKey(it.name ?: "") }
+                fun scanBookDir(dir: DocumentFile, depth: Int) {
+                    if (depth > 3) return
+                    val entries = try { dir.listFiles().filterNotNull() } catch (_: Throwable) { return }
+                    val directAudio = entries.filter { it.isFile && audioExtRegex.containsMatchIn(it.name ?: "") }
+                    val subDirs = entries.filter { it.isDirectory }.sortedBy { naturalSortKey(it.name ?: "") }
 
-                // Multi-disc merge: if subdirectories are CD1/CD2/Disc 1, merge all tracks into one book!
-                val allDiscs = subDirs.isNotEmpty() && subDirs.all { discDirRegex.matches((it.name ?: "").trim()) }
-                if (allDiscs) {
-                    val mergedAudio = mutableListOf<DocumentFile>()
-                    val mergedSiblings = entries.toMutableList()
-                    for (disc in subDirs) {
-                        val dChildren = disc.listFiles().filterNotNull()
-                        mergedSiblings.addAll(dChildren)
-                        mergedAudio.addAll(
-                            dChildren
-                                .filter { it.isFile && audioExtRegex.containsMatchIn(it.name ?: "") }
-                                .sortedBy { naturalSortKey(it.name ?: "") }
-                        )
+                    // Multi-disc merge: if subdirectories are CD1/CD2/Disc 1, merge all tracks into one book!
+                    val allDiscs = subDirs.isNotEmpty() && subDirs.all { discDirRegex.matches((it.name ?: "").trim()) }
+                    if (allDiscs) {
+                        val mergedAudio = mutableListOf<DocumentFile>()
+                        val mergedSiblings = entries.toMutableList()
+                        for (disc in subDirs) {
+                            val dChildren = try { disc.listFiles().filterNotNull() } catch (_: Throwable) { emptyList() }
+                            mergedSiblings.addAll(dChildren)
+                            mergedAudio.addAll(
+                                dChildren
+                                    .filter { it.isFile && audioExtRegex.containsMatchIn(it.name ?: "") }
+                                    .sortedBy { naturalSortKey(it.name ?: "") }
+                            )
+                        }
+                        if (mergedAudio.isNotEmpty()) {
+                            buildBookObject(dir.uri.toString(), dir.name ?: "Audiobook", mergedAudio, mergedSiblings, keepOrder = true)?.let {
+                                booksArray.put(it)
+                            }
+                        }
+                        return
                     }
-                    if (mergedAudio.isNotEmpty()) {
-                        buildBookObject(dir.uri.toString(), dir.name ?: "Audiobook", mergedAudio, mergedSiblings, keepOrder = true)?.let {
+
+                    if (directAudio.isNotEmpty()) {
+                        buildBookObject(dir.uri.toString(), dir.name ?: "Audiobook", directAudio, entries)?.let {
                             booksArray.put(it)
                         }
                     }
-                    return
+                    for (sub in subDirs) {
+                        scanBookDir(sub, depth + 1)
+                    }
                 }
 
-                if (directAudio.isNotEmpty()) {
-                    buildBookObject(dir.uri.toString(), dir.name ?: "Audiobook", directAudio, entries)?.let {
+                // Support direct books in root OR nested Author/Book/ & multi-disc CD1/CD2 folders (up to 3 levels deep)
+                val rootAudioFiles = children.filter { it.isFile && audioExtRegex.containsMatchIn(it.name ?: "") }
+                if (rootAudioFiles.isNotEmpty()) {
+                    buildBookObject(uriStr, root.name ?: "Local Audiobook", rootAudioFiles, children.filterNotNull())?.let {
                         booksArray.put(it)
                     }
                 }
-                for (sub in subDirs) {
-                    scanBookDir(sub, depth + 1)
+                for (dir in children.filter { it.isDirectory }) {
+                    scanBookDir(dir, 1)
                 }
-            }
 
-            // Support direct books in root OR nested Author/Book/ & multi-disc CD1/CD2 folders (up to 3 levels deep)
-            val rootAudioFiles = children.filter { it.isFile && audioExtRegex.containsMatchIn(it.name ?: "") }
-            if (rootAudioFiles.isNotEmpty()) {
-                buildBookObject(uriStr, root.name ?: "Local Audiobook", rootAudioFiles, children.filterNotNull())?.let {
-                    booksArray.put(it)
-                }
+                call.resolve(JSObject().put("books", booksArray))
+            } catch (se: SecurityException) {
+                call.reject("Folder permission revoked: ${se.message}")
+            } catch (e: Exception) {
+                call.reject("Folder scan failed: ${e.message}")
             }
-            for (dir in children.filter { it.isDirectory }) {
-                scanBookDir(dir, 1)
-            }
-
-            call.resolve(JSObject().put("books", booksArray))
         }
     }
 
@@ -252,10 +263,20 @@ class SafLibraryPlugin : Plugin() {
             val content = try {
                 val dir = resolveFolderDocument(folderUriStr)
                 val target = dir?.findFile(filename)
-                if (target == null) null
+                if (target == null || target.length() > MAX_SIDECAR_BYTES) null
                 else {
                     context.contentResolver.openInputStream(target.uri)?.use { stream ->
-                        stream.bufferedReader(Charsets.UTF_8).readText()
+                        val buf = ByteArray(16 * 1024)
+                        val out = java.io.ByteArrayOutputStream()
+                        var total = 0L
+                        while (true) {
+                            val n = stream.read(buf)
+                            if (n <= 0) break
+                            total += n
+                            if (total > MAX_SIDECAR_BYTES) return@use null
+                            out.write(buf, 0, n)
+                        }
+                        out.toString(Charsets.UTF_8.name())
                     }
                 }
             } catch (_: Throwable) {
@@ -269,11 +290,6 @@ class SafLibraryPlugin : Plugin() {
     fun deleteFinishedFiles(call: PluginCall) {
         val urisJson = call.getArray("uris") ?: JSArray()
         ioScope.launch {
-            val allowedAuthorities = context.contentResolver.persistedUriPermissions
-                .filter { it.isWritePermission }
-                .mapNotNull { it.uri.authority }
-                .toSet()
-
             var deleted = 0
             for (i in 0 until urisJson.length()) {
                 val u = urisJson.optString(i, "")
@@ -281,7 +297,7 @@ class SafLibraryPlugin : Plugin() {
                 try {
                     val parsed = Uri.parse(u)
                     if (parsed.scheme != "content") continue
-                    if (parsed.authority !in allowedAuthorities) continue
+                    if (!SafeUriResolver.isUnderPersistedSafTree(context, parsed, requireWrite = true)) continue
                     val doc = DocumentFile.fromSingleUri(context, parsed) ?: continue
                     val name = doc.name ?: continue
                     if (!audioExtRegex.containsMatchIn(name)) continue
@@ -295,51 +311,82 @@ class SafLibraryPlugin : Plugin() {
     @PluginMethod
     fun importSingleFileCopy(call: PluginCall) {
         val uriStr = call.getString("uri") ?: return call.reject("Missing uri")
-        val bookId = (call.getString("bookId") ?: "local").replace(Regex("[^a-zA-Z0-9_-]"), "_")
+        val bookId = SafeUriResolver.sanitizeSegment(call.getString("bookId") ?: "local", "local")
         val parsed = Uri.parse(uriStr)
         if (parsed.scheme != "content") {
             return call.reject("Only content:// URIs may be imported")
         }
         ioScope.launch {
+            val outDir = File(context.filesDir, "imported_books/$bookId").apply { mkdirs() }
+            val tmpFile = File(outDir, "${System.currentTimeMillis()}.tmp")
             try {
                 val doc = DocumentFile.fromSingleUri(context, parsed)
+                val sizeHint = doc?.length() ?: 0L
+                if (sizeHint > MAX_IMPORT_BYTES) {
+                    throw IllegalStateException("File exceeds 2 GB import limit")
+                }
+                val st = StatFs(outDir.absolutePath)
+                if (sizeHint > 0L && st.availableBytes <= sizeHint + 32L * 1024L * 1024L) {
+                    throw IllegalStateException("Insufficient storage space to import file")
+                }
                 val rawExt = (doc?.name ?: "").substringAfterLast('.', "").lowercase(Locale.ROOT)
                 val safeExt = if (rawExt in setOf("m4b", "m4a", "mp3", "ogg", "oga", "opus", "flac", "wav", "mka", "aac")) rawExt else "m4b"
-                val outDir = File(context.filesDir, "imported_books/$bookId").apply { mkdirs() }
                 val outFile = File(outDir, "${System.currentTimeMillis()}.$safeExt")
                 val input = context.contentResolver.openInputStream(parsed)
                     ?: throw IllegalStateException("Unable to open selected audio stream")
+                var written = 0L
                 input.use { stream ->
-                    FileOutputStream(outFile).use { output -> stream.copyTo(output) }
+                    FileOutputStream(tmpFile).use { output ->
+                        val buf = ByteArray(32 * 1024)
+                        while (true) {
+                            val n = stream.read(buf)
+                            if (n <= 0) break
+                            written += n
+                            if (written > MAX_IMPORT_BYTES) throw IllegalStateException("File exceeded 2 GB import limit")
+                            output.write(buf, 0, n)
+                        }
+                    }
+                }
+                if (written <= 0L) throw IllegalStateException("Selected audio file is empty")
+                if (!tmpFile.renameTo(outFile)) {
+                    tmpFile.copyTo(outFile, overwrite = true)
+                    tmpFile.delete()
                 }
                 call.resolve(JSObject().put("localUri", Uri.fromFile(outFile).toString()))
             } catch (e: Exception) {
+                tmpFile.delete()
                 call.reject("Import copy failed: ${e.message}")
             }
         }
     }
 
+    private fun appEbookDirs(): List<File> = listOfNotNull(
+        context.getExternalFilesDir("Ebooks"),
+        File(context.filesDir, "ebooks"),
+        runCatching {
+            File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS), "VibeAudio/Ebooks")
+        }.getOrNull()
+    )
+
     @PluginMethod
     fun listAppEbooks(call: PluginCall) {
         ioScope.launch {
-            val dirs = listOfNotNull(
-                context.getExternalFilesDir("Ebooks"),
-                File(context.filesDir, "ebooks"),
-                File("/sdcard/Documents/VibeAudio/Ebooks")
-            )
+            val dirs = appEbookDirs()
             val seen = mutableSetOf<String>()
             val arr = JSArray()
             for (dir in dirs) {
                 try {
                     if (!dir.exists() || !dir.isDirectory || !dir.canRead()) continue
+                    val dirCanon = dir.canonicalFile.path
                     dir.listFiles()?.sortedBy { it.name.lowercase(Locale.ROOT) }?.forEach { f ->
-                        if (!f.isFile || !f.canRead()) return@forEach
-                        val lower = f.name.lowercase(Locale.ROOT)
+                        val canon = runCatching { f.canonicalFile }.getOrNull() ?: return@forEach
+                        if (!canon.path.startsWith(dirCanon + File.separator)) return@forEach
+                        if (!canon.isFile || !canon.canRead() || canon.length() > MAX_EBOOK_BYTES) return@forEach
+                        val lower = canon.name.lowercase(Locale.ROOT)
                         if (!lower.endsWith(".ebook.json") && !lower.endsWith(".json")) return@forEach
-                        if (!seen.add(f.name)) return@forEach
+                        if (!seen.add(canon.name)) return@forEach
                         try {
-                            // Read head only to extract bookId/lang/title/author fast without loading whole book
-                            val head = f.inputStream().use { inp ->
+                            val head = canon.inputStream().use { inp ->
                                 val buf = ByteArray(1024)
                                 val n = inp.read(buf)
                                 if (n > 0) String(buf, 0, n, Charsets.UTF_8) else ""
@@ -350,15 +397,15 @@ class SafLibraryPlugin : Plugin() {
                             }
                             val bookId = pick("bookId")
                             val lang = pick("lang").ifBlank { if (lower.contains("-hi")) "hi" else "en" }
-                            val title = pick("title").ifBlank { f.name }
+                            val title = pick("title").ifBlank { canon.name }
                             val author = pick("author")
                             arr.put(JSObject().apply {
-                                put("fileName", f.name)
+                                put("fileName", canon.name)
                                 put("bookId", bookId)
                                 put("lang", lang)
                                 put("title", title)
                                 put("author", author)
-                                put("sizeBytes", f.length())
+                                put("sizeBytes", canon.length())
                             })
                         } catch (_: Throwable) {}
                     }
@@ -371,18 +418,26 @@ class SafLibraryPlugin : Plugin() {
     @PluginMethod
     fun readAppEbook(call: PluginCall) {
         val rawName = (call.getString("fileName") ?: "").trim()
-        if (rawName.isBlank() || rawName.contains('/') || rawName.contains('\\') || rawName.contains("..")) {
+        val lowerName = rawName.lowercase(Locale.ROOT)
+        if (rawName.isBlank() || rawName.contains('/') || rawName.contains('\\') || rawName.contains("..") ||
+            (!lowerName.endsWith(".json") && !lowerName.endsWith(".ebook.json"))
+        ) {
             return call.reject("Invalid ebook filename")
         }
         ioScope.launch {
-            val dirs = listOfNotNull(
-                context.getExternalFilesDir("Ebooks"),
-                File(context.filesDir, "ebooks"),
-                File("/sdcard/Documents/VibeAudio/Ebooks")
-            )
-            val target = dirs.map { File(it, rawName) }.firstOrNull { it.isFile && it.canRead() }
+            val target = appEbookDirs().mapNotNull { dir ->
+                runCatching {
+                    val dirCanon = dir.canonicalFile.path
+                    val cand = File(dir, rawName).canonicalFile
+                    if (cand.path.startsWith(dirCanon + File.separator) && cand.isFile && cand.canRead()) cand else null
+                }.getOrNull()
+            }.firstOrNull()
             if (target == null) {
                 call.resolve(JSObject().put("found", false))
+                return@launch
+            }
+            if (target.length() > MAX_EBOOK_BYTES) {
+                call.reject("Ebook file exceeds 15 MB safety limit")
                 return@launch
             }
             try {
@@ -436,7 +491,12 @@ class SafLibraryPlugin : Plugin() {
         var author = "Local Audiobook"
         var coverUri = ""
         var firstDurationMs = 0L
-        val bookId = "local_${folderTitle.lowercase(Locale.ROOT).replace(Regex("[^a-z0-9]+"), "-").take(42)}_${sorted.size}"
+        val slug = folderTitle.lowercase(Locale.ROOT).replace(Regex("[^a-z0-9]+"), "-").trim('-').take(32).ifEmpty { "book" }
+        val titleHash = MessageDigest.getInstance("SHA-256")
+            .digest(folderTitle.toByteArray(Charsets.UTF_8))
+            .take(4)
+            .joinToString("") { "%02x".format(it) }
+        val bookId = "local_${slug}_${titleHash}_${sorted.size}"
 
         val folderCover = allSiblings.firstOrNull { it.isFile && coverNameRegex.containsMatchIn(it.name ?: "") }
         if (folderCover != null) coverUri = folderCover.uri.toString()
@@ -513,5 +573,11 @@ class SafLibraryPlugin : Plugin() {
             put("totalChapters", sorted.size)
             put("chapters", chapters)
         }
+    }
+
+    companion object {
+        private const val MAX_SIDECAR_BYTES = 10L * 1024L * 1024L
+        private const val MAX_EBOOK_BYTES = 15L * 1024L * 1024L
+        private const val MAX_IMPORT_BYTES = 2L * 1024L * 1024L * 1024L
     }
 }

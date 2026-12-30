@@ -37,7 +37,7 @@ export function AudioStudioSheet() {
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex rounded-full bg-[var(--surface-sunken)] p-1">
+      <div className="flex rounded-full bg-[var(--surface-sunken)] p-1" role="tablist" aria-label="Audio studio tabs">
         {(
           [
             { id: 'voice', label: 'Voice' },
@@ -48,8 +48,10 @@ export function AudioStudioSheet() {
           <button
             key={t.id}
             type="button"
+            role="tab"
+            aria-selected={tab === t.id}
             onClick={() => setTab(t.id)}
-            className={`h-8 flex-1 rounded-full text-[12px] font-semibold transition ${
+            className={`min-h-[40px] flex-1 rounded-full text-[12px] font-semibold transition ${
               tab === t.id
                 ? 'bg-[var(--surface-elevated)] text-[var(--ink-primary)] shadow-sm'
                 : 'text-[var(--ink-secondary)]'
@@ -96,8 +98,12 @@ export function AudioStudioSheet() {
                   step={1}
                   value={effects.pitchSemitones}
                   onChange={(e) => setEffects({ pitchSemitones: Number(e.target.value) })}
-                  className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+                  className="peer absolute inset-0 h-full w-full cursor-pointer opacity-0"
                   aria-label="Pitch semitones"
+                />
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-0 rounded-full peer-focus-visible:ring-2 peer-focus-visible:ring-[var(--accent)]"
                 />
                 <span
                   aria-hidden="true"
@@ -243,7 +249,7 @@ export function AudioStudioSheet() {
                 })}
               </div>
               <p className="text-[11px] text-[var(--ink-secondary)]">
-                On-device sherpa-onnx v2.0.4 denoiser (GTCRN ultra-light or DPDFNet studio) with CPU auto-bypass.
+                On-device sherpa-onnx denoiser (GTCRN ultra-light or DPDFNet studio) with CPU auto-bypass.
               </p>
             </div>
 
@@ -284,8 +290,12 @@ export function AudioStudioSheet() {
                   step={0.1}
                   value={effects.balance}
                   onChange={(e) => setEffects({ balance: Number(e.target.value) })}
-                  className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+                  className="peer absolute inset-0 h-full w-full cursor-pointer opacity-0"
                   aria-label="Stereo balance"
+                />
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-0 rounded-full peer-focus-visible:ring-2 peer-focus-visible:ring-[var(--accent)]"
                 />
                 <span
                   aria-hidden="true"

@@ -84,6 +84,8 @@ export function normalizeCatalogEntry(raw: RawCatalogEntry): AudiobookItem | nul
     return null;
   }
 
+  const rawTotal = Number(raw.totalChapters);
+  const fallbackTotal = directChapters.length || directChaptersEn.length || 0;
   return {
     bookId,
     title,
@@ -93,7 +95,7 @@ export function normalizeCatalogEntry(raw: RawCatalogEntry): AudiobookItem | nul
     moods: Array.isArray(raw.moods) ? raw.moods.map((m) => String(m).trim()).filter(Boolean) : [],
     description: raw.description ? String(raw.description).trim() : undefined,
     sourceKind: 'cloud',
-    totalChapters: Number(raw.totalChapters ?? (directChapters.length || directChaptersEn.length || 0)),
+    totalChapters: Number.isFinite(rawTotal) && rawTotal >= 0 ? Math.floor(rawTotal) : fallbackTotal,
     dataPath: dataPath || undefined,
     chapters: directChapters,
     chaptersEn: directChaptersEn.length ? directChaptersEn : undefined

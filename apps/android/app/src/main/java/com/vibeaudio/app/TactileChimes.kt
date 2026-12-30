@@ -3,17 +3,20 @@ package com.vibeaudio.app
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
-import kotlin.concurrent.thread
+import java.util.concurrent.Executors
 import kotlin.math.PI
 import kotlin.math.exp
 import kotlin.math.sin
 
 /**
  * Clean-room procedural soft sine chime synthesizer (zero proprietary .ogg assets).
- * Plays gentle tactile cues for sleep fadeout start, shake reset, and headset 2x/3x/4x presses.
+ * Uses a single daemon executor so rapid presses never spawn unbounded threads.
  */
 object TactileChimes {
     @Volatile var enabled: Boolean = true
+    private val executor = Executors.newSingleThreadExecutor { r ->
+        Thread(r, "vibeaudio-chime").apply { isDaemon = true }
+    }
 
     fun playFadeoutWarning() = playPattern(listOf(523.25 to 180))
     fun playSleepReset() = playPattern(listOf(440.0 to 110, 659.25 to 160))
@@ -24,7 +27,7 @@ object TactileChimes {
 
     private fun playPattern(notes: List<Pair<Double, Int>>) {
         if (!enabled) return
-        thread(isDaemon = true) {
+        executor.execute {
             var track: AudioTrack? = null
             try {
                 val sampleRate = 24_000
@@ -58,10 +61,11 @@ object TactileChimes {
                     .setTransferMode(AudioTrack.MODE_STATIC)
                     .setBufferSizeInBytes(pcm.size * 2)
                     .build()
-                if (track.state != AudioTrack.STATE_INITIALIZED) return@thread
-                track.write(pcm, 0, pcm.size)
+                if (track.state != AudioTrack.STATE_INITIALIZED) return@execute
+                val written = track.write(pcm, 0, pcm.size)
+                if (written <= 0) return@execute
                 track.play()
-                Thread.sleep(((pcm.size * 1000L) / sampleRate) + 60L)
+                Thread.sleep(((written * 1000L) / sampleRate) + 60L)
             } catch (_: Throwable) {
                 // Non-fatal tactile audio cue
             } finally {

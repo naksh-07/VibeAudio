@@ -32,10 +32,12 @@ function cleanBase(cfg: RemoteServerConfig): string {
   return url;
 }
 
-function authHeaders(token: string): HeadersInit {
+function authHeaders(token: string, withJsonBody = false): HeadersInit {
   const clean = token.trim();
   if (!clean) throw new Error('Missing Audiobookshelf token');
-  return { Authorization: `Bearer ${clean}`, Accept: 'application/json', 'Content-Type': 'application/json' };
+  const h: Record<string, string> = { Authorization: `Bearer ${clean}`, Accept: 'application/json' };
+  if (withJsonBody) h['Content-Type'] = 'application/json';
+  return h;
 }
 
 export async function absLogin(baseUrl: string, allowLanHttp: boolean, username: string, password: string): Promise<string> {
@@ -116,7 +118,7 @@ export async function absPushProgress(
   const base = cleanBase(cfg);
   const res = await fetch(`${base}/api/me/progress/${encodeURIComponent(itemId)}`, {
     method: 'PATCH',
-    headers: authHeaders(token),
+    headers: authHeaders(token, true),
     body: JSON.stringify(payload),
     signal: AbortSignal.timeout(8000)
   });
@@ -160,11 +162,13 @@ export async function absFetchItemTracks(
   const encodedTok = encodeURIComponent(token.trim());
   return files.map((f, idx) => {
     const rel = f.contentUrl || (f.ino ? `/api/items/${encodeURIComponent(itemId)}/file/${encodeURIComponent(f.ino)}` : '');
-    const sep = rel.includes('?') ? '&' : '?';
+    if (!rel) return { index: idx, title: '', contentUrl: '', durationMs: 0 };
+    const absUrl = /^https?:\/\//i.test(rel) ? rel : `${base}${rel.startsWith('/') ? '' : '/'}${rel}`;
+    const sep = absUrl.includes('?') ? '&' : '?';
     return {
       index: idx,
       title: f.metadata?.filename?.replace(/\.[^.]+$/, '') || `Track ${idx + 1}`,
-      contentUrl: rel ? `${base}${rel.startsWith('/') ? '' : '/'}${rel}${sep}token=${encodedTok}` : '',
+      contentUrl: `${absUrl}${sep}token=${encodedTok}`,
       durationMs: Math.round(Math.max(0, Number(f.duration || 0)) * 1000)
     };
   }).filter((t) => Boolean(t.contentUrl));

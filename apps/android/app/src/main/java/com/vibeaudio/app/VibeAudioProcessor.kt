@@ -140,27 +140,41 @@ class VibeAudioProcessor : BaseAudioProcessor() {
             val leftGain = if (snap.balance > 0f) max(0f, 1f - snap.balance) else 1f
             val rightGain = if (snap.balance < 0f) max(0f, 1f + snap.balance) else 1f
             val frameCount = inputBuffer.remaining() / 4
-            val cleanedMid: FloatArray? = if (useDenoise && denoiser != null && frameCount > 0) {
+            var denoisedL: FloatArray? = null
+            var denoisedR: FloatArray? = null
+            var denoisedMid: FloatArray? = null
+
+            if (useDenoise && denoiser != null && frameCount > 0) {
                 val mark = inputBuffer.position()
                 val t0 = System.nanoTime()
-                val midIn = FloatArray(frameCount) {
-                    val l = inputBuffer.short.toFloat()
-                    val r = inputBuffer.short.toFloat()
-                    ((l + r) * 0.5f) / 32768f
+                if (snap.monoEnabled) {
+                    val midIn = FloatArray(frameCount) {
+                        val l = inputBuffer.short.toFloat()
+                        val r = inputBuffer.short.toFloat()
+                        ((l + r) * 0.5f) / 32768f
+                    }
+                    inputBuffer.position(mark)
+                    denoisedMid = denoiser.process(midIn, inputAudioFormat.sampleRate)
+                } else {
+                    val lIn = FloatArray(frameCount)
+                    val rIn = FloatArray(frameCount)
+                    for (i in 0 until frameCount) {
+                        lIn[i] = inputBuffer.short.toFloat() / 32768f
+                        rIn[i] = inputBuffer.short.toFloat() / 32768f
+                    }
+                    inputBuffer.position(mark)
+                    val pair = denoiser.processStereo(lIn, rIn, inputAudioFormat.sampleRate)
+                    denoisedL = pair.first
+                    denoisedR = pair.second
                 }
-                inputBuffer.position(mark)
-                val res = denoiser.process(midIn, inputAudioFormat.sampleRate)
                 val budgetMs = (frameCount * 1000.0) / inputAudioFormat.sampleRate.coerceAtLeast(8000)
                 val tookMs = (System.nanoTime() - t0) / 1_000_000.0
-                if (tookMs > budgetMs * 0.85) {
+                if (tookMs > budgetMs * 0.90) {
                     slowDenoiseStreak += 1
-                    if (slowDenoiseStreak >= 3) denoiseBypassed = true
+                    if (slowDenoiseStreak >= 5) denoiseBypassed = true
                 } else {
                     slowDenoiseStreak = 0
                 }
-                res
-            } else {
-                null
             }
 
             var idx = 0
@@ -168,10 +182,13 @@ class VibeAudioProcessor : BaseAudioProcessor() {
                 var left = inputBuffer.short.toFloat()
                 var right = inputBuffer.short.toFloat()
 
-                if (cleanedMid != null && idx < cleanedMid.size) {
-                    val d = cleanedMid[idx] * 32768f
+                if (denoisedMid != null && idx < denoisedMid.size) {
+                    val d = denoisedMid[idx] * 32768f
                     left = d
                     right = d
+                } else if (denoisedL != null && denoisedR != null && idx < denoisedL.size && idx < denoisedR.size) {
+                    left = denoisedL[idx] * 32768f
+                    right = denoisedR[idx] * 32768f
                 } else if (snap.monoEnabled) {
                     val mid = (left + right) * 0.5f
                     left = mid

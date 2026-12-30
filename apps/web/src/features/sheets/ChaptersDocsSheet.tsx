@@ -59,12 +59,18 @@ export function ChaptersDocsSheet() {
   const parsedTotal = Math.max(1, Number(totalPages) || 1);
   const clampedPage = Math.min(parsedPage, parsedTotal);
   const pageTargetMs = computePageMatchTimestamp(clampedPage, parsedTotal, totalBookDurationMs);
-  const finishedFiles = currentBook.chapters.slice(0, currentChapterIndex);
+  const activeOrRemainingUrls = new Set(
+    currentBook.chapters.slice(currentChapterIndex).map((c) => c.url).filter(Boolean)
+  );
+  const finishedFiles = currentBook.chapters
+    .slice(0, currentChapterIndex)
+    .filter((f) => !activeOrRemainingUrls.has(f.url));
+  const isSingleFileContainer = new Set(currentBook.chapters.map((c) => c.url)).size <= 1;
   const bmCount = (bookmarksMap[currentBook.bookId] || []).length;
 
   return (
     <div className="flex flex-col gap-3.5">
-      <div className="flex rounded-full bg-[var(--surface-sunken)] p-1">
+      <div className="flex rounded-full bg-[var(--surface-sunken)] p-1" role="tablist" aria-label="Chapters, files, and page match">
         {(
           [
             { id: 'chapters', label: 'Chapters' },
@@ -75,8 +81,10 @@ export function ChaptersDocsSheet() {
           <button
             key={t.id}
             type="button"
+            role="tab"
+            aria-selected={tab === t.id}
             onClick={() => setTab(t.id)}
-            className={`h-8 flex-1 rounded-full text-[12px] font-semibold transition ${
+            className={`min-h-[38px] flex-1 rounded-full text-[12px] font-semibold transition ${
               tab === t.id
                 ? 'bg-[var(--surface-elevated)] text-[var(--ink-primary)] shadow-sm'
                 : 'text-[var(--ink-secondary)]'
@@ -90,11 +98,13 @@ export function ChaptersDocsSheet() {
       {tab === 'chapters' && (
         <div className="flex flex-col gap-1">
           {Boolean(currentBook.chaptersHi?.length && currentBook.chaptersEn?.length) && (
-            <div className="mb-2 flex rounded-full bg-[var(--surface-sunken)] p-1">
+            <div className="mb-2 flex rounded-full bg-[var(--surface-sunken)] p-1" role="tablist" aria-label="Audio language">
               <button
                 type="button"
+                role="tab"
+                aria-selected={currentBook.chapters === currentBook.chaptersHi}
                 onClick={() => switchAudioLanguage('hi')}
-                className={`h-8 flex-1 rounded-full text-[12px] font-semibold transition ${
+                className={`min-h-[38px] flex-1 rounded-full text-[12px] font-semibold transition ${
                   currentBook.chapters === currentBook.chaptersHi
                     ? 'bg-[var(--surface-elevated)] text-[var(--ink-primary)] shadow-sm'
                     : 'text-[var(--ink-secondary)]'
@@ -104,8 +114,10 @@ export function ChaptersDocsSheet() {
               </button>
               <button
                 type="button"
+                role="tab"
+                aria-selected={currentBook.chapters === currentBook.chaptersEn}
                 onClick={() => switchAudioLanguage('en')}
-                className={`h-8 flex-1 rounded-full text-[12px] font-semibold transition ${
+                className={`min-h-[38px] flex-1 rounded-full text-[12px] font-semibold transition ${
                   currentBook.chapters === currentBook.chaptersEn
                     ? 'bg-[var(--surface-elevated)] text-[var(--ink-primary)] shadow-sm'
                     : 'text-[var(--ink-secondary)]'
@@ -118,6 +130,7 @@ export function ChaptersDocsSheet() {
           <div className="va-search-pill mb-2 flex h-10 w-full items-center rounded-full bg-[var(--surface-sunken)] px-4">
             <input
               type="search"
+              aria-label="Find chapter"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Find chapter..."
@@ -133,16 +146,15 @@ export function ChaptersDocsSheet() {
                 const dl = offState?.status === 'downloaded';
                 const dlActive = offState?.status === 'downloading' || offState?.status === 'queued';
                 return (
-                  <button
-                    key={c.index}
-                    type="button"
-                    onClick={() => {
-                      openBook(currentBook, c.index, true);
-                      closeSheet();
-                    }}
-                    className="flex min-h-[48px] items-center justify-between gap-3 px-1 py-2.5 text-left"
-                  >
-                    <div className="flex min-w-0 flex-1 items-center gap-3">
+                  <div key={c.index} className="flex min-h-[50px] items-center gap-2 py-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        openBook(currentBook, c.index, true);
+                        closeSheet();
+                      }}
+                      className="flex min-h-[44px] min-w-0 flex-1 items-center gap-3 px-1 text-left"
+                    >
                       <span className="font-mono-num w-6 shrink-0 text-[11px] font-semibold text-[var(--ink-tertiary)]">
                         {active ? <WaveformBars active={isPlaying} /> : String(c.index + 1).padStart(2, '0')}
                       </span>
@@ -156,45 +168,33 @@ export function ChaptersDocsSheet() {
                           </span>
                         )}
                       </div>
-                    </div>
-                    <div className="flex shrink-0 items-center gap-2">
                       {c.durationMs ? (
-                        <span className="font-mono-num text-[11px] text-[var(--ink-tertiary)]">
+                        <span className="font-mono-num shrink-0 text-[11px] text-[var(--ink-tertiary)]">
                           {formatTimecode(c.durationMs)}
                         </span>
                       ) : null}
-                      {dl ? (
-                        <Check className="h-4 w-4 shrink-0 text-[var(--success)]" aria-label="Downloaded" />
-                      ) : dlActive ? (
-                        <span
-                          aria-label={`Downloading ${offState?.progressPercent ?? 0}%`}
-                          className="inline-flex h-8 min-w-[44px] items-center justify-center gap-1 rounded-full bg-[var(--accent-soft)] px-2 text-[10.5px] font-bold text-[var(--accent)]"
-                        >
-                          <Loader2 className="h-3 w-3 shrink-0 animate-spin" />
-                          <span className="font-mono-num">{offState?.progressPercent ? `${offState.progressPercent}%` : '…'}</span>
-                        </span>
-                      ) : currentBook.sourceKind === 'cloud' && isAndroidNative() ? (
-                        <span
-                          role="button"
-                          tabIndex={0}
-                          aria-label={`Download ${c.name}`}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            downloadChapter(currentBook, c.index);
-                          }}
-                          onKeyDown={(e) => {
-                            if (e.key === 'Enter' || e.key === ' ') {
-                              e.stopPropagation();
-                              downloadChapter(currentBook, c.index);
-                            }
-                          }}
-                          className="flex h-8 w-8 items-center justify-center rounded-full bg-[var(--surface-sunken)] text-[var(--ink-secondary)]"
-                        >
-                          <Download className="h-3.5 w-3.5 shrink-0" />
-                        </span>
-                      ) : null}
-                    </div>
-                  </button>
+                    </button>
+                    {dl ? (
+                      <Check className="mr-2 h-4 w-4 shrink-0 text-[var(--success)]" aria-label="Downloaded" />
+                    ) : dlActive ? (
+                      <span
+                        aria-label={`Downloading ${offState?.progressPercent ?? 0}%`}
+                        className="inline-flex h-10 min-w-[48px] shrink-0 items-center justify-center gap-1 rounded-full bg-[var(--accent-soft)] px-2 text-[10.5px] font-bold text-[var(--accent)]"
+                      >
+                        <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" />
+                        <span className="font-mono-num">{offState?.progressPercent ? `${offState.progressPercent}%` : '…'}</span>
+                      </span>
+                    ) : currentBook.sourceKind === 'cloud' && isAndroidNative() ? (
+                      <button
+                        type="button"
+                        aria-label={`Download ${c.name}`}
+                        onClick={() => downloadChapter(currentBook, c.index)}
+                        className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[var(--surface-sunken)] text-[var(--ink-secondary)] active:scale-95"
+                      >
+                        <Download className="h-4 w-4 shrink-0" />
+                      </button>
+                    ) : null}
+                  </div>
                 );
               })}
           </div>
@@ -224,7 +224,7 @@ export function ChaptersDocsSheet() {
             )}
           </div>
 
-          {currentBook.sourceKind === 'local' && finishedFiles.length > 0 && !deleteConfirmOpen && (
+          {currentBook.sourceKind === 'local' && !isSingleFileContainer && finishedFiles.length > 0 && !deleteConfirmOpen && (
             <button
               type="button"
               onClick={() => setDeleteConfirmOpen(true)}
@@ -232,6 +232,11 @@ export function ChaptersDocsSheet() {
             >
               <Trash2 className="h-4 w-4" /> Delete {finishedFiles.length} Finished Files
             </button>
+          )}
+          {currentBook.sourceKind === 'local' && isSingleFileContainer && currentChapterIndex > 0 && (
+            <p className="rounded-[14px] bg-[var(--surface-sunken)] px-3.5 py-2.5 text-[11.5px] text-[var(--ink-secondary)]">
+              Single-file container detected — delete finished files is disabled to protect remaining chapters.
+            </p>
           )}
 
           {deleteConfirmOpen && (
@@ -265,7 +270,7 @@ export function ChaptersDocsSheet() {
                     );
                     setDeleteConfirmOpen(false);
                   }}
-                  className="h-10 flex-1 rounded-full bg-[var(--danger)] text-[12.5px] font-semibold text-[#FAF6EE]"
+                  className="h-11 flex-1 rounded-full bg-[#B4382A] text-[12.5px] font-semibold text-[#FAF6EE]"
                 >
                   Confirm Delete
                 </button>

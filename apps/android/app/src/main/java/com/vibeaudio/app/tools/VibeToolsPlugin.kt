@@ -1,9 +1,11 @@
 package com.vibeaudio.app.tools
 
+import android.content.ClipData
 import android.content.Intent
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import android.os.StatFs
 import androidx.core.content.FileProvider
 import androidx.work.Constraints
 import androidx.work.Data
@@ -18,6 +20,7 @@ import com.getcapacitor.Plugin
 import com.getcapacitor.PluginCall
 import com.getcapacitor.PluginMethod
 import com.getcapacitor.annotation.CapacitorPlugin
+import com.vibeaudio.app.SafeUriResolver
 import com.vibeaudio.app.ai.OvernightSrtWorker
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -26,20 +29,24 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import java.io.File
 import java.util.Locale
+import java.util.UUID
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * Phase 2 + Phase 3 native power tools bridge:
- * - Audio Clip Export (1–60s .m4a / .opus via `ffmpeg-kit-audio:8.1.7`)
- * - Batch MP3 -> Opus Storage Saver (battery guard + duration verification)
- * - USB / Secondary SAF Incremental Backup (skips unchanged files + backup JSON snapshot)
- * - In-App Tag Editor (`jaudiotagger-android:2.3.14`)
- * - Tokenized LAN/Cast HTTP 206 Range Stream Server (`nanohttpd:2.3.1`)
- * - WorkManager Overnight Full-Chapter `.srt` Pre-Gen (`requiresCharging = true`)
+ * Hardened native power tools bridge:
+ * - Audio Clip Export (`executeWithArguments`, `SafeUriResolver`, `StatFs`, main-thread chooser)
+ * - Single-flight Batch MP3 -> Opus Storage Saver
+ * - Single-flight USB / SAF Incremental Backup
+ * - Safe In-App Tag Editor
+ * - Hardened Tokenized LAN/VLC HTTP 206 Range Stream Server
+ * - WorkManager Overnight `.srt` Batch Pre-Gen
  */
 @CapacitorPlugin(name = "VibeTools")
 class VibeToolsPlugin : Plugin() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val mainHandler = Handler(Looper.getMainLooper())
+    private val opusRunning = AtomicBoolean(false)
+    private val usbRunning = AtomicBoolean(false)
     private lateinit var opusWorker: OpusBatchWorker
     private lateinit var usbWorker: UsbBackupWorker
     private lateinit var tagEditor: AudioTagEditor
@@ -56,15 +63,28 @@ class VibeToolsPlugin : Plugin() {
 
     private fun fmtSec(ms: Long): String = String.format(Locale.US, "%.2f", (ms.coerceAtLeast(0L)) / 1000.0)
 
+    private fun hasFreeSpace(dir: File, minBytes: Long): Boolean {
+        return try {
+            StatFs(dir.absolutePath).availableBytes > minBytes
+        } catch (_: Throwable) {
+            true
+        }
+    }
+
     private fun resolveReadablePath(uriStr: String): Pair<String, File?>? {
         val uri = Uri.parse(uriStr)
         return when (uri.scheme?.lowercase()) {
             "file" -> {
-                val p = uri.path ?: return null
-                if (!File(p).exists()) null else p to null
+                val safe = SafeUriResolver.resolveAllowedLocalFile(context, uriStr) ?: return null
+                safe.absolutePath to null
             }
             "content" -> {
-                val tmp = File(clipsDir(), "in_${System.currentTimeMillis()}.audio")
+                val dir = clipsDir()
+                val estLen = runCatching {
+                    context.contentResolver.openAssetFileDescriptor(uri, "r")?.use { it.length } ?: 0L
+                }.getOrDefault(0L)
+                if (estLen > 0L && !hasFreeSpace(dir, estLen + 8L * 1024 * 1024)) return null
+                val tmp = File(dir, "in_${UUID.randomUUID()}.audio")
                 val copied = try {
                     context.contentResolver.openInputStream(uri)?.use { input ->
                         tmp.outputStream().use { out -> input.copyTo(out) }
@@ -103,26 +123,34 @@ class VibeToolsPlugin : Plugin() {
 
         scope.launch {
             val resolved = resolveReadablePath(fileUri)
-            if (resolved == null) {
-                return@launch call.resolve(
+                ?: return@launch call.resolve(
                     JSObject().put("ok", false).put("reason", "Could not read audio source file.")
                 )
-            }
             val (inputPath, tempInput) = resolved
-            val safeName = "vibeaudio_clip_${System.currentTimeMillis()}.$format"
+            val safeName = "vibeaudio_clip_${UUID.randomUUID()}.$format"
             val outFile = File(clipsDir(), safeName)
 
-            val codecArgs = if (format == "opus") {
-                "-c:a libopus -b:a 64k -vbr on"
+            val args = if (format == "opus") {
+                arrayOf(
+                    "-y", "-protocol_whitelist", "file",
+                    "-ss", fmtSec(startMs), "-t", fmtSec(durationMs),
+                    "-i", inputPath,
+                    "-vn", "-map_metadata", "-1",
+                    "-c:a", "libopus", "-b:a", "64k", "-vbr", "on",
+                    outFile.absolutePath
+                )
             } else {
-                "-c:a aac -b:a 96k -movflags +faststart"
+                arrayOf(
+                    "-y", "-protocol_whitelist", "file",
+                    "-ss", fmtSec(startMs), "-t", fmtSec(durationMs),
+                    "-i", inputPath,
+                    "-vn", "-map_metadata", "-1",
+                    "-c:a", "aac", "-b:a", "96k", "-movflags", "+faststart",
+                    outFile.absolutePath
+                )
             }
 
-            val escapedIn = inputPath.replace("\"", "\\\"")
-            val escapedOut = outFile.absolutePath.replace("\"", "\\\"")
-            val cmd = "-y -ss ${fmtSec(startMs)} -t ${fmtSec(durationMs)} -i \"$escapedIn\" -vn -map_metadata -1 $codecArgs \"$escapedOut\""
-
-            val session = FFmpegKit.execute(cmd)
+            val session = FFmpegKit.executeWithArguments(args)
             tempInput?.delete()
 
             if (!ReturnCode.isSuccess(session.returnCode) || !outFile.exists() || outFile.length() == 0L) {
@@ -138,12 +166,15 @@ class VibeToolsPlugin : Plugin() {
                 val shareIntent = Intent(Intent.ACTION_SEND).apply {
                     type = mime
                     putExtra(Intent.EXTRA_STREAM, shareUri)
+                    clipData = ClipData.newRawUri("", shareUri)
                     addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 }
                 val chooser = Intent.createChooser(shareIntent, "Share audio clip").apply {
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 }
-                context.startActivity(chooser)
+                mainHandler.post {
+                    runCatching { context.startActivity(chooser) }
+                }
             }
 
             call.resolve(
@@ -163,6 +194,9 @@ class VibeToolsPlugin : Plugin() {
         val folderUri = call.getString("folderUri") ?: return call.resolve(
             JSObject().put("ok", false).put("reason", "Pick a local audiobook folder first.")
         )
+        if (!opusRunning.compareAndSet(false, true)) {
+            return call.resolve(JSObject().put("ok", false).put("reason", "An Opus conversion is already running."))
+        }
         val bitrate = call.getInt("bitrateKbps", 32) ?: 32
         val keepOriginals = call.getBoolean("keepOriginals", true) ?: true
         val minBattery = call.getInt("minBatteryPct", 25) ?: 25
@@ -170,25 +204,29 @@ class VibeToolsPlugin : Plugin() {
 
         call.resolve(JSObject().put("ok", true).put("started", true))
         scope.launch {
-            val result = opusWorker.run(folderUri, bitrate, keepOriginals, minBattery, preserveCovers) { idx, total, name, saved, status ->
-                val obj = JSObject().apply {
-                    put("index", idx)
-                    put("total", total)
-                    put("fileName", name)
-                    put("savedBytes", saved)
-                    put("status", status)
+            try {
+                val result = opusWorker.run(folderUri, bitrate, keepOriginals, minBattery, preserveCovers) { idx, total, name, saved, status ->
+                    val obj = JSObject().apply {
+                        put("index", idx)
+                        put("total", total)
+                        put("fileName", name)
+                        put("savedBytes", saved)
+                        put("status", status)
+                    }
+                    mainHandler.post { notifyListeners("opusProgress", obj) }
                 }
-                mainHandler.post { notifyListeners("opusProgress", obj) }
+                val doneObj = JSObject().apply {
+                    put("status", "finished")
+                    put("converted", result.converted)
+                    put("skipped", result.skipped)
+                    put("failed", result.failed)
+                    put("savedBytes", result.savedBytes)
+                    if (result.stoppedReason != null) put("reason", result.stoppedReason)
+                }
+                mainHandler.post { notifyListeners("opusProgress", doneObj) }
+            } finally {
+                opusRunning.set(false)
             }
-            val doneObj = JSObject().apply {
-                put("status", "finished")
-                put("converted", result.converted)
-                put("skipped", result.skipped)
-                put("failed", result.failed)
-                put("savedBytes", result.savedBytes)
-                if (result.stoppedReason != null) put("reason", result.stoppedReason)
-            }
-            mainHandler.post { notifyListeners("opusProgress", doneObj) }
         }
     }
 
@@ -206,29 +244,36 @@ class VibeToolsPlugin : Plugin() {
         val targetUri = call.getString("targetUri") ?: return call.resolve(
             JSObject().put("ok", false).put("reason", "Select a USB/backup destination folder.")
         )
+        if (!usbRunning.compareAndSet(false, true)) {
+            return call.resolve(JSObject().put("ok", false).put("reason", "A USB backup is already running."))
+        }
         val backupJson = call.getString("backupJson")
 
         call.resolve(JSObject().put("ok", true).put("started", true))
         scope.launch {
-            val res = usbWorker.run(rootUri, targetUri, backupJson) { copied, skipped, fileName, bytes ->
-                val obj = JSObject().apply {
-                    put("status", "running")
-                    put("copied", copied)
-                    put("skipped", skipped)
-                    put("fileName", fileName)
-                    put("copiedBytes", bytes)
+            try {
+                val res = usbWorker.run(rootUri, targetUri, backupJson) { copied, skipped, fileName, bytes ->
+                    val obj = JSObject().apply {
+                        put("status", "running")
+                        put("copied", copied)
+                        put("skipped", skipped)
+                        put("fileName", fileName)
+                        put("copiedBytes", bytes)
+                    }
+                    mainHandler.post { notifyListeners("usbBackupProgress", obj) }
                 }
-                mainHandler.post { notifyListeners("usbBackupProgress", obj) }
+                val doneObj = JSObject().apply {
+                    put("status", "finished")
+                    put("copied", res.copied)
+                    put("skipped", res.skipped)
+                    put("failed", res.failed)
+                    put("copiedBytes", res.copiedBytes)
+                    if (res.stoppedReason != null) put("reason", res.stoppedReason)
+                }
+                mainHandler.post { notifyListeners("usbBackupProgress", doneObj) }
+            } finally {
+                usbRunning.set(false)
             }
-            val doneObj = JSObject().apply {
-                put("status", "finished")
-                put("copied", res.copied)
-                put("skipped", res.skipped)
-                put("failed", res.failed)
-                put("copiedBytes", res.copiedBytes)
-                if (res.stoppedReason != null) put("reason", res.stoppedReason)
-            }
-            mainHandler.post { notifyListeners("usbBackupProgress", doneObj) }
         }
     }
 
@@ -269,6 +314,9 @@ class VibeToolsPlugin : Plugin() {
         val fileUri = call.getString("fileUri") ?: return call.resolve(
             JSObject().put("ok", false).put("reason", "Open a local or offline-downloaded chapter to stream over LAN.")
         )
+        if (fileUri.startsWith("file://") && SafeUriResolver.resolveAllowedLocalFile(context, fileUri) == null) {
+            return call.resolve(JSObject().put("ok", false).put("reason", "File path is outside app audiobook storage."))
+        }
         if (!fileUri.startsWith("file://") && !fileUri.startsWith("content://")) {
             return call.resolve(
                 JSObject().put("ok", false).put("reason", "Download chapter offline first to stream locally.")
@@ -276,19 +324,20 @@ class VibeToolsPlugin : Plugin() {
         }
         val mime = call.getString("mimeType") ?: "audio/mpeg"
         stopCastServerInternal()
+        var srv: LocalCastHttpServer? = null
         try {
-            val srv = LocalCastHttpServer(context, fileUri, mime)
-            srv.start(5000, false)
+            srv = LocalCastHttpServer(context, fileUri, mime)
+            srv.start(5000, true)
+            val streamUrl = srv.buildStreamUrl()
+                ?: run {
+                    srv.stop()
+                    return call.resolve(JSObject().put("ok", false).put("reason", "Connect to Wi-Fi LAN first to start local stream."))
+                }
             castServer = srv
-            call.resolve(
-                JSObject()
-                    .put("ok", true)
-                    .put("url", srv.buildStreamUrl())
-            )
+            call.resolve(JSObject().put("ok", true).put("url", streamUrl))
         } catch (e: Throwable) {
-            call.resolve(
-                JSObject().put("ok", false).put("reason", e.message ?: "Could not start LAN stream server")
-            )
+            runCatching { srv?.stop() }
+            call.resolve(JSObject().put("ok", false).put("reason", e.message ?: "Could not start LAN stream server"))
         }
     }
 
@@ -310,7 +359,7 @@ class VibeToolsPlugin : Plugin() {
         val fileUri = call.getString("fileUri") ?: return call.resolve(JSObject().put("ok", false).put("reason", "Local/offline file required."))
         val modelId = call.getString("modelId") ?: "whisper-base-en-hi"
         val lang = call.getString("lang") ?: "auto"
-        val maxSec = call.getInt("maxSec", 900) ?: 900
+        val maxSec = (call.getInt("maxSec", 900) ?: 900).coerceIn(30, 1800)
 
         if (!fileUri.startsWith("file://") && !fileUri.startsWith("content://")) {
             return call.resolve(JSObject().put("ok", false).put("reason", "Download this chapter offline first."))

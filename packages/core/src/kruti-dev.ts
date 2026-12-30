@@ -4,7 +4,7 @@
  * glyphs mapped via the Kruti Dev 010 font instead of Unicode codepoints (`U+0900..097F`).
  */
 
-const KRUTI_MARKERS = [
+const KRUTI_WORD_MARKERS = new Set([
   'vkSj',
   'ugha',
   'esa',
@@ -12,7 +12,7 @@ const KRUTI_MARKERS = [
   'gSa',
   'Fkk',
   'Fkh',
-  'Fk s',
+  'Fks',
   'D;k',
   'v/;k;',
   'ijar',
@@ -21,31 +21,61 @@ const KRUTI_MARKERS = [
   'fy;s',
   'dk',
   'dh',
-  'ds'
-];
+  'ds',
+  'ij',
+  'fd',
+  'rks',
+  'tks',
+  'x;k',
+  ',d',
+  'us',
+  'ls',
+  'gks'
+]);
 
-/** Heuristic check: true when text contains Kruti Dev tokens and virtually zero Unicode Devanagari. */
+/**
+ * Word-boundary heuristic check: avoids false-positives on normal English PDFs
+ * (e.g. `"vodka adhocracy kids"` previously matched substrings `dk`, `dh`, `ds`).
+ */
 export function looksLikeKrutiDev(text: string): boolean {
   if (!text || text.length < 40) return false;
   const devanagariMatches = text.match(/[\u0900-\u097F]/g);
   if (devanagariMatches && devanagariMatches.length > text.length * 0.05) {
     return false;
   }
-  const compact = text.replace(/\s+/g, ' ');
-  let hits = 0;
-  for (const m of KRUTI_MARKERS) {
-    if (compact.includes(m)) hits += 1;
+  const tokens = text.split(/\s+/).filter(Boolean);
+  if (tokens.length < 8) return false;
+  let markerCount = 0;
+  for (const rawTok of tokens) {
+    const clean = rawTok.replace(/^[("'\[.!?]+|[)"'\].!?]+$/g, '');
+    if (KRUTI_WORD_MARKERS.has(clean)) markerCount += 1;
   }
-  return hits >= 3;
+  return markerCount >= 3 && markerCount / tokens.length >= 0.08;
 }
 
-// Ordered multi-char & single-char replacements matching standard Kruti Dev 010 layout
+// Single-pass ordered token map (longest-first prevents `% -> : -> रू` cascade corruption!)
 const REPLACE_PAIRS: ReadonlyArray<readonly [string, string]> = [
-  ['ñ', '॰'],
   ['Q+Z', 'फ़्र'],
-  ['sas', 'से'],
+  ['vkS', 'औ'],
+  ['vks', 'ओ'],
+  ['vk', 'आ'],
+  ['bZ', 'ई'],
+  ['kW', 'ॉ'],
   ['aa', 'ा'],
   ['ZZ', 'र्'],
+  ['sas', 'से'],
+  ['[k', 'ख'],
+  ['?k', 'घ'],
+  ['>k', 'झ'],
+  ['.k', 'ण'],
+  ['Fk', 'थ'],
+  ['/k', 'ध'],
+  ['Hk', 'भ'],
+  ["'k", 'श'],
+  ['"k', 'ष'],
+  ['{k', 'क्ष'],
+  [',s', 'ऐ'],
+  ['ñ', '॰'],
   ['¡', 'ँ'],
   ['¤', 'र्'],
   ['*', '‘'],
@@ -60,7 +90,7 @@ const REPLACE_PAIRS: ReadonlyArray<readonly [string, string]> = [
   ['¯', 'र्'],
   ['±', 'ं'],
   ['²', '़'],
-  ['³', 'र्'],
+  ['³', 'ङ'],
   ['´', '्'],
   ['µ', 'ं'],
   ['¶', 'फ'],
@@ -122,7 +152,6 @@ const REPLACE_PAIRS: ReadonlyArray<readonly [string, string]> = [
   ['î', 'श्र'],
   ['ï', 'द्य'],
   ['ð', 'द्द'],
-  ['ñ', '॰'],
   ['ò', 'द्भ'],
   ['ó', 'द्व'],
   ['ô', 'द्य'],
@@ -137,43 +166,29 @@ const REPLACE_PAIRS: ReadonlyArray<readonly [string, string]> = [
   ['ý', '्र'],
   ['þ', 'ध'],
   ['ÿ', '्य'],
-  ['kW', 'ॉ'],
-  ['vkS', 'औ'],
-  ['vks', 'ओ'],
-  ['vk', 'आ'],
   ['v', 'अ'],
-  ['bZ', 'ई'],
   ['b', 'इ'],
   ['m', 'उ'],
-  ['Å', 'ऊ'],
-  [',s', 'ऐ'],
   [',', 'ए'],
   ['_', 'ऋ'],
   ['d', 'क'],
-  ['[k', 'ख'],
   ['[', 'ख्'],
   ['x', 'ग'],
-  ['?k', 'घ'],
   ['?', 'घ्'],
-  ['³', 'ङ'],
   ['p', 'च'],
   ['N', 'छ'],
   ['t', 'ज'],
-  ['>k', 'झ'],
   ['>', 'झ'],
   ['¥', 'ञ'],
   ['V', 'ट'],
   ['B', 'ठ'],
   ['M', 'ड'],
   ['<', 'ढ'],
-  ['.k', 'ण'],
   ['.', 'ण्'],
   ['r', 'त'],
   ['R', 'त्'],
-  ['Fk', 'थ'],
   ['F', 'थ्'],
   ['n', 'द'],
-  ['/k', 'ध'],
   ['/', 'ध्'],
   ['u', 'न'],
   ['U', 'न्'],
@@ -182,7 +197,6 @@ const REPLACE_PAIRS: ReadonlyArray<readonly [string, string]> = [
   ['Q', 'फ'],
   ['c', 'ब'],
   ['C', 'ब्'],
-  ['Hk', 'भ'],
   ['H', 'भ्'],
   ['e', 'म'],
   ['E', 'म्'],
@@ -192,14 +206,11 @@ const REPLACE_PAIRS: ReadonlyArray<readonly [string, string]> = [
   ['Y', 'ल्'],
   ['o', 'व'],
   ['O', 'व्'],
-  ['\'k', 'श'],
-  ['\'', 'श्'],
-  ['"k', 'ष'],
+  ["'", 'श्'],
   ['"', 'ष्'],
   ['l', 'स'],
   ['L', 'स्'],
   ['g', 'ह'],
-  ['{k', 'क्ष'],
   ['{', 'क्ष्'],
   ['=', 'त्र'],
   ['K', 'ज्ञ'],
@@ -232,42 +243,49 @@ const REPLACE_PAIRS: ReadonlyArray<readonly [string, string]> = [
   ['z', '्र']
 ];
 
+const REPLACE_MAP = new Map<string, string>(REPLACE_PAIRS);
+const REPLACE_TOKEN_RE = new RegExp(
+  REPLACE_PAIRS.map(([k]) => k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|'),
+  'g'
+);
+
 const DEV_CONSONANTS = 'कखगघङचछजझञटठडढणतथदधनपफबभमयरलवशषसहक़ख़ग़ज़ड़ढ़फ़य़';
 const MATRA_SIGNS = 'ािीुूृेैोौॉंँ़्';
 
 /**
- * Converts a Kruti Dev 010 ASCII string into clean Unicode Devanagari.
- * Includes chhoti-i (`f`), reph (`Z`), and nukta reordering passes.
+ * Converts a Kruti Dev 010 ASCII string into clean Unicode Devanagari via a single-pass tokenizer
+ * so punctuation/digit tokens never cascade (fixes `12:30 -> 12रू30`, `10% -> 10रू`, `³`, `Q+Z`, `Ù`).
  */
 export function krutiDevToUnicode(raw: string): string {
   if (!raw) return '';
   let s = raw
-    // Repair common PDF text-extraction intra-word splits before glyphs like `vk Sj` -> `vkSj`, `g S` -> `gS`
-    .replace(/([a-zA-Z])\s+([ksShwqWaZ+¡~])/g, '$1$2')
-    .replace(/([vk])\s+(Sj|ks|k)/g, '$1$2')
-    .replace(/([Ff])\s+([a-zA-Z])/g, '$1$2')
-    .replace(/([M])\s+(ª|M)/g, '$1$2')
+    // Strictly repair known intra-word PDF kerning splits without merging real words
     .replace(/\b(vk)\s+(Sj)\b/g, '$1$2')
-    .replace(/\b(u)\s+(gk|gh)\b/g, '$1$2')
-    .replace(/\b(rk)\s+(s)\b/g, '$1$2')
-    .replace(/\b(n)\s+(s)\b/g, '$1$2')
-    .replace(/\b(F)\s+(k)\b/g, '$1$2')
-    .replace(/\b(g)\s+(S)\b/g, '$1$2');
+    .replace(/\b(u)\s+(gh|gk)\b/g, '$1$2')
+    .replace(/\b(Fk)\s+(s)\b/g, '$1$2')
+    .replace(/\b(g)\s+(S|Sa)\b/g, '$1$2')
+    .replace(/\b(dk)\s+(sb)\s+(Z)\b/g, 'dksbZ')
+    .replace(/([a-zA-Z])\s+([kShwqWaZ+¡~])(?=\s|$|[.,])/g, '$1$2');
 
-  // Protect literal spaces and newlines while mapping characters
-  s = s.replace(/gS/g, 'है').replace(/gSa/g, 'हैं').replace(/vkSj/g, 'और').replace(/ugha/g, 'नहीं');
+  // Preserve numeric times & percentages untouched (`12:30`, `10%`)
+  const protectedTokens: string[] = [];
+  s = s.replace(/\b\d+:\d+\b|\b\d+%/g, (m) => {
+    const idx = protectedTokens.push(m) - 1;
+    return `\uE010${idx}\uE011`;
+  });
 
-  // Mark chhoti-i `f` temporarily so we can place it cleanly after the consonant cluster
+  // High-frequency whole words before single-pass token replacement
+  s = s.replace(/\bgSa\b/g, 'हैं').replace(/\bgS\b/g, 'है').replace(/vkSj/g, 'और').replace(/ugha/g, 'नहीं');
+
+  // Mark chhoti-i `f` and reph `Z` temporarily (after protecting `Q+Z`)
+  s = s.replace(/Q\+Z/g, '\uE003');
   s = s.replace(/f/g, '\uE001');
-  // Mark reph `Z` temporarily
   s = s.replace(/Z/g, '\uE002');
-  // Fix PDF-split `b` + reph -> `ई` (`dk sb Z` -> `कोई`)
   s = s.replace(/b\uE002/g, 'ई');
-  // Mark half-forms that produce trailing halant
-  for (const [from, to] of REPLACE_PAIRS) {
-    if (from.length === 0) continue;
-    s = s.split(from).join(to);
-  }
+
+  // Single-pass token replacement (eliminates `% -> : -> रू` cascade!)
+  s = s.replace(REPLACE_TOKEN_RE, (tok) => REPLACE_MAP.get(tok) ?? tok);
+  s = s.replace(/\uE003/g, 'फ़्र');
 
   // Reorder chhoti-i (`\uE001`) past optional half-consonant cluster + base consonant + nukta
   const chhotiRe = new RegExp(`\\uE001((?:[${DEV_CONSONANTS}]्)*[${DEV_CONSONANTS}]़?)`, 'g');
@@ -288,6 +306,7 @@ export function krutiDevToUnicode(raw: string): string {
     .replace(/आे/g, 'ओ')
     .replace(/आै/g, 'औ')
     .replace(/एे/g, 'ऐ')
+    .replace(/([कखगजडढफ])\u093E\u093C/g, '$1\u093C\u093E')
     .replace(/([कखगजडढफ])\u094D\u093Cा/g, '$1\u093C')
     .replace(/क\u093C/g, 'क़')
     .replace(/ख\u093C/g, 'ख़')
@@ -299,6 +318,9 @@ export function krutiDevToUnicode(raw: string): string {
     .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F]/g, '')
     .replace(/([क-ह]़?)[ \t]+([ािीुूृेैोौॉ])/g, '$1$2')
     .replace(/[ \t]{2,}/g, ' ');
+
+  // Restore protected numeric times/percentages
+  s = s.replace(/\uE010(\d+)\uE011/g, (_, idx) => protectedTokens[Number(idx)] ?? '');
 
   return s.trim();
 }

@@ -45,11 +45,21 @@ class Media3AudioPlugin : Plugin() {
     private var isResumed: Boolean = true
     private val loadRequestSeq = AtomicInteger(0)
     private var pendingLoadRunnable: Runnable? = null
+    private var pendingLoadCall: PluginCall? = null
+    private var pendingEffects: (() -> Unit)? = null
     private var currentErrorMsg: String? = null
 
     private val serviceListener = object : Media3AudioService.ServiceEventListener {
         override fun onStateChanged() {
             mainHandler.post { emitPlaybackState() }
+        }
+
+        override fun onPlaybackReady() {
+            currentErrorMsg = null
+            pendingEffects?.let { fn ->
+                pendingEffects = null
+                mainHandler.post { fn() }
+            }
         }
 
         override fun onChapterEnded() {
@@ -139,7 +149,18 @@ class Media3AudioPlugin : Plugin() {
             val future = MediaController.Builder(context, token).buildAsync()
             controllerFuture = future
             future.addListener({
-                try { controller = future.get() } catch (_: Throwable) {}
+                try {
+                    controller = future.get()
+                    pendingEffects?.let { fn ->
+                        if (Media3AudioService.instance != null) {
+                            pendingEffects = null
+                            fn()
+                        }
+                    }
+                } catch (_: Throwable) {
+                    controller = null
+                    controllerFuture = null
+                }
             }, ContextCompat.getMainExecutor(context))
         }
     }
@@ -160,10 +181,12 @@ class Media3AudioPlugin : Plugin() {
         if (progressTickRunnable != null) return
         val runnable = object : Runnable {
             override fun run() {
-                if (isResumed) {
-                    val p = activePlayer()
-                    if (p != null && p.isPlaying) emitPlaybackState()
+                if (!isResumed) {
+                    progressTickRunnable = null
+                    return
                 }
+                val p = activePlayer()
+                if (p != null && p.isPlaying) emitPlaybackState()
                 mainHandler.postDelayed(this, 750L)
             }
         }
@@ -173,11 +196,16 @@ class Media3AudioPlugin : Plugin() {
 
     override fun handleOnPause() {
         isResumed = false
+        progressTickRunnable?.let { mainHandler.removeCallbacks(it) }
+        progressTickRunnable = null
+        orientationDetector?.setPaused(true)
         super.handleOnPause()
     }
 
     override fun handleOnResume() {
         isResumed = true
+        orientationDetector?.setPaused(false)
+        startProgressLoop()
         emitPlaybackState()
         super.handleOnResume()
     }
@@ -212,62 +240,74 @@ class Media3AudioPlugin : Plugin() {
         val durationMs = call.getLong("durationMs", 0L) ?: 0L
         val startMs = call.getLong("startMs", 0L) ?: 0L
         val autoPlay = call.getBoolean("autoPlay", true) ?: true
-        currentChapterIndex = call.getInt("chapterIndex", 0) ?: 0
-        currentOffsetMs = startOffsetMs
-        currentTrackDurationMs = durationMs
-        currentErrorMsg = null
+        val chapterIndex = call.getInt("chapterIndex", 0) ?: 0
 
         val seq = loadRequestSeq.incrementAndGet()
-        pendingLoadRunnable?.let { mainHandler.removeCallbacks(it) }
+        mainHandler.post {
+            pendingLoadRunnable?.let { mainHandler.removeCallbacks(it) }
+            pendingLoadCall?.resolve(JSObject().put("superseded", true))
+            pendingLoadCall = call
 
-        fun attempt(triesLeft: Int) {
-            if (loadRequestSeq.get() != seq) {
-                call.resolve()
-                return
-            }
-            if (autoPlay) ensureServiceStartedForPlayback() else bindControllerIfNeeded()
-            val p = activePlayer()
-            if (p == null) {
-                if (triesLeft <= 0) {
-                    call.reject("Audio service timed out")
+            fun attempt(triesLeft: Int) {
+                if (loadRequestSeq.get() != seq) {
                     return
                 }
-                val r = Runnable { attempt(triesLeft - 1) }
-                pendingLoadRunnable = r
-                mainHandler.postDelayed(r, 180L)
-                return
-            }
-            Media3AudioService.instance?.let {
-                it.currentBookId = bookId
-                it.currentChapterIndex = currentChapterIndex
-                it.currentOffsetMs = startOffsetMs
-                it.clearPauseTimestamp()
-            }
-            val metaBuilder = MediaMetadata.Builder()
-                .setTitle(title)
-                .setArtist(author)
-                .setAlbumTitle(chapterName)
-            if (coverUrl.startsWith("https://") || coverUrl.startsWith("content://") || coverUrl.startsWith("file://")) {
-                metaBuilder.setArtworkUri(Uri.parse(coverUrl))
-            }
-            val item = MediaItem.Builder()
-                .setUri(Uri.parse(url))
-                .setMediaMetadata(metaBuilder.build())
-                .build()
+                if (autoPlay) ensureServiceStartedForPlayback() else bindControllerIfNeeded()
+                val p = activePlayer()
+                if (p == null) {
+                    if (triesLeft <= 0) {
+                        if (pendingLoadCall === call) pendingLoadCall = null
+                        call.reject("Audio service timed out")
+                        return
+                    }
+                    val r = Runnable { attempt(triesLeft - 1) }
+                    pendingLoadRunnable = r
+                    mainHandler.postDelayed(r, 180L)
+                    return
+                }
+                currentChapterIndex = chapterIndex
+                currentOffsetMs = startOffsetMs
+                currentTrackDurationMs = durationMs
+                currentErrorMsg = null
+                Media3AudioService.instance?.let {
+                    it.currentBookId = bookId
+                    it.currentChapterIndex = chapterIndex
+                    it.currentOffsetMs = startOffsetMs
+                    it.clearPauseTimestamp()
+                    it.resetOutroGuard()
+                }
+                val metaBuilder = MediaMetadata.Builder()
+                    .setTitle(title)
+                    .setArtist(author)
+                    .setAlbumTitle(chapterName)
+                if (coverUrl.startsWith("https://") || coverUrl.startsWith("content://") || coverUrl.startsWith("file://")) {
+                    metaBuilder.setArtworkUri(Uri.parse(coverUrl))
+                }
+                val item = MediaItem.Builder()
+                    .setUri(Uri.parse(url))
+                    .setMediaMetadata(metaBuilder.build())
+                    .build()
 
-            p.setMediaItem(item, (startOffsetMs + startMs).coerceAtLeast(0L))
-            p.prepare()
-            p.playWhenReady = autoPlay
-            emitPlaybackState()
-            call.resolve()
+                p.setMediaItem(item, (startOffsetMs + startMs).coerceAtLeast(0L))
+                p.prepare()
+                p.playWhenReady = autoPlay
+                pendingEffects?.let { fn ->
+                    pendingEffects = null
+                    fn()
+                }
+                emitPlaybackState()
+                if (pendingLoadCall === call) pendingLoadCall = null
+                call.resolve()
+            }
+
+            attempt(20)
         }
-
-        mainHandler.post { attempt(20) }
     }
 
     @PluginMethod
     fun play(call: PluginCall) {
         mainHandler.post {
+            currentErrorMsg = null
             ensureServiceStartedForPlayback()
             val svc = Media3AudioService.instance
             if (svc != null) svc.applySmartResume() else activePlayer()?.play()
@@ -290,8 +330,10 @@ class Media3AudioPlugin : Plugin() {
     fun seekTo(call: PluginCall) {
         val ms = call.getLong("ms", 0L) ?: 0L
         mainHandler.post {
+            currentErrorMsg = null
             Media3AudioService.instance?.let {
                 it.clearPauseTimestamp()
+                it.resetOutroGuard()
                 it.recordHistory("seek")
             }
             activePlayer()?.seekTo((currentOffsetMs + ms).coerceAtLeast(0L))
@@ -371,7 +413,7 @@ class Media3AudioPlugin : Plugin() {
         val headsetMap = call.getObject("headsetMap")
         val sleepSchedule = call.getObject("sleepSchedule")
 
-        mainHandler.post {
+        val applyNow = {
             TactileChimes.enabled = fadeoutChime
             orientationDetector?.let {
                 it.flipToPause = flipToPause
@@ -411,6 +453,22 @@ class Media3AudioPlugin : Plugin() {
                 }
                 svc.player?.skipSilenceEnabled = skipSilence != "off"
             }
+        }
+        mainHandler.post {
+            if (Media3AudioService.instance != null) {
+                pendingEffects = null
+                applyNow()
+            } else {
+                // Buffer effects until cold service finishes starting
+                pendingEffects = { applyNow() }
+                TactileChimes.enabled = fadeoutChime
+                orientationDetector?.let {
+                    it.flipToPause = flipToPause
+                    it.tiltLeftAction = tiltLeft
+                    it.tiltRightAction = tiltRight
+                    it.refreshRegistration()
+                }
+            }
             call.resolve()
         }
     }
@@ -438,7 +496,7 @@ class Media3AudioPlugin : Plugin() {
     @PluginMethod
     fun cancelSleepTimer(call: PluginCall) {
         mainHandler.post {
-            Media3AudioService.instance?.cancelNativeSleepTimer()
+            Media3AudioService.instance?.cancelNativeSleepTimer(fromUser = true)
             call.resolve()
         }
     }
@@ -504,12 +562,6 @@ class Media3AudioPlugin : Plugin() {
     }
 
     @PluginMethod
-    fun setSleepShakeActive(call: PluginCall) {
-        // Shake lifecycle is now managed natively inside Media3AudioService!
-        call.resolve()
-    }
-
-    @PluginMethod
     fun syncLibrarySnapshot(call: PluginCall) {
         val booksJson = call.getString("booksJson", "[]") ?: "[]"
         context.getSharedPreferences(Media3AudioService.AUTO_PREFS, Context.MODE_PRIVATE)
@@ -553,6 +605,9 @@ class Media3AudioPlugin : Plugin() {
     override fun handleOnDestroy() {
         loadRequestSeq.incrementAndGet()
         pendingLoadRunnable?.let { mainHandler.removeCallbacks(it) }
+        pendingLoadCall?.resolve(JSObject().put("cancelled", true))
+        pendingLoadCall = null
+        pendingEffects = null
         progressTickRunnable?.let { mainHandler.removeCallbacks(it) }
         progressTickRunnable = null
         orientationDetector?.release()

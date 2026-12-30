@@ -1,34 +1,70 @@
 package com.vibeaudio.app
 
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
+import android.os.StatFs
+import com.getcapacitor.JSArray
 import com.getcapacitor.JSObject
 import com.getcapacitor.Plugin
 import com.getcapacitor.PluginCall
 import com.getcapacitor.PluginMethod
 import com.getcapacitor.annotation.CapacitorPlugin
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import okhttp3.Call
+import okhttp3.Dns
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
 import java.io.FileOutputStream
+import java.net.Inet4Address
+import java.net.Inet6Address
 import java.net.InetAddress
 import java.net.URI
+import java.net.UnknownHostException
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
 /**
  * Hardened resumable OkHttp chapter downloader storing offline audio in app-private storage.
- * - Rejects path traversal (`..`, `/`, `\`) and verifies canonical path stays inside `filesDir/offline`
- * - Enforces HTTPS + blocks loopback/private/link-local SSRF targets
- * - Applies timeouts, 2 GB max size cap, MIME guard, If-Range resume, and checked file swap
+ * - Custom DNS resolver blocks loopback, private, link-local, ULA (`fc00::/7`), CGNAT (`100.64.0.0/10`),
+ *   IPv4-mapped IPv6, and multicast right at connect time (prevents DNS rebinding TOCTOU)
+ * - Active-download Mutex + cancel API + Content-Range validation + HTTP 416 recovery + StatFs check
+ * - Returns evicted `{bookId, chapterIndex}` entries from `enforceCacheCap()` so Dexie stays synced
  */
 @CapacitorPlugin(name = "VibeDownloader")
 class VibeDownloaderPlugin : Plugin() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val cacheMutex = Mutex()
+    private val activeKeys = ConcurrentHashMap.newKeySet<String>()
+    private val activeCalls = ConcurrentHashMap<String, Call>()
+    private val cancelledKeys = ConcurrentHashMap.newKeySet<String>()
+
+    private val safeDns = object : Dns {
+        override fun lookup(hostname: String): List<InetAddress> {
+            val clean = hostname.trim().trimEnd('.').lowercase()
+            if (clean == "localhost" || clean.endsWith(".local")) {
+                throw UnknownHostException("Local host downloads are blocked")
+            }
+            val resolved = Dns.SYSTEM.lookup(clean)
+            val filtered = resolved.filter { !isDisallowedAddress(it) }
+            if (filtered.isEmpty()) {
+                throw UnknownHostException("Private network download target blocked")
+            }
+            return filtered
+        }
+    }
+
     private val client = OkHttpClient.Builder()
+        .dns(safeDns)
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(45, TimeUnit.SECONDS)
         .callTimeout(30, TimeUnit.MINUTES)
@@ -37,6 +73,39 @@ class VibeDownloaderPlugin : Plugin() {
 
     private val maxDownloadBytes = 2L * 1024L * 1024L * 1024L // 2 GB cap per file
     private val maxRedirects = 5
+
+    private fun isDisallowedAddress(addr: InetAddress): Boolean {
+        if (addr.isLoopbackAddress || addr.isAnyLocalAddress || addr.isLinkLocalAddress ||
+            addr.isSiteLocalAddress || addr.isMulticastAddress
+        ) return true
+        val bytes = addr.address
+        return when (addr) {
+            is Inet4Address -> {
+                val b0 = bytes[0].toInt() and 0xFF
+                val b1 = bytes[1].toInt() and 0xFF
+                // 0.0.0.0/8, 100.64.0.0/10 (CGNAT), 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16, 10.0.0.0/8
+                b0 == 0 || b0 == 10 || b0 == 127 ||
+                    (b0 == 100 && b1 in 64..127) ||
+                    (b0 == 169 && b1 == 254) ||
+                    (b0 == 172 && b1 in 16..31) ||
+                    (b0 == 192 && b1 == 168)
+            }
+            is Inet6Address -> {
+                val b0 = bytes[0].toInt() and 0xFF
+                // fc00::/7 (Unique Local Address)
+                if ((b0 and 0xFE) == 0xFC) return true
+                // ::ffff:a.b.c.d IPv4-mapped IPv6
+                val isV4Mapped = (0 until 10).all { bytes[it] == 0.toByte() } &&
+                    bytes[10] == 0xFF.toByte() && bytes[11] == 0xFF.toByte()
+                if (isV4Mapped) {
+                    val v4 = InetAddress.getByAddress(bytes.copyOfRange(12, 16))
+                    return isDisallowedAddress(v4)
+                }
+                false
+            }
+            else -> true
+        }
+    }
 
     private fun offlineRoot(): File = File(context.filesDir, "offline").apply { mkdirs() }
 
@@ -74,22 +143,22 @@ class VibeDownloaderPlugin : Plugin() {
         if (!parsed.scheme.equals("https", ignoreCase = true)) {
             throw IllegalArgumentException("Only HTTPS downloads are allowed")
         }
-        val host = parsed.host?.lowercase() ?: throw IllegalArgumentException("Missing host")
+        val host = parsed.host?.trim()?.trimEnd('.')?.lowercase() ?: throw IllegalArgumentException("Missing host")
         if (host == "localhost" || host.endsWith(".local")) {
             throw IllegalArgumentException("Local host downloads are blocked")
-        }
-        val addrs = InetAddress.getAllByName(host)
-        for (addr in addrs) {
-            if (addr.isLoopbackAddress || addr.isAnyLocalAddress || addr.isLinkLocalAddress || addr.isSiteLocalAddress || addr.isMulticastAddress) {
-                throw IllegalArgumentException("Private network download target blocked")
-            }
         }
         return rawUrl.trim()
     }
 
-    private fun executeWithSafeRedirects(initialUrl: String, existingBytes: Long, lastModifiedOrEtag: String?): okhttp3.Response {
+    private fun executeWithSafeRedirects(
+        dlKey: String,
+        initialUrl: String,
+        existingBytes: Long,
+        lastModifiedOrEtag: String?
+    ): okhttp3.Response {
         var currentUrl = validateHttpsUrl(initialUrl)
         repeat(maxRedirects + 1) {
+            if (cancelledKeys.contains(dlKey)) throw CancellationException("Cancelled")
             val reqBuilder = Request.Builder().url(currentUrl)
             if (existingBytes > 0L) {
                 reqBuilder.header("Range", "bytes=$existingBytes-")
@@ -97,7 +166,9 @@ class VibeDownloaderPlugin : Plugin() {
                     reqBuilder.header("If-Range", lastModifiedOrEtag)
                 }
             }
-            val resp = client.newCall(reqBuilder.build()).execute()
+            val call = client.newCall(reqBuilder.build())
+            activeCalls[dlKey] = call
+            val resp = call.execute()
             if (resp.code in listOf(301, 302, 303, 307, 308)) {
                 val loc = resp.header("Location")
                 resp.close()
@@ -111,6 +182,20 @@ class VibeDownloaderPlugin : Plugin() {
         throw IllegalStateException("Too many redirects")
     }
 
+    private fun hasFreeSpace(dir: File, neededBytes: Long): Boolean {
+        return try {
+            val st = StatFs(dir.absolutePath)
+            st.availableBytes > neededBytes + 32L * 1024L * 1024L
+        } catch (_: Throwable) {
+            true
+        }
+    }
+
+    private fun matchesChapterIndex(fileName: String, chapterIndex: Int): Boolean {
+        val m = CHAPTER_SUFFIX_REGEX.find(fileName) ?: return false
+        return m.groupValues[1].toIntOrNull() == chapterIndex
+    }
+
     @PluginMethod
     fun enqueueChapter(call: PluginCall) {
         val bookId = call.getString("bookId") ?: return call.reject("Missing bookId")
@@ -122,75 +207,129 @@ class VibeDownloaderPlugin : Plugin() {
         val targetFile = resolveSafeFile(dir, requestedName) ?: return call.reject("Invalid fileName")
         val partFile = File(dir, "${targetFile.name}.part")
         val metaFile = File(dir, "${targetFile.name}.etag")
+        val dlKey = "${dir.name}:$chapterIndex"
 
+        if (!activeKeys.add(dlKey)) {
+            return call.resolve(JSObject().put("ok", true).put("alreadyRunning", true))
+        }
+        cancelledKeys.remove(dlKey)
         call.resolve(JSObject().put("ok", true))
 
         scope.launch {
             emitProgress(bookId, chapterIndex, 0, "downloading", null, null, null)
             try {
-                val existingBytes = if (partFile.exists()) partFile.length() else 0L
-                val savedValidator = if (metaFile.exists()) metaFile.readText().trim().ifEmpty { null } else null
+                var retried416 = false
+                while (true) {
+                    val existingBytes = if (partFile.exists()) partFile.length() else 0L
+                    val savedValidator = if (metaFile.exists()) metaFile.readText().trim().ifEmpty { null } else null
 
-                executeWithSafeRedirects(url, existingBytes, savedValidator).use { resp ->
-                    if (!resp.isSuccessful && resp.code != 206) {
-                        throw IllegalStateException("HTTP ${resp.code}")
-                    }
-                    val contentType = resp.header("Content-Type")?.lowercase().orEmpty()
-                    if (contentType.startsWith("text/html") || contentType.startsWith("application/xhtml")) {
-                        throw IllegalStateException("Server returned HTML instead of audio")
-                    }
-                    val body = resp.body ?: throw IllegalStateException("Empty response body")
-                    val validator = resp.header("ETag") ?: resp.header("Last-Modified")
-                    if (!validator.isNullOrBlank()) {
-                        metaFile.writeText(validator)
-                    }
-
-                    val append = resp.code == 206 && existingBytes > 0L
-                    val contentLen = body.contentLength().coerceAtLeast(0L)
-                    val totalBytes = (if (append) existingBytes else 0L) + contentLen
-                    if (totalBytes > maxDownloadBytes) {
-                        throw IllegalStateException("File exceeds maximum allowed size")
-                    }
-
-                    var written = if (append) existingBytes else 0L
-                    var lastPct = -1
-
-                    body.byteStream().use { input ->
-                        FileOutputStream(partFile, append).use { output ->
-                            val buf = ByteArray(16 * 1024)
-                            while (true) {
-                                val read = input.read(buf)
-                                if (read == -1) break
-                                written += read
-                                if (written > maxDownloadBytes) {
-                                    throw IllegalStateException("Download exceeded size limit")
+                    val finished = executeWithSafeRedirects(dlKey, url, existingBytes, savedValidator).use { resp ->
+                        if (resp.code == 416 && !retried416) {
+                            partFile.delete()
+                            metaFile.delete()
+                            retried416 = true
+                            return@use false
+                        }
+                        if (!resp.isSuccessful && resp.code != 206) {
+                            throw IllegalStateException("HTTP ${resp.code}")
+                        }
+                        val contentType = resp.header("Content-Type")?.lowercase().orEmpty()
+                        if (contentType.startsWith("text/html") || contentType.startsWith("application/xhtml")) {
+                            throw IllegalStateException("Server returned HTML instead of audio")
+                        }
+                        val body = resp.body ?: throw IllegalStateException("Empty response body")
+                        var append = false
+                        if (resp.code == 206 && existingBytes > 0L) {
+                            val cr = resp.header("Content-Range").orEmpty()
+                            if (cr.startsWith("bytes $existingBytes-")) {
+                                append = true
+                            } else {
+                                partFile.delete()
+                                metaFile.delete()
+                                if (!retried416) {
+                                    retried416 = true
+                                    return@use false
                                 }
-                                output.write(buf, 0, read)
-                                if (totalBytes > 0L) {
-                                    val pct = ((written * 100L) / totalBytes).toInt().coerceIn(0, 99)
-                                    if (pct != lastPct && pct % 5 == 0) {
-                                        lastPct = pct
-                                        emitProgress(bookId, chapterIndex, pct, "downloading", null, written, null)
+                                throw IllegalStateException("Invalid Content-Range header")
+                            }
+                        }
+
+                        val validator = resp.header("ETag") ?: resp.header("Last-Modified")
+                        if (!validator.isNullOrBlank()) {
+                            metaFile.writeText(validator)
+                        }
+
+                        val contentLen = body.contentLength().coerceAtLeast(0L)
+                        val totalBytes = (if (append) existingBytes else 0L) + contentLen
+                        if (totalBytes > maxDownloadBytes) {
+                            throw IllegalStateException("File exceeds maximum allowed size")
+                        }
+                        if (!hasFreeSpace(dir, contentLen)) {
+                            throw IllegalStateException("Insufficient storage space")
+                        }
+
+                        var written = if (append) existingBytes else 0L
+                        var lastPct = -1
+
+                        body.byteStream().use { input ->
+                            FileOutputStream(partFile, append).use { output ->
+                                val buf = ByteArray(16 * 1024)
+                                while (true) {
+                                    if (cancelledKeys.contains(dlKey)) throw CancellationException("Cancelled")
+                                    val read = input.read(buf)
+                                    if (read == -1) break
+                                    written += read
+                                    if (written > maxDownloadBytes) {
+                                        throw IllegalStateException("Download exceeded size limit")
+                                    }
+                                    output.write(buf, 0, read)
+                                    if (totalBytes > 0L) {
+                                        val pct = ((written * 100L) / totalBytes).toInt().coerceIn(0, 99)
+                                        if (pct != lastPct && pct % 5 == 0) {
+                                            lastPct = pct
+                                            emitProgress(bookId, chapterIndex, pct, "downloading", null, written, null)
+                                        }
                                     }
                                 }
                             }
                         }
-                    }
 
-                    if (targetFile.exists() && !targetFile.delete()) {
-                        throw IllegalStateException("Could not replace existing file")
+                        cacheMutex.withLock {
+                            if (targetFile.exists() && !targetFile.delete()) {
+                                throw IllegalStateException("Could not replace existing file")
+                            }
+                            if (!partFile.renameTo(targetFile)) {
+                                partFile.copyTo(targetFile, overwrite = true)
+                                partFile.delete()
+                            }
+                            metaFile.delete()
+                        }
+                        emitProgress(bookId, chapterIndex, 100, "downloaded", Uri.fromFile(targetFile).toString(), targetFile.length(), null)
+                        true
                     }
-                    if (!partFile.renameTo(targetFile)) {
-                        partFile.copyTo(targetFile, overwrite = true)
-                        partFile.delete()
-                    }
-                    metaFile.delete()
-                    emitProgress(bookId, chapterIndex, 100, "downloaded", Uri.fromFile(targetFile).toString(), targetFile.length(), null)
+                    if (finished) break
                 }
+            } catch (_: CancellationException) {
+                emitProgress(bookId, chapterIndex, 0, "failed", null, null, "Download cancelled")
             } catch (e: Exception) {
                 emitProgress(bookId, chapterIndex, 0, "failed", null, null, "Download failed: ${e.javaClass.simpleName}")
+            } finally {
+                activeCalls.remove(dlKey)
+                activeKeys.remove(dlKey)
+                cancelledKeys.remove(dlKey)
             }
         }
+    }
+
+    @PluginMethod
+    fun cancelChapterDownload(call: PluginCall) {
+        val bookId = call.getString("bookId") ?: return call.resolve(JSObject().put("ok", false))
+        val chapterIndex = call.getInt("chapterIndex", 0) ?: 0
+        val safeBook = sanitizeSegment(bookId, "") ?: return call.resolve(JSObject().put("ok", false))
+        val dlKey = "$safeBook:$chapterIndex"
+        cancelledKeys.add(dlKey)
+        activeCalls.remove(dlKey)?.cancel()
+        call.resolve(JSObject().put("ok", true))
     }
 
     @PluginMethod
@@ -198,7 +337,7 @@ class VibeDownloaderPlugin : Plugin() {
         val bookId = call.getString("bookId") ?: return call.resolve(JSObject().put("deleted", false))
         val chapterIndex = call.getInt("chapterIndex", 0) ?: 0
         val dir = resolveSafeBookDir(bookId) ?: return call.resolve(JSObject().put("deleted", false))
-        val matched = dir.listFiles()?.filter { it.name.contains("_${chapterIndex}.") } ?: emptyList()
+        val matched = dir.listFiles()?.filter { matchesChapterIndex(it.name, chapterIndex) } ?: emptyList()
         var deleted = false
         matched.forEach { if (it.delete()) deleted = true }
         call.resolve(JSObject().put("deleted", deleted))
@@ -236,41 +375,57 @@ class VibeDownloaderPlugin : Plugin() {
     @PluginMethod
     fun enforceCacheCap(call: PluginCall) {
         val maxBytes = call.getLong("maxBytes", 4L * 1024L * 1024L * 1024L) ?: (4L * 1024L * 1024L * 1024L)
-        val protectBookId = call.getString("protectBookId", "") ?: ""
+        val rawProtectBook = call.getString("protectBookId", "") ?: ""
+        val protectBookDirName = if (rawProtectBook.isNotBlank()) sanitizeSegment(rawProtectBook, "") ?: "" else ""
         val protectChIdx = call.getInt("protectChapterIndex", -1) ?: -1
         scope.launch {
-            val root = offlineRoot()
-            val files = root.walkTopDown()
-                .filter { it.isFile && !it.name.endsWith(".part") && !it.name.endsWith(".etag") }
-                .sortedBy { it.lastModified() }
-                .toList()
-            var total = files.sumOf { it.length() }
-            var evicted = 0
-            var freedBytes = 0L
-            if (total > maxBytes) {
-                for (f in files) {
-                    if (total <= maxBytes) break
-                    val isProtected = protectBookId.isNotEmpty() &&
-                        f.parentFile?.name == protectBookId &&
-                        (protectChIdx < 0 || f.name.contains("_${protectChIdx}."))
-                    if (isProtected) continue
-                    val len = f.length()
-                    if (f.delete()) {
-                        total -= len
-                        freedBytes += len
-                        evicted += 1
+            cacheMutex.withLock {
+                val root = offlineRoot()
+                val files = root.walkTopDown()
+                    .filter { it.isFile && !it.name.endsWith(".part") && !it.name.endsWith(".etag") }
+                    .sortedBy { it.lastModified() }
+                    .toList()
+                var total = files.sumOf { it.length() }
+                var evicted = 0
+                var freedBytes = 0L
+                val evictedItems = JSArray()
+                if (total > maxBytes) {
+                    for (f in files) {
+                        if (total <= maxBytes) break
+                        val dirName = f.parentFile?.name ?: continue
+                        val chIdx = CHAPTER_SUFFIX_REGEX.find(f.name)?.groupValues?.get(1)?.toIntOrNull()
+                        val isActive = chIdx != null && activeKeys.contains("$dirName:$chIdx")
+                        val isProtected = protectBookDirName.isNotEmpty() &&
+                            dirName == protectBookDirName &&
+                            (protectChIdx < 0 || chIdx == protectChIdx)
+                        if (isProtected || isActive) continue
+                        val len = f.length()
+                        if (f.delete()) {
+                            total -= len
+                            freedBytes += len
+                            evicted += 1
+                            if (chIdx != null) {
+                                evictedItems.put(JSObject().apply {
+                                    put("bookIdDir", dirName)
+                                    put("chapterIndex", chIdx)
+                                })
+                            }
+                        }
                     }
                 }
+                call.resolve(JSObject().apply {
+                    put("evictedCount", evicted)
+                    put("freedBytes", freedBytes)
+                    put("usedBytes", total)
+                    put("evictedItems", evictedItems)
+                })
             }
-            call.resolve(JSObject().apply {
-                put("evictedCount", evicted)
-                put("freedBytes", freedBytes)
-                put("usedBytes", total)
-            })
         }
     }
 
     override fun handleOnDestroy() {
+        activeCalls.values.forEach { it.cancel() }
+        activeCalls.clear()
         scope.cancel()
         super.handleOnDestroy()
     }
@@ -293,6 +448,10 @@ class VibeDownloaderPlugin : Plugin() {
             if (sizeBytes != null) put("sizeBytes", sizeBytes)
             if (error != null) put("error", error)
         }
-        notifyListeners("downloadProgress", obj)
+        mainHandler.post { notifyListeners("downloadProgress", obj) }
+    }
+
+    companion object {
+        private val CHAPTER_SUFFIX_REGEX = Regex("_(\\d+)\\.[^.]+$")
     }
 }

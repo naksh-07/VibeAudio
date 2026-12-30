@@ -51,16 +51,18 @@ describe('Phase 3 self-hosted server clients & security guards', () => {
     expect(opds2[0].author).toBe('Munshi Premchand');
     expect(opds2[0].downloadUrl).toBe('https://opds.example.com/audio/godan.m4b');
 
-    if (typeof DOMParser !== 'undefined') {
-      const xml = `<feed><entry><id>e1</id><title>Meditations</title><author><name>Marcus</name></author><link rel="http://opds-spec.org/acquisition" type="audio/mpeg" href="/m.mp3"/></entry></feed>`;
-      const opds1 = parseOpds1Xml(xml, 'https://opds.example.com/feed.xml');
-      expect(opds1[0].title).toBe('Meditations');
-      expect(opds1[0].downloadUrl).toBe('https://opds.example.com/m.mp3');
-    }
+    const xml = `<feed xmlns="http://www.w3.org/2005/Atom"><entry><id>e1</id><title>Meditations</title><author><name>Marcus</name></author><link rel="http://opds-spec.org/acquisition" type="audio/mpeg" href="/m.mp3"/><link rel="http://opds-spec.org/acquisition" type="audio/mpeg" href="javascript:alert(1)"/></entry></feed>`;
+    const opds1 = parseOpds1Xml(xml, 'https://opds.example.com/feed.xml');
+    expect(opds1[0].title).toBe('Meditations');
+    expect(opds1[0].downloadUrl).toBe('https://opds.example.com/m.mp3');
+
+    const nsXml = `<atom:feed xmlns:atom="http://www.w3.org/2005/Atom"><atom:entry><atom:id>e2</atom:id><atom:title>Dune</atom:title><atom:link rel="http://opds-spec.org/acquisition" href="javascript:evil()"/></atom:entry></atom:feed>`;
+    const nsParsed = parseOpds1Xml(nsXml, 'https://opds.example.com/feed.xml');
+    expect(nsParsed[0].title).toBe('Dune');
+    expect(nsParsed[0].downloadUrl).toBeUndefined();
   });
 
-  it('parses WebDAV PROPFIND multistatus XML when DOMParser exists', () => {
-    if (typeof DOMParser === 'undefined') return;
+  it('parses WebDAV PROPFIND multistatus XML under happy-dom', () => {
     const xml = `<D:multistatus xmlns:D="DAV:">
       <D:response><D:href>/books/Dune.m4b</D:href><D:propstat><D:prop><D:getcontentlength>9000</D:getcontentlength></D:prop></D:propstat></D:response>
       <D:response><D:href>/books/Hindi/</D:href><D:propstat><D:prop><D:resourcetype><D:collection/></D:resourcetype></D:prop></D:propstat></D:response>

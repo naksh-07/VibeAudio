@@ -66,10 +66,15 @@ export function NowPlayingView() {
   const pointerActive = useRef(false);
 
   useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setPlayerOpen(false);
+    };
+    window.addEventListener('keydown', onKey);
     return () => {
+      window.removeEventListener('keydown', onKey);
       if (holdTimer.current !== null) window.clearTimeout(holdTimer.current);
     };
-  }, []);
+  }, [setPlayerOpen]);
 
   if (!currentBook) return null;
 
@@ -128,6 +133,9 @@ export function NowPlayingView() {
 
   return (
     <motion.div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Now Playing"
       layoutId="va-player-surface"
       initial={{ opacity: 0.9, y: '18%' }}
       animate={{ opacity: 1, y: 0 }}
@@ -220,12 +228,12 @@ export function NowPlayingView() {
             />
           </motion.div>
 
-          {/* Immersion Ebook Reader Corner Pill (replaces duplicate CC pill) */}
+          {/* Immersion Ebook Reader Corner Pill (sits cleanly outside jacket text) */}
           <button
             type="button"
             onClick={() => setReaderOpen(true)}
             aria-label="Open Immersion Ebook Reader"
-            className="liquid-glass absolute right-2 bottom-2 z-20 inline-flex min-h-[34px] items-center gap-1 rounded-full px-3 text-[11px] font-bold text-[var(--ink-primary)] transition active:scale-95"
+            className="liquid-glass absolute -right-2 -bottom-2.5 z-20 inline-flex min-h-[38px] items-center gap-1 rounded-full px-3.5 text-[11px] font-bold text-[var(--ink-primary)] transition active:scale-95"
           >
             <BookOpen className="h-3.5 w-3.5 shrink-0 text-[var(--accent)]" /> Read
           </button>

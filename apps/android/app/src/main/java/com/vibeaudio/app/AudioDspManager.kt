@@ -23,19 +23,25 @@ class AudioDspManager {
     private var lastVoiceBoost: Boolean = true
 
     @Synchronized
-    fun attachToSession(audioSessionId: Int) {
-        if (audioSessionId == 0 || audioSessionId == attachedSessionId) return
+    fun attachToSession(audioSessionId: Int, force: Boolean = false) {
+        if (audioSessionId == 0) {
+            release()
+            return
+        }
+        if (!force && audioSessionId == attachedSessionId) return
         release()
-        attachedSessionId = audioSessionId
+        var anyAttached = false
         try {
             equalizer = Equalizer(0, audioSessionId).apply { enabled = true }
             applyBands(lastBandsDb)
+            anyAttached = true
         } catch (_: Throwable) {
             equalizer = null
         }
         try {
             loudnessEnhancer = LoudnessEnhancer(audioSessionId).apply { enabled = lastBoostDb > 0.0 }
             applyBoost(lastBoostDb)
+            anyAttached = true
         } catch (_: Throwable) {
             loudnessEnhancer = null
         }
@@ -54,9 +60,23 @@ class AudioDspManager {
                     setLimiterAllChannelsTo(limiter)
                     syncDynamicsStateLocked()
                 }
+                anyAttached = true
             } catch (_: Throwable) {
                 dynamicsProcessing = null
             }
+        }
+        attachedSessionId = if (anyAttached) audioSessionId else 0
+    }
+
+    @Synchronized
+    fun reattachIfNeeded(audioSessionId: Int) {
+        if (audioSessionId == 0) return
+        val needsReattach = attachedSessionId != audioSessionId ||
+            equalizer?.hasControl() == false ||
+            loudnessEnhancer?.hasControl() == false ||
+            (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && dynamicsProcessing?.hasControl() == false)
+        if (needsReattach) {
+            attachToSession(audioSessionId, force = true)
         }
     }
 
@@ -79,31 +99,34 @@ class AudioDspManager {
                 2.5f
             )
             dp.setMbcBandAllChannelsTo(0, mbcBand)
-            // Keep brickwall safety limiter active whenever boost > 0 dB OR Voice Boost 2 is on
-            dp.enabled = lastVoiceBoost || lastBoostDb > 0.0
+            // Keep brickwall safety limiter active whenever boost > 0 dB, Voice Boost 2 is on, OR any EQ band boosts > 0 dB
+            dp.enabled = lastVoiceBoost || lastBoostDb > 0.0 || lastBandsDb.any { it > 0.05 }
         } catch (_: Throwable) {}
     }
 
     @Synchronized
     fun applyBands(bandsDb: List<Double>) {
         lastBandsDb = bandsDb
-        val eq = equalizer ?: return
-        try {
-            val range = eq.bandLevelRange
-            val minMb = range[0].toInt()
-            val maxMb = range[1].toInt()
-            val count = eq.numberOfBands.toInt()
-            val targetFreqsHz = listOf(60, 230, 910, 4000, 14000)
+        val eq = equalizer
+        if (eq != null) {
+            try {
+                val range = eq.bandLevelRange
+                val minMb = range[0].toInt()
+                val maxMb = range[1].toInt()
+                val count = eq.numberOfBands.toInt()
+                val targetFreqsHz = listOf(60, 230, 910, 4000, 14000)
 
-            for (i in 0 until count) {
-                val bandCenterHz = eq.getCenterFreq(i.toShort()) / 1000
-                val closestIdx = targetFreqsHz.indices.minByOrNull { kotlin.math.abs(targetFreqsHz[it] - bandCenterHz) } ?: 0
-                val db = bandsDb.getOrElse(closestIdx) { 0.0 }
-                val mb = (db * 100.0).roundToInt().coerceIn(minMb, maxMb)
-                eq.setBandLevel(i.toShort(), mb.toShort())
-            }
-            eq.enabled = bandsDb.any { kotlin.math.abs(it) > 0.05 }
-        } catch (_: Throwable) {}
+                for (i in 0 until count) {
+                    val bandCenterHz = eq.getCenterFreq(i.toShort()) / 1000
+                    val closestIdx = targetFreqsHz.indices.minByOrNull { kotlin.math.abs(targetFreqsHz[it] - bandCenterHz) } ?: 0
+                    val db = bandsDb.getOrElse(closestIdx) { 0.0 }
+                    val mb = (db * 100.0).roundToInt().coerceIn(minMb, maxMb)
+                    eq.setBandLevel(i.toShort(), mb.toShort())
+                }
+                eq.enabled = bandsDb.any { kotlin.math.abs(it) > 0.05 }
+            } catch (_: Throwable) {}
+        }
+        syncDynamicsStateLocked()
     }
 
     @Synchronized

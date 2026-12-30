@@ -56,16 +56,24 @@ export interface ModelPackRecord {
   updatedAt: string;
 }
 
+export interface LocalBlobRecord {
+  key: string; // `${bookId}:${blobSlot}` (e.g. `cover`, `file:0`)
+  bookId: string;
+  blob: Blob;
+  mimeType?: string;
+}
+
 class VibeAudioDB extends Dexie {
   catalog!: Table<LocalBookRecord, string>;
   localBooks!: Table<LocalBookRecord, string>;
+  localBlobs!: Table<LocalBlobRecord, string>;
   safFolders!: Table<SafFolderEntry, string>;
   progress!: Table<BookProgress, string>;
   bookmarks!: Table<BookmarkItem, string>;
   characters!: Table<CharacterEntry, string>;
   history!: Table<HistoryJumpEntry, string>;
   sessions!: Table<ListeningSession, string>;
-  offlineChapters!: Table<OfflineChapterState, string>;
+  offlineChapters!: Table<OfflineChapterState, [string, number]>;
   settings!: Table<SettingEntry, string>;
   syncQueue!: Table<SyncQueueItem, string>;
   subtitles!: Table<SubtitleTrackRecord, string>;
@@ -101,6 +109,13 @@ class VibeAudioDB extends Dexie {
     this.version(4).stores({
       ebooks: 'id, bookId, lang, format',
       ebookSyncMaps: 'key, bookId, lang'
+    });
+    this.version(5).stores({
+      progress: 'bookId, updatedAt, status, fileFingerprint',
+      localBlobs: 'key, bookId'
+    });
+    this.on('versionchange', () => {
+      this.close();
     });
   }
 }

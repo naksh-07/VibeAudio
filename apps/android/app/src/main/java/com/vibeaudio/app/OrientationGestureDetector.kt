@@ -19,6 +19,7 @@ class OrientationGestureDetector(
     private val accelerometer: Sensor? = sensorManager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
 
     private var active = false
+    private var paused = false
     private var gravX = 0f
     private var gravZ = 9.8f
     private var lastFaceDown = false
@@ -29,13 +30,20 @@ class OrientationGestureDetector(
     @Volatile var tiltLeftAction: String = "none"
     @Volatile var tiltRightAction: String = "none"
 
+    fun setPaused(isPaused: Boolean) {
+        if (paused == isPaused) return
+        paused = isPaused
+        refreshRegistration()
+    }
+
     fun refreshRegistration() {
-        val shouldListen = flipToPause || tiltLeftAction != "none" || tiltRightAction != "none"
+        val shouldListen = !paused && (flipToPause || tiltLeftAction != "none" || tiltRightAction != "none")
         if (shouldListen == active || accelerometer == null) return
         active = shouldListen
         if (shouldListen) {
             gravX = 0f
             gravZ = 9.8f
+            lastFaceDown = false
             tiltLatched = false
             sensorManager.registerListener(this, accelerometer, SensorManager.SENSOR_DELAY_NORMAL)
         } else {

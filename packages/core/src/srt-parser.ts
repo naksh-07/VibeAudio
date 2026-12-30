@@ -20,23 +20,29 @@ function formatSrtTimestamp(ms: number): string {
   return `${String(hrs).padStart(2, '0')}:${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')},${String(millis).padStart(3, '0')}`;
 }
 
+const SRT_TIME_LINE_RE = /^(?:\d+:)?\d{1,2}:\d{1,2}(?:[.,]\d{1,3})?\s*-->\s*(?:\d+:)?\d{1,2}:\d{1,2}(?:[.,]\d{1,3})?/;
+const ALLOWED_HTML_TAG_RE = /<\/?(?:i|b|u|em|strong|font|s|ruby|rt|v|c)(?:\s+[^>]*)?>/gi;
+
 /**
  * Parses UTF-8 `.srt` or `.vtt` subtitle text into sorted `SubtitleCue[]`.
- * Handles BOM (`\ufeff`), CRLF/LF line endings, Devanagari text, and multi-line cues.
+ * Handles BOM (`\ufeff`), CRLF/LF, whitespace-only blank lines, `NOTE`/`STYLE`/`REGION` VTT blocks,
+ * ASS `{\an8}` tags, safe HTML tag stripping, and overlapping cues.
  */
 export function parseSrt(raw: string, lang?: string): SubtitleCue[] {
   if (!raw) return [];
   const normalized = raw.replace(/^\uFEFF/, '').replace(/^WEBVTT[^\n]*\n+/i, '').replace(/\r\n?/g, '\n');
-  const blocks = normalized.split(/\n{2,}/);
+  const blocks = normalized.split(/\n[ \t]*\n+/);
   const cues: SubtitleCue[] = [];
 
   for (const block of blocks) {
-    const lines = block.trim().split('\n');
+    const trimmedBlock = block.trim();
+    if (!trimmedBlock || /^(?:NOTE|STYLE|REGION)\b/i.test(trimmedBlock)) continue;
+    const lines = trimmedBlock.split('\n');
     if (lines.length < 2) continue;
 
     let timeLineIdx = -1;
     for (let i = 0; i < Math.min(2, lines.length); i += 1) {
-      if (lines[i].includes('-->')) {
+      if (SRT_TIME_LINE_RE.test(lines[i].trim())) {
         timeLineIdx = i;
         break;
       }
@@ -51,7 +57,8 @@ export function parseSrt(raw: string, lang?: string): SubtitleCue[] {
     const text = lines
       .slice(timeLineIdx + 1)
       .join('\n')
-      .replace(/<[^>]+>/g, '')
+      .replace(/\{\\[^}]*\}/g, '')
+      .replace(ALLOWED_HTML_TAG_RE, '')
       .trim();
     if (!text) continue;
 
@@ -78,7 +85,7 @@ export function formatSrt(cues: SubtitleCue[]): string {
     .concat(cues.length ? '\r\n' : '');
 }
 
-/** O(log n) binary search returning the active cue index or -1 if between cues. */
+/** O(log n) search returning active cue index (scans back slightly for overlapping cues). */
 export function findActiveCueIndex(cues: SubtitleCue[], positionMs: number): number {
   let lo = 0;
   let hi = cues.length - 1;
@@ -93,8 +100,8 @@ export function findActiveCueIndex(cues: SubtitleCue[], positionMs: number): num
       hi = mid - 1;
     }
   }
-  if (candidate !== -1 && positionMs <= cues[candidate].endMs + 400) {
-    return candidate;
+  for (let i = candidate; i >= 0 && i >= candidate - 4; i -= 1) {
+    if (positionMs <= cues[i].endMs + 400) return i;
   }
   return -1;
 }

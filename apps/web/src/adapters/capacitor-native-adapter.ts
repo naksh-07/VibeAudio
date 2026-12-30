@@ -75,7 +75,6 @@ interface Media3PluginInterface {
   setScrubbingMode(opts: { enabled: boolean }): Promise<void>;
   previewSeek(opts: { deltaMs: number }): Promise<void>;
   setKeepScreenOn(opts: { enabled: boolean }): Promise<void>;
-  setSleepShakeActive(opts: { active: boolean }): Promise<void>;
   setSleepTimer(opts: { minutes: number; endOfChapter: boolean }): Promise<void>;
   extendSleepTimer(opts: { extraMinutes: number }): Promise<void>;
   cancelSleepTimer(): Promise<void>;
@@ -129,10 +128,16 @@ interface DownloadPluginInterface {
     url: string;
     fileName: string;
   }): Promise<{ ok: boolean }>;
+  cancelChapterDownload(opts: { bookId: string; chapterIndex: number }): Promise<{ ok: boolean }>;
   deleteBookFiles(opts: { bookId: string }): Promise<{ deletedCount: number }>;
   deleteChapterFile(opts: { bookId: string; chapterIndex: number }): Promise<{ deleted: boolean }>;
   getStorageStats(): Promise<{ usedBytes: number; fileCount: number }>;
-  enforceCacheCap(opts: { maxBytes: number; protectBookId?: string; protectChapterIndex?: number }): Promise<{ evictedCount: number; freedBytes: number; usedBytes: number }>;
+  enforceCacheCap(opts: { maxBytes: number; protectBookId?: string; protectChapterIndex?: number }): Promise<{
+    evictedCount: number;
+    freedBytes: number;
+    usedBytes: number;
+    evictedItems?: Array<{ bookIdDir: string; chapterIndex: number }>;
+  }>;
   addListener(
     eventName: 'downloadProgress',
     cb: (data: DownloadProgressEvent) => void
@@ -261,6 +266,7 @@ export class NativeMedia3AudioEngine implements AudioEngineAdapter {
   private gestureListeners = new Set<(action: string) => void>();
   private sleepListeners = new Set<(ev: { active: boolean; mode: 'minutes' | 'end_of_chapter'; endsAtMs: number; graceUntilMs: number }) => void>();
   private errorListeners = new Set<(message: string) => void>();
+  private listenerHandles: Array<{ remove: () => Promise<void> }> = [];
   private lastRequestedSpeed = 1.0;
   private bound = false;
 
@@ -268,59 +274,66 @@ export class NativeMedia3AudioEngine implements AudioEngineAdapter {
     if (this.bound) return;
     this.bound = true;
 
-    await Media3Audio.addListener('playbackState', (raw) => {
-      const data = raw as Partial<PlaybackSnapshot>;
-      this.lastSnap = { ...this.lastSnap, ...data };
-      this.snapListeners.forEach((fn) => fn(this.lastSnap));
-    });
-    await Media3Audio.addListener('chapterEnded', () => {
-      this.endListeners.forEach((fn) => fn());
-    });
-    await Media3Audio.addListener('remoteCommand', (raw) => {
-      const cmd = (raw as { command?: string })?.command;
-      if (
-        cmd &&
-        ['play', 'pause', 'next', 'prev', 'seekBack', 'seekForward', 'bookmark', 'toggleSpeed'].includes(cmd)
-      ) {
-        this.cmdListeners.forEach((fn) =>
-          fn(cmd as 'play' | 'pause' | 'next' | 'prev' | 'seekBack' | 'seekForward' | 'bookmark' | 'toggleSpeed')
-        );
-      }
-    });
-    await Media3Audio.addListener('shakeDetected', () => {
-      this.shakeListeners.forEach((fn) => fn());
-    });
-    await Media3Audio.addListener('historyEvent', (raw) => {
-      const ev = raw as Omit<HistoryJumpEntry, 'id'>;
-      if (ev && typeof ev.positionMs === 'number') {
-        this.historyListeners.forEach((fn) => fn(ev));
-      }
-    });
-    await Media3Audio.addListener('autoRewindApplied', (raw) => {
-      const ev = raw as { rewindMs?: number; pauseGapMs?: number };
-      if (ev.rewindMs && ev.rewindMs > 0) {
-        this.autoRewindListeners.forEach((fn) => fn(ev.rewindMs!, ev.pauseGapMs ?? 0));
-      }
-    });
-    await Media3Audio.addListener('gestureTriggered', (raw) => {
-      const action = (raw as { action?: string })?.action;
-      if (action) this.gestureListeners.forEach((fn) => fn(action));
-    });
-    await Media3Audio.addListener('sleepStateChanged', (raw) => {
-      const ev = raw as { active?: boolean; mode?: string; endsAtMs?: number; graceUntilMs?: number };
-      this.sleepListeners.forEach((fn) =>
-        fn({
-          active: Boolean(ev?.active),
-          mode: ev?.mode === 'end_of_chapter' ? 'end_of_chapter' : 'minutes',
-          endsAtMs: ev?.endsAtMs ?? 0,
-          graceUntilMs: ev?.graceUntilMs ?? 0
+    try {
+      const handles = await Promise.all([
+        Media3Audio.addListener('playbackState', (raw) => {
+          const data = raw as Partial<PlaybackSnapshot>;
+          this.lastSnap = { ...this.lastSnap, ...data };
+          this.snapListeners.forEach((fn) => fn(this.lastSnap));
+        }),
+        Media3Audio.addListener('chapterEnded', () => {
+          this.endListeners.forEach((fn) => fn());
+        }),
+        Media3Audio.addListener('remoteCommand', (raw) => {
+          const cmd = (raw as { command?: string })?.command;
+          if (
+            cmd &&
+            ['play', 'pause', 'next', 'prev', 'seekBack', 'seekForward', 'bookmark', 'toggleSpeed'].includes(cmd)
+          ) {
+            this.cmdListeners.forEach((fn) =>
+              fn(cmd as 'play' | 'pause' | 'next' | 'prev' | 'seekBack' | 'seekForward' | 'bookmark' | 'toggleSpeed')
+            );
+          }
+        }),
+        Media3Audio.addListener('shakeDetected', () => {
+          this.shakeListeners.forEach((fn) => fn());
+        }),
+        Media3Audio.addListener('historyEvent', (raw) => {
+          const ev = raw as Omit<HistoryJumpEntry, 'id'>;
+          if (ev && typeof ev.positionMs === 'number') {
+            this.historyListeners.forEach((fn) => fn(ev));
+          }
+        }),
+        Media3Audio.addListener('autoRewindApplied', (raw) => {
+          const ev = raw as { rewindMs?: number; pauseGapMs?: number };
+          if (ev.rewindMs && ev.rewindMs > 0) {
+            this.autoRewindListeners.forEach((fn) => fn(ev.rewindMs!, ev.pauseGapMs ?? 0));
+          }
+        }),
+        Media3Audio.addListener('gestureTriggered', (raw) => {
+          const action = (raw as { action?: string })?.action;
+          if (action) this.gestureListeners.forEach((fn) => fn(action));
+        }),
+        Media3Audio.addListener('sleepStateChanged', (raw) => {
+          const ev = raw as { active?: boolean; mode?: string; endsAtMs?: number; graceUntilMs?: number };
+          this.sleepListeners.forEach((fn) =>
+            fn({
+              active: Boolean(ev?.active),
+              mode: ev?.mode === 'end_of_chapter' ? 'end_of_chapter' : 'minutes',
+              endsAtMs: ev?.endsAtMs ?? 0,
+              graceUntilMs: ev?.graceUntilMs ?? 0
+            })
+          );
+        }),
+        Media3Audio.addListener('playbackError', (raw) => {
+          const msg = (raw as { message?: string })?.message;
+          if (msg) this.errorListeners.forEach((fn) => fn(msg));
         })
-      );
-    });
-    await Media3Audio.addListener('playbackError', (raw) => {
-      const msg = (raw as { message?: string })?.message;
-      if (msg) this.errorListeners.forEach((fn) => fn(msg));
-    });
+      ]);
+      this.listenerHandles = handles;
+    } catch {
+      this.bound = false;
+    }
   }
 
   onSleepStateChanged(
@@ -377,10 +390,6 @@ export class NativeMedia3AudioEngine implements AudioEngineAdapter {
   onGestureTriggered(listener: (action: string) => void): () => void {
     this.gestureListeners.add(listener);
     return () => this.gestureListeners.delete(listener);
-  }
-
-  async setSleepShakeActive(active: boolean) {
-    await Media3Audio.setSleepShakeActive({ active }).catch(() => {});
   }
 
   async setKeepScreenOn(enabled: boolean) {
@@ -516,6 +525,9 @@ export class NativeMedia3AudioEngine implements AudioEngineAdapter {
   }
 
   dispose(): void {
+    this.listenerHandles.forEach((h) => h.remove().catch(() => {}));
+    this.listenerHandles = [];
+    this.bound = false;
     this.snapListeners.clear();
     this.endListeners.clear();
     this.cmdListeners.clear();
@@ -523,6 +535,8 @@ export class NativeMedia3AudioEngine implements AudioEngineAdapter {
     this.historyListeners.clear();
     this.autoRewindListeners.clear();
     this.gestureListeners.clear();
+    this.sleepListeners.clear();
+    this.errorListeners.clear();
   }
 }
 
@@ -704,7 +718,7 @@ export const vibeAiAdapter: VibeAiAdapter = {
   },
   async querySpoilerFreeRag(opts) {
     if (!isAndroidNative()) {
-      return { supported: false, answer: 'SQLite FTS5 search runs natively on Android (browser uses in-memory .srt search).', totalIndexed: 0, hits: [] };
+      return { supported: false, answer: 'Offline SQLite Index search runs natively on Android (browser uses in-memory .srt search).', totalIndexed: 0, hits: [] };
     }
     try {
       return await VibeAi.querySpoilerFreeRag(opts);

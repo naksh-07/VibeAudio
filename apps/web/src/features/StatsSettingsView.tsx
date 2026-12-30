@@ -21,10 +21,13 @@ import {
   buildPortableBackup,
   DEFAULT_SYNC_API_URL,
   getSyncConfig,
+  isValidHttpsOriginUrl,
   restorePortableBackup,
   saveSyncConfig,
   verifySyncPasskey
 } from '../adapters/sync-client.ts';
+import { todayIso } from '../adapters/local-db.ts';
+import { downloadBlob } from '../domain/download-blob.ts';
 import { useVibeStore } from '../stores/useVibeStore.ts';
 
 export function StatsSettingsView() {
@@ -100,6 +103,10 @@ export function StatsSettingsView() {
   const maxMin = Math.max(15, ...weeklyBars.map((b) => b.minutes));
 
   const handlePair = async () => {
+    if (!isValidHttpsOriginUrl(apiUrl)) {
+      showToast('Sync API URL must be a public HTTPS URL');
+      return;
+    }
     setVerifying(true);
     const ok = await verifySyncPasskey(apiUrl, passkey);
     setVerifying(false);
@@ -113,24 +120,23 @@ export function StatsSettingsView() {
   };
 
   const handleExport = async () => {
-    const payload = await buildPortableBackup();
-    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `vibeaudio-backup-${new Date().toISOString().slice(0, 10)}.json`;
-    a.click();
-    URL.revokeObjectURL(url);
-    showToast('Backup JSON exported');
+    try {
+      const payload = await buildPortableBackup();
+      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+      downloadBlob(blob, `vibeaudio-backup-${todayIso()}.json`);
+      showToast('Backup JSON exported');
+    } catch {
+      showToast('Could not export backup JSON');
+    }
   };
 
   const handleImport = async (file: File) => {
     try {
       const text = await file.text();
       const parsed = JSON.parse(text) as BackupPayload;
-      await restorePortableBackup(parsed);
+      await restorePortableBackup(parsed, 'merge');
       await reloadFromDb();
-      showToast('Backup restored');
+      showToast('Backup restored & merged');
     } catch {
       showToast('Invalid backup JSON file');
     }
@@ -275,10 +281,10 @@ export function StatsSettingsView() {
         </div>
         <div className="flex items-center justify-between border-t border-[var(--hairline)] pt-3">
           <div>
-            <p className="text-[13px] font-semibold text-[var(--ink-primary)]">Ambient Glow &amp; Blur</p>
+            <p className="text-[13px] font-semibold text-[var(--ink-primary)]">Ambient Glow &amp; Shadows</p>
             <p className="text-[11.5px] text-[var(--ink-secondary)]">Turn off for crisp low-power AMOLED</p>
           </div>
-          <VibeToggle checked={blurEnabled} onChange={setBlurEnabled} label="Toggle ambient glow and blur" />
+          <VibeToggle checked={blurEnabled} onChange={setBlurEnabled} label="Toggle ambient glow and shadows" />
         </div>
       </section>
 
@@ -390,8 +396,8 @@ export function StatsSettingsView() {
           <span className="flex items-center gap-3">
             <Wrench className="h-4.5 w-4.5 text-[var(--accent)]" />
             <span>
-              <span className="block text-[14px] font-semibold text-[var(--ink-primary)]">MP3 → Opus 32k Converter</span>
-              <span className="block text-[11px] text-[var(--ink-secondary)]">Batch shrink audiobooks with libopus 32k</span>
+              <span className="block text-[14px] font-semibold text-[var(--ink-primary)]">MP3 → Opus Converter</span>
+              <span className="block text-[11px] text-[var(--ink-secondary)]">Batch shrink audiobooks with 24–48 kbps libopus</span>
             </span>
           </span>
           <ChevronRight className="h-4 w-4 text-[var(--ink-tertiary)]" />

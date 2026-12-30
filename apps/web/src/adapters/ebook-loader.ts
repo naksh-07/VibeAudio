@@ -14,8 +14,21 @@ import {
 export interface ParsedSmilPar {
   src: string;
   fragmentId: string;
+  audioSrc?: string;
   startMs: number;
   endMs: number;
+}
+
+const MAX_ZIP_ENTRIES = 500;
+const MAX_ZIP_ENTRY_BYTES = 5 * 1024 * 1024;
+const MAX_ZIP_TOTAL_BYTES = 40 * 1024 * 1024;
+
+function safeDecode(raw: string): string {
+  try {
+    return decodeURIComponent(raw);
+  } catch {
+    return raw;
+  }
 }
 
 /**
@@ -50,7 +63,7 @@ export function parseSmilClockMs(raw: string | null | undefined): number | null 
   return Math.round(val * 1000);
 }
 
-/** Parses EPUB3 `.smil` Media Overlay XML into `<par>` text/audio time ranges. */
+/** Parses EPUB3 `.smil` Media Overlay XML into `<par>` text/audio time ranges (preserving `audioSrc` & path). */
 export function parseSmilXml(smilXml: string): ParsedSmilPar[] {
   if (!smilXml?.trim()) return [];
   const doc = new DOMParser().parseFromString(smilXml, 'application/xml');
@@ -66,16 +79,24 @@ export function parseSmilXml(smilXml: string): ParsedSmilPar[] {
     const endMs = parseSmilClockMs(audioEl?.getAttribute('clipEnd'));
     if (!rawSrc || startMs === null || endMs === null || endMs < startMs) continue;
     const hashIdx = rawSrc.indexOf('#');
-    const src = (hashIdx >= 0 ? rawSrc.slice(0, hashIdx) : rawSrc).split('/').pop() || rawSrc;
+    const filePart = hashIdx >= 0 ? rawSrc.slice(0, hashIdx) : rawSrc;
     const fragmentId = hashIdx >= 0 ? rawSrc.slice(hashIdx + 1) : '';
     if (!fragmentId) continue;
-    out.push({ src: decodeURIComponent(src), fragmentId: decodeURIComponent(fragmentId), startMs, endMs });
+    const audioSrc = audioEl?.getAttribute('src')?.trim() || undefined;
+    out.push({
+      src: safeDecode(filePart).replace(/^\/+/, ''),
+      fragmentId: safeDecode(fragmentId),
+      audioSrc: audioSrc ? safeDecode(audioSrc) : undefined,
+      startMs,
+      endMs
+    });
   }
   return out;
 }
 
 function resolveZipPath(baseDir: string, relativeHref: string): string {
-  const combined = `${baseDir}${decodeURIComponent(relativeHref)}`.replace(/\\/g, '/');
+  const decoded = safeDecode(relativeHref).replace(/\\/g, '/').replace(/^\/+/, '');
+  const combined = relativeHref.startsWith('/') ? decoded : `${baseDir}${decoded}`;
   const parts: string[] = [];
   for (const seg of combined.split('/')) {
     if (!seg || seg === '.') continue;
@@ -85,11 +106,39 @@ function resolveZipPath(baseDir: string, relativeHref: string): string {
   return parts.join('/');
 }
 
+async function readZipTextSafe(
+  entry: { async: (type: 'uint8array') => Promise<Uint8Array> },
+  tracker: { totalBytes: number }
+): Promise<string> {
+  const bytes = await entry.async('uint8array');
+  if (bytes.byteLength > MAX_ZIP_ENTRY_BYTES) {
+    throw new Error('EPUB entry exceeds 5 MB safety cap');
+  }
+  tracker.totalBytes += bytes.byteLength;
+  if (tracker.totalBytes > MAX_ZIP_TOTAL_BYTES) {
+    throw new Error('EPUB uncompressed content exceeds 40 MB safety cap');
+  }
+  return new TextDecoder('utf-8', { fatal: false }).decode(bytes);
+}
+
+function extractReadableHtmlText(html: string): { heading: string; text: string; doc: Document } {
+  const xdoc = new DOMParser().parseFromString(html, 'text/html');
+  const heading = xdoc.querySelector('h1,h2,h3')?.textContent?.trim() || '';
+  if (xdoc.body) {
+    xdoc.body.querySelectorAll('script,style,noscript,svg,iframe,object,embed').forEach((n) => n.remove());
+    xdoc.body.querySelectorAll('p,div,h1,h2,h3,h4,h5,h6,li,br,blockquote').forEach((el) => {
+      el.appendChild(xdoc.createTextNode('\n'));
+    });
+  }
+  const text = (xdoc.body?.textContent || '').replace(/[ \t]+/g, ' ').replace(/\n{2,}/g, '\n').trim();
+  return { heading, text, doc: xdoc };
+}
+
 /**
  * Lazy-loaded ebook importer supporting:
  *  - Pre-built `.ebook.json` bundles (instant!)
- *  - Unicode & legacy Kruti Dev 010 `.pdf` (via `pdfjs-dist`, auto-converted to crisp Devanagari Unicode)
- *  - `.epub` (via `jszip` OPF spine + XHTML extraction + real EPUB3 `.smil` Media Overlays!)
+ *  - Unicode & legacy Kruti Dev 010 `.pdf` (via `pdfjs-dist` with bundled offline cmaps/standard_fonts)
+ *  - `.epub` (via `jszip` with zip-bomb caps + XHTML block separation + full-path EPUB3 `.smil`)
  *  - `.sync.json` timestamp alignment sidecars
  */
 export async function importEbookBundle(
@@ -122,13 +171,28 @@ export async function importEbookBundle(
   if (lower.endsWith('.epub')) {
     const JSZip = (await import('jszip')).default;
     const zip = await JSZip.loadAsync(await file.arrayBuffer());
-    const containerXml = await zip.file('META-INF/container.xml')?.async('text');
+    const entryNames = Object.keys(zip.files);
+    if (entryNames.length > MAX_ZIP_ENTRIES) {
+      throw new Error(`EPUB has too many archive entries (>${MAX_ZIP_ENTRIES})`);
+    }
+    const tracker = { totalBytes: 0 };
+
+    const containerEntry = zip.file('META-INF/container.xml');
+    const containerXml = containerEntry ? await readZipTextSafe(containerEntry, tracker) : '';
     let opfPath = 'OEBPS/content.opf';
     if (containerXml) {
-      const m = /full-path="([^"]+)"/i.exec(containerXml);
-      if (m) opfPath = m[1];
+      const cDoc = new DOMParser().parseFromString(containerXml, 'application/xml');
+      if (!cDoc.querySelector('parsererror')) {
+        const rootfile = Array.from(cDoc.getElementsByTagName('*')).find((el) => el.localName === 'rootfile');
+        const fp = rootfile?.getAttribute('full-path')?.trim();
+        if (fp) opfPath = fp.replace(/^\/+/, '');
+      } else {
+        const m = /full-path=["']([^"']+)["']/i.exec(containerXml);
+        if (m) opfPath = m[1].replace(/^\/+/, '');
+      }
     }
-    const opfXml = (await zip.file(opfPath)?.async('text')) || '';
+    const opfEntry = zip.file(opfPath);
+    const opfXml = opfEntry ? await readZipTextSafe(opfEntry, tracker) : '';
     const opfDir = opfPath.includes('/') ? opfPath.slice(0, opfPath.lastIndexOf('/') + 1) : '';
     const doc = new DOMParser().parseFromString(opfXml, 'application/xml');
     const title = doc.getElementsByTagNameNS('*', 'title')[0]?.textContent?.trim() || fallbackTitle;
@@ -137,7 +201,8 @@ export async function importEbookBundle(
     const lang: EbookLang = preferredLang || (langRaw.startsWith('hi') ? 'hi' : 'en');
 
     const manifest = new Map<string, { href: string; mediaType: string; overlayId?: string }>();
-    const smilByFile = new Map<string, ParsedSmilPar[]>();
+    const smilByPath = new Map<string, ParsedSmilPar[]>();
+    const smilByBase = new Map<string, ParsedSmilPar[]>();
     Array.from(doc.getElementsByTagNameNS('*', 'item')).forEach((it) => {
       const id = it.getAttribute('id');
       const href = it.getAttribute('href');
@@ -150,16 +215,23 @@ export async function importEbookBundle(
       }
     });
 
-    // Pre-parse every SMIL media overlay listed in the manifest (fallback index by XHTML basename)
     for (const item of manifest.values()) {
       if (item.mediaType.includes('smil') || item.href.toLowerCase().endsWith('.smil')) {
-        const smilEntry = zip.file(resolveZipPath(opfDir, item.href));
+        const smilFullPath = resolveZipPath(opfDir, item.href);
+        const smilEntry = zip.file(smilFullPath);
         if (!smilEntry) continue;
-        const pars = parseSmilXml(await smilEntry.async('text'));
+        const smilDir = smilFullPath.includes('/') ? smilFullPath.slice(0, smilFullPath.lastIndexOf('/') + 1) : '';
+        const pars = parseSmilXml(await readZipTextSafe(smilEntry, tracker));
         for (const p of pars) {
-          const list = smilByFile.get(p.src) || [];
-          list.push(p);
-          smilByFile.set(p.src, list);
+          const resolvedSrc = resolveZipPath(smilDir, p.src);
+          const listPath = smilByPath.get(resolvedSrc) || [];
+          listPath.push(p);
+          smilByPath.set(resolvedSrc, listPath);
+
+          const base = resolvedSrc.split('/').pop() || resolvedSrc;
+          const listBase = smilByBase.get(base) || [];
+          listBase.push(p);
+          smilByBase.set(base, listBase);
         }
       }
     }
@@ -176,25 +248,22 @@ export async function importEbookBundle(
       const entryPath = resolveZipPath(opfDir, item.href);
       const entry = zip.file(entryPath);
       if (!entry) continue;
-      const html = await entry.async('text');
-      const xdoc = new DOMParser().parseFromString(html, 'text/html');
-      const text = (xdoc.body?.innerText || xdoc.body?.textContent || '').trim();
+      const html = await readZipTextSafe(entry, tracker);
+      const { heading: rawHeading, text, doc: xdoc } = extractReadableHtmlText(html);
       if (text.length < 80) continue;
-      const heading = xdoc.querySelector('h1,h2,h3')?.textContent?.trim() || `Chapter ${chNum}`;
+      const heading = rawHeading || `Chapter ${chNum}`;
       const matched = matchChapterNumber(heading) ?? chNum;
 
-      // Resolve SMIL overlay either via explicit manifest `media-overlay` id or filename index
       let chapterPars: ParsedSmilPar[] = [];
       if (item.overlayId) {
         const ovItem = manifest.get(item.overlayId);
         if (ovItem) {
           const smilEntry = zip.file(resolveZipPath(opfDir, ovItem.href));
-          if (smilEntry) chapterPars = parseSmilXml(await smilEntry.async('text'));
+          if (smilEntry) chapterPars = parseSmilXml(await readZipTextSafe(smilEntry, tracker));
         }
       }
       if (chapterPars.length === 0) {
-        const xhtmlBase = decodeURIComponent(item.href).split('/').pop() || item.href;
-        chapterPars = smilByFile.get(xhtmlBase) || [];
+        chapterPars = smilByPath.get(entryPath) || smilByBase.get(entryPath.split('/').pop() || entryPath) || [];
       }
 
       if (chapterPars.length > 0) {
@@ -255,12 +324,17 @@ export async function importEbookBundle(
 
   if (lower.endsWith('.pdf')) {
     const pdfjs = await import('pdfjs-dist');
-    // Disable external CDN worker fetch inside offline WebView (safe main-thread parse fallback)
     pdfjs.GlobalWorkerOptions.workerSrc = new URL(
       'pdfjs-dist/build/pdf.worker.min.mjs',
       import.meta.url
     ).toString();
-    const pdf = await pdfjs.getDocument({ data: new Uint8Array(await file.arrayBuffer()) }).promise;
+    const pdf = await pdfjs.getDocument({
+      data: new Uint8Array(await file.arrayBuffer()),
+      isEvalSupported: false,
+      cMapUrl: './pdfjs/cmaps/',
+      cMapPacked: true,
+      standardFontDataUrl: './pdfjs/standard_fonts/'
+    } as Parameters<typeof pdfjs.getDocument>[0]).promise;
     const rawPages: Array<{ pageNum: number; text: string }> = [];
     for (let i = 1; i <= pdf.numPages; i += 1) {
       const page = await pdf.getPage(i);
@@ -288,7 +362,8 @@ export async function importEbookBundle(
         current = { chapterNum: detectedNum, title: lang === 'hi' ? `अध्याय ${detectedNum}` : `Chapter ${detectedNum}`, sentences: [] };
       }
       if (!current) {
-        current = { chapterNum: 1, title: lang === 'hi' ? 'अध्याय 1' : 'Chapter 1', sentences: [] };
+        // Front matter before Chapter 1 lives in chapterNum 0 so Chapter 1 doesn't shift to Chapter 2
+        current = { chapterNum: 0, title: lang === 'hi' ? 'परिचय / प्रस्तावना' : 'Front Matter', sentences: [] };
       }
       current.sentences.push(...splitIntoSentences(cleanText, current.chapterNum, p.pageNum, `pdf_${lang}`));
     }
@@ -311,17 +386,6 @@ export async function importEbookBundle(
   }
 
   throw new Error('Unsupported ebook format (use .epub, .pdf, or .ebook.json)');
-}
-
-export async function importEbookFile(
-  file: File,
-  bookId: string,
-  fallbackTitle: string,
-  fallbackAuthor: string,
-  preferredLang?: EbookLang
-): Promise<EbookDocument> {
-  const { doc } = await importEbookBundle(file, bookId, fallbackTitle, fallbackAuthor, preferredLang);
-  return doc;
 }
 
 export async function importSyncMapFile(file: File, bookId: string, lang: EbookLang): Promise<EbookSyncMap> {

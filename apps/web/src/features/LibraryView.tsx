@@ -22,6 +22,8 @@ const STATUS_TABS: Array<{ id: StatusFilter; label: string }> = [
 export function LibraryView() {
   const catalog = useVibeStore((s) => s.catalog);
   const catalogLoading = useVibeStore((s) => s.catalogLoading);
+  const catalogError = useVibeStore((s) => s.catalogError);
+  const refreshCatalog = useVibeStore((s) => s.refreshCatalog);
   const localBooks = useVibeStore((s) => s.localBooks);
   const progressMap = useVibeStore((s) => s.progressMap);
   const offlineMap = useVibeStore((s) => s.offlineMap);
@@ -254,6 +256,18 @@ export function LibraryView() {
 
       {catalogLoading && sourceTab === 'cloud' && !catalog.length ? (
         <div className="py-16 text-center text-[14px] text-[var(--ink-secondary)]">Loading shelf...</div>
+      ) : catalogError && sourceTab === 'cloud' && !catalog.length ? (
+        <div className="paper-card flex flex-col items-center gap-3 rounded-[22px] px-5 py-10 text-center">
+          <p className="font-display text-[19px] font-medium text-[var(--ink-primary)]">Couldn&apos;t load cloud shelf</p>
+          <p className="max-w-[260px] text-[12.5px] text-[var(--ink-secondary)]">{catalogError}</p>
+          <button
+            type="button"
+            onClick={() => refreshCatalog(true)}
+            className="min-h-[44px] rounded-full bg-[var(--accent)] px-5 text-[12.5px] font-semibold text-[var(--accent-ink)]"
+          >
+            Retry
+          </button>
+        </div>
       ) : filtered.length === 0 ? (
         <div className="paper-card flex flex-col items-center gap-3 rounded-[22px] px-5 py-12 text-center">
           <p className="font-display text-[19px] font-medium text-[var(--ink-primary)]">
@@ -290,7 +304,7 @@ export function LibraryView() {
                 type="button"
                 onClick={() => setMenuBook(b)}
                 aria-label={`Options for ${b.title}`}
-                className="mt-0.5 -ml-1 flex h-8 w-8 items-center justify-center rounded-full text-[var(--ink-tertiary)] transition active:bg-[var(--surface-sunken)]"
+                className="mt-0.5 -ml-1 flex h-11 w-11 items-center justify-center rounded-full text-[var(--ink-tertiary)] transition active:bg-[var(--surface-sunken)]"
               >
                 <MoreVertical className="h-4 w-4 shrink-0" />
               </button>

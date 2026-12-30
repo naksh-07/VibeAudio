@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { formatTimecode } from '@vibeaudio/core';
 import { FileDown, Import, Trash2 } from 'lucide-react';
 import { VibeSelect } from '../../components/VibeSelect.tsx';
+import { downloadBlob } from '../../domain/download-blob.ts';
 import { useVibeStore } from '../../stores/useVibeStore.ts';
 
 export function CharactersSheet() {
@@ -47,12 +48,7 @@ export function CharactersSheet() {
     }
     const xml = await exportSabpXmlForBook(currentBook.bookId, 'characters');
     const blob = new Blob([xml], { type: 'application/xml' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = 'characters.sabp.xml';
-    a.click();
-    URL.revokeObjectURL(url);
+    downloadBlob(blob, 'characters.sabp.xml');
     showToast('Exported characters.sabp.xml');
   };
 
@@ -61,18 +57,20 @@ export function CharactersSheet() {
       <div className="flex flex-col gap-2 rounded-[18px] bg-[var(--surface-sunken)] p-3">
         <input
           type="text"
+          aria-label="Character name"
           value={charName}
           onChange={(e) => setCharName(e.target.value)}
           placeholder="Character name..."
-          className="h-9 rounded-full bg-[var(--surface-elevated)] px-3.5 text-[13px] text-[var(--ink-primary)] focus:outline-none"
+          className="h-10 rounded-full bg-[var(--surface-elevated)] px-3.5 text-[13px] text-[var(--ink-primary)] focus:outline-none"
         />
         <div className="flex gap-2">
           <input
             type="text"
+            aria-label="Character role or reminder"
             value={charNote}
             onChange={(e) => setCharNote(e.target.value)}
             placeholder="Role or reminder..."
-            className="h-9 min-w-0 flex-1 rounded-full bg-[var(--surface-elevated)] px-3.5 text-[13px] text-[var(--ink-primary)] focus:outline-none"
+            className="h-10 min-w-0 flex-1 rounded-full bg-[var(--surface-elevated)] px-3.5 text-[13px] text-[var(--ink-primary)] focus:outline-none"
           />
           <button
             type="button"

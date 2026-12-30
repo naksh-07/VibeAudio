@@ -5,15 +5,15 @@ import { FloatingTabBar } from './components/FloatingTabBar.tsx';
 import { GrainOverlay } from './components/GrainOverlay.tsx';
 import { MiniPlayerDock } from './components/MiniPlayerDock.tsx';
 import { isAndroidNative } from './adapters/capacitor-native-adapter.ts';
-import { DriveModeView } from './features/DriveModeView.tsx';
 import { HomeView } from './features/HomeView.tsx';
-import { LibraryView } from './features/LibraryView.tsx';
-import { NotesView } from './features/NotesView.tsx';
-import { NowPlayingView } from './features/NowPlayingView.tsx';
-import { PlayerSheets } from './features/PlayerSheets.tsx';
-import { StatsSettingsView } from './features/StatsSettingsView.tsx';
 import { useVibeStore } from './stores/useVibeStore.ts';
 
+const LibraryView = lazy(() => import('./features/LibraryView.tsx').then((m) => ({ default: m.LibraryView })));
+const NotesView = lazy(() => import('./features/NotesView.tsx').then((m) => ({ default: m.NotesView })));
+const StatsSettingsView = lazy(() => import('./features/StatsSettingsView.tsx').then((m) => ({ default: m.StatsSettingsView })));
+const NowPlayingView = lazy(() => import('./features/NowPlayingView.tsx').then((m) => ({ default: m.NowPlayingView })));
+const PlayerSheets = lazy(() => import('./features/PlayerSheets.tsx').then((m) => ({ default: m.PlayerSheets })));
+const DriveModeView = lazy(() => import('./features/DriveModeView.tsx').then((m) => ({ default: m.DriveModeView })));
 const ImmersionReaderView = lazy(() => import('./features/ImmersionReaderView.tsx'));
 
 class VibeErrorBoundary extends Component<{ children: ReactNode }, { hasError: boolean; message: string }> {
@@ -104,19 +104,26 @@ export function App() {
             />
           )}
 
-          <main className="relative z-10">
+          {/* No stacking context z-index on <main> so LibraryView fixed menus escape dock/tab bar cleanly */}
+          <main className="relative">
             <div className={activeTab === 'listen' ? '' : 'hidden'}>
               <HomeView />
             </div>
-            <div className={activeTab === 'library' ? '' : 'hidden'}>
-              <LibraryView />
-            </div>
-            <div className={activeTab === 'notes' ? '' : 'hidden'}>
-              <NotesView />
-            </div>
-            <div className={activeTab === 'you' ? '' : 'hidden'}>
-              <StatsSettingsView />
-            </div>
+            {activeTab === 'library' && (
+              <Suspense fallback={null}>
+                <LibraryView />
+              </Suspense>
+            )}
+            {activeTab === 'notes' && (
+              <Suspense fallback={null}>
+                <NotesView />
+              </Suspense>
+            )}
+            {activeTab === 'you' && (
+              <Suspense fallback={null}>
+                <StatsSettingsView />
+              </Suspense>
+            )}
           </main>
 
           {/* Smooth multi-stop bottom floor eliminating leaks & harsh banding */}
@@ -134,9 +141,27 @@ export function App() {
           {!playerOpen && !driveModeOpen && <MiniPlayerDock />}
           {!playerOpen && !driveModeOpen && <FloatingTabBar />}
 
-          <AnimatePresence>{playerOpen && <NowPlayingView />}</AnimatePresence>
-          <AnimatePresence>{activeSheet && <PlayerSheets />}</AnimatePresence>
-          <AnimatePresence>{driveModeOpen && <DriveModeView />}</AnimatePresence>
+          <AnimatePresence>
+            {playerOpen && (
+              <Suspense fallback={null}>
+                <NowPlayingView />
+              </Suspense>
+            )}
+          </AnimatePresence>
+          <AnimatePresence>
+            {activeSheet && (
+              <Suspense fallback={null}>
+                <PlayerSheets />
+              </Suspense>
+            )}
+          </AnimatePresence>
+          <AnimatePresence>
+            {driveModeOpen && (
+              <Suspense fallback={null}>
+                <DriveModeView />
+              </Suspense>
+            )}
+          </AnimatePresence>
           {readerOpen && (
             <Suspense fallback={null}>
               <ImmersionReaderView />
@@ -147,11 +172,13 @@ export function App() {
             <div
               role="status"
               aria-live="polite"
-              className="liquid-glass fixed left-1/2 z-[80] flex max-w-[calc(100vw-32px)] -translate-x-1/2 items-center gap-2.5 rounded-[22px] px-4 py-2 text-center text-[12.5px] leading-snug font-semibold text-[var(--ink-primary)]"
+              className="liquid-glass fixed left-1/2 z-[85] flex max-w-[calc(100vw-32px)] -translate-x-1/2 items-center gap-2.5 rounded-[22px] px-4 py-2 text-center text-[12.5px] leading-snug font-semibold text-[var(--ink-primary)]"
               style={
-                playerOpen
-                  ? { top: 'calc(66px + var(--safe-top))' }
-                  : { bottom: 'calc(162px + var(--safe-bottom))' }
+                readerOpen || driveModeOpen
+                  ? { bottom: 'calc(84px + var(--safe-bottom))' }
+                  : playerOpen
+                    ? { top: 'calc(66px + var(--safe-top))' }
+                    : { bottom: 'calc(162px + var(--safe-bottom))' }
               }
             >
               <span>{toastMessage}</span>
@@ -159,7 +186,7 @@ export function App() {
                 <button
                   type="button"
                   onClick={toastAction.onClick}
-                  className="min-h-[34px] shrink-0 rounded-full bg-[var(--accent)] px-3 text-[11.5px] font-bold text-[var(--accent-ink)]"
+                  className="min-h-[38px] shrink-0 rounded-full bg-[var(--accent)] px-3.5 text-[11.5px] font-bold text-[var(--accent-ink)]"
                 >
                   {toastAction.label}
                 </button>

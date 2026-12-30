@@ -16,7 +16,8 @@ import {
 } from 'lucide-react';
 import { isAndroidNative, SafLibrary, vibeToolsAdapter } from '../../adapters/capacitor-native-adapter.ts';
 import type { OpusProgressEvent, UsbBackupProgressEvent } from '../../adapters/contracts.ts';
-import { db, getSetting, setSetting } from '../../adapters/local-db.ts';
+import { db, getSetting, setSetting, todayIso } from '../../adapters/local-db.ts';
+import { downloadBlob } from '../../domain/download-blob.ts';
 import {
   absFetchItemTracks,
   absListItems,
@@ -77,6 +78,7 @@ export function PowerToolsSheet({ mode }: { mode: 'opus' | 'integrations' | 'bac
     safFolders,
     setEffects,
     openBook,
+    persistExternalBook,
     closeSheet,
     exportSabpXmlForBook,
     importSabpXmlForBook,
@@ -111,6 +113,7 @@ export function PowerToolsSheet({ mode }: { mode: 'opus' | 'integrations' | 'bac
   const [srvUser, setSrvUser] = useState('');
   const [srvSecret, setSrvSecret] = useState('');
   const [srvAllowLan, setSrvAllowLan] = useState(false);
+  const browseSeqRef = useRef(0);
   const [testingId, setTestingId] = useState<string | null>(null);
   const [browsingId, setBrowsingId] = useState<string | null>(null);
   const [absLibraries, setAbsLibraries] = useState<AbsLibrary[]>([]);
@@ -326,6 +329,7 @@ export function PowerToolsSheet({ mode }: { mode: 'opus' | 'integrations' | 'bac
     };
 
     const browseServer = async (srv: RemoteServerConfig) => {
+      const seq = ++browseSeqRef.current;
       setTestingId(srv.id);
       setBrowsingId(srv.id);
       setAbsLibraries([]);
@@ -337,18 +341,22 @@ export function PowerToolsSheet({ mode }: { mode: 'opus' | 'integrations' | 'bac
         const secret = tokens[srv.id] || '';
         if (srv.kind === 'audiobookshelf') {
           const libs = await absListLibraries(srv, secret);
+          if (browseSeqRef.current !== seq) return;
           setAbsLibraries(libs);
           if (libs[0]) {
             const items = await absListItems(srv, secret, libs[0].id, 30);
+            if (browseSeqRef.current !== seq) return;
             setAbsItems(items);
           }
           showToast(`ABS connected · ${libs.length} librar${libs.length === 1 ? 'y' : 'ies'}`);
         } else if (srv.kind === 'opds') {
           const items = await fetchOpdsFeed(srv, srv.username ? `${srv.username}:${secret}` : secret);
+          if (browseSeqRef.current !== seq) return;
           setOpdsEntries(items);
           showToast(`OPDS loaded · ${items.length} entries`);
         } else {
           const rows = await webDavList(srv, secret);
+          if (browseSeqRef.current !== seq) return;
           setDavEntries(rows);
           showToast(`WebDAV loaded · ${rows.length} entries`);
         }
@@ -356,9 +364,9 @@ export function PowerToolsSheet({ mode }: { mode: 'opus' | 'integrations' | 'bac
         await db.servers.update(srv.id, { lastSyncedAt: nowIso });
         setServers((prev) => prev.map((s) => (s.id === srv.id ? { ...s, lastSyncedAt: nowIso } : s)));
       } catch (e) {
-        showToast(e instanceof Error ? e.message : 'Connection failed');
+        if (browseSeqRef.current === seq) showToast(e instanceof Error ? e.message : 'Connection failed');
       } finally {
-        setTestingId(null);
+        if (browseSeqRef.current === seq) setTestingId(null);
       }
     };
 
@@ -401,6 +409,7 @@ export function PowerToolsSheet({ mode }: { mode: 'opus' | 'integrations' | 'bac
             durationMs: t.durationMs
           }))
         };
+        await persistExternalBook(book);
         await openBook(book, 0, true);
         closeSheet();
       } catch (e) {
@@ -446,6 +455,7 @@ export function PowerToolsSheet({ mode }: { mode: 'opus' | 'integrations' | 'bac
         totalChapters: 1,
         chapters: [{ index: 0, name: entry.title, url: entry.downloadUrl, mimeType: entry.mimeType }]
       };
+      await persistExternalBook(book);
       await openBook(book, 0, true);
       closeSheet();
     };
@@ -534,6 +544,7 @@ export function PowerToolsSheet({ mode }: { mode: 'opus' | 'integrations' | 'bac
               </VibeSelect>
               <input
                 type="text"
+                aria-label="Server label"
                 placeholder="Label (e.g. Home NAS)"
                 value={srvLabel}
                 onChange={(e) => setSrvLabel(e.target.value)}
@@ -541,6 +552,7 @@ export function PowerToolsSheet({ mode }: { mode: 'opus' | 'integrations' | 'bac
               />
               <input
                 type="url"
+                aria-label="Server URL"
                 placeholder="https://books.example.com"
                 value={srvUrl}
                 onChange={(e) => setSrvUrl(e.target.value)}
@@ -549,6 +561,7 @@ export function PowerToolsSheet({ mode }: { mode: 'opus' | 'integrations' | 'bac
               <div className="grid grid-cols-2 gap-2">
                 <input
                   type="text"
+                  aria-label="Server username"
                   placeholder="Username (opt)"
                   value={srvUser}
                   onChange={(e) => setSrvUser(e.target.value)}
@@ -556,6 +569,7 @@ export function PowerToolsSheet({ mode }: { mode: 'opus' | 'integrations' | 'bac
                 />
                 <input
                   type="password"
+                  aria-label="Server API token or password"
                   placeholder="API token / password"
                   value={srvSecret}
                   onChange={(e) => setSrvSecret(e.target.value)}
@@ -816,7 +830,7 @@ export function PowerToolsSheet({ mode }: { mode: 'opus' | 'integrations' | 'bac
             </span>
           </div>
           <p className="text-[11.5px] text-[var(--ink-secondary)]">
-            Target service: <span className="font-mono-num">com.vibeaudio.app/.Media3AudioService</span>
+            Target service: <span className="font-mono-num">com.vibeaudio.app/.Media3AudioService</span> (Android 8+: send as foreground service when app is idle).
           </p>
           <div className="mt-1 flex flex-col gap-1.5">
             {TASKER_INTENTS.map((act) => (
@@ -847,12 +861,7 @@ export function PowerToolsSheet({ mode }: { mode: 'opus' | 'integrations' | 'bac
     if (!currentBook) return;
     const xml = await exportSabpXmlForBook(currentBook.bookId, kind);
     const blob = new Blob([xml], { type: 'application/xml' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `${kind}.sabp.xml`;
-    a.click();
-    URL.revokeObjectURL(url);
+    downloadBlob(blob, `${kind}.sabp.xml`);
     showToast(`Exported ${kind}.sabp.xml`);
   };
 
@@ -885,12 +894,7 @@ export function PowerToolsSheet({ mode }: { mode: 'opus' | 'integrations' | 'bac
             onClick={async () => {
               const payload = await buildPortableBackup();
               const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
-              const url = URL.createObjectURL(blob);
-              const a = document.createElement('a');
-              a.href = url;
-              a.download = `vibeaudio-backup-${new Date().toISOString().slice(0, 10)}.json`;
-              a.click();
-              URL.revokeObjectURL(url);
+              downloadBlob(blob, `vibeaudio-backup-${todayIso()}.json`);
               showToast('Exported JSON backup');
             }}
             className="inline-flex h-11 items-center justify-center gap-1.5 rounded-full bg-[var(--accent)] text-[12.5px] font-semibold text-[var(--accent-ink)]"

@@ -13,6 +13,10 @@ export function SubtitlesAiSheet() {
     positionMs,
     subtitleMap,
     offlineMap,
+    liveAiCues,
+    aiRunning,
+    aiStatusText,
+    setLiveAiState,
     importSrtText,
     seekTo,
     addBookmark,
@@ -25,13 +29,15 @@ export function SubtitlesAiSheet() {
   const [prompt, setPrompt] = useState('');
   const [showAllCues, setShowAllCues] = useState(false);
   const [aiModel, setAiModel] = useState<'whisper-base-en-hi' | 'indic-conformer-hi' | 'whisper-small-en-hi' | 'whisper-hinglish-int8'>('whisper-base-en-hi');
-  const [aiStatus, setAiStatus] = useState<string>('');
-  const [aiRunning, setAiRunning] = useState(false);
   const [ragAnswer, setRagAnswer] = useState<string>('');
   const [ragHits, setRagHits] = useState<RagSearchHit[]>([]);
   const [ragLoading, setRagLoading] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
-  const liveCuesRef = useRef<SubtitleCue[]>([]);
+  const liveCuesRef = useRef<SubtitleCue[]>(liveAiCues);
+
+  useEffect(() => {
+    liveCuesRef.current = liveAiCues;
+  }, [liveAiCues]);
 
   const key = currentBook ? `${currentBook.bookId}:${currentChapterIndex}` : '';
   const track = key ? subtitleMap[key] : undefined;
@@ -71,6 +77,7 @@ export function SubtitlesAiSheet() {
         .sort((a, b) => a.startMs - b.startMs)
         .map((c, idx) => ({ ...c, index: idx + 1 }));
       liveCuesRef.current = merged;
+      setLiveAiState({ liveAiCues: merged });
       importSrtText(
         currentBook.bookId,
         currentChapterIndex,
@@ -81,19 +88,19 @@ export function SubtitlesAiSheet() {
     });
     const unsubStatus = vibeAiAdapter.onSubtitleStatus((ev) => {
       if (!currentBook || ev.bookId !== currentBook.bookId || ev.chapterIndex !== currentChapterIndex) return;
-      setAiStatus(ev.message);
+      setLiveAiState({ aiStatusText: ev.message });
       if (ev.status === 'done' && liveCuesRef.current.length > 0 && vibeAiAdapter.supported) {
         vibeAiAdapter.indexBookCues(currentBook.bookId, currentChapterIndex, liveCuesRef.current).catch(() => {});
       }
       if (ev.status === 'done' || ev.status === 'error' || ev.status === 'paused') {
-        setAiRunning(false);
+        setLiveAiState({ aiRunning: false });
       }
     });
     return () => {
       unsubCue();
       unsubStatus();
     };
-  }, [currentBook?.bookId, currentChapterIndex, aiModel, importSrtText]);
+  }, [currentBook?.bookId, currentChapterIndex, aiModel, importSrtText, setLiveAiState]);
 
   const resolvePlayableLocalUri = (): string | null => {
     if (!currentBook) return null;
@@ -113,8 +120,7 @@ export function SubtitlesAiSheet() {
     if (!currentBook) return;
     if (aiRunning) {
       await vibeAiAdapter.stopLookaheadSubtitles();
-      setAiRunning(false);
-      setAiStatus('Stopped.');
+      setLiveAiState({ aiRunning: false, aiStatusText: 'Stopped.' });
       return;
     }
     const localUri = resolvePlayableLocalUri();
@@ -123,8 +129,7 @@ export function SubtitlesAiSheet() {
       return;
     }
     liveCuesRef.current = [...cues];
-    setAiRunning(true);
-    setAiStatus('Starting on-device sherpa-onnx...');
+    setLiveAiState({ liveAiCues: [...cues], aiRunning: true, aiStatusText: 'Starting on-device sherpa-onnx...' });
     const res = await vibeAiAdapter.startLookaheadSubtitles({
       bookId: currentBook.bookId,
       chapterIndex: currentChapterIndex,
@@ -135,8 +140,7 @@ export function SubtitlesAiSheet() {
       lookaheadSec: 90
     });
     if (!res.ok) {
-      setAiRunning(false);
-      setAiStatus(res.reason || '');
+      setLiveAiState({ aiRunning: false, aiStatusText: res.reason || '' });
       showToast(res.reason || 'Unable to start AI subtitles');
     }
   };
@@ -185,7 +189,7 @@ export function SubtitlesAiSheet() {
           role="tab"
           aria-selected={tab === 'transcript'}
           onClick={() => setTab('transcript')}
-          className={`min-h-[38px] flex-1 rounded-full text-[12px] font-semibold transition ${
+          className={`min-h-[44px] flex-1 rounded-full text-[12px] font-semibold transition ${
             tab === 'transcript'
               ? 'bg-[var(--surface-elevated)] text-[var(--ink-primary)] shadow-sm'
               : 'text-[var(--ink-secondary)]'
@@ -198,7 +202,7 @@ export function SubtitlesAiSheet() {
           role="tab"
           aria-selected={tab === 'ai'}
           onClick={() => setTab('ai')}
-          className={`min-h-[38px] flex-1 rounded-full text-[12px] font-semibold transition ${
+          className={`min-h-[44px] flex-1 rounded-full text-[12px] font-semibold transition ${
             tab === 'ai'
               ? 'bg-[var(--surface-elevated)] text-[var(--ink-primary)] shadow-sm'
               : 'text-[var(--ink-secondary)]'
@@ -218,7 +222,7 @@ export function SubtitlesAiSheet() {
               <button
                 type="button"
                 onClick={() => openSheet('models')}
-                className="inline-flex min-h-[38px] items-center gap-1 rounded-full bg-[var(--accent-soft)] px-3 text-[11.5px] font-bold text-[var(--accent)]"
+                className="inline-flex min-h-[44px] items-center gap-1 rounded-full bg-[var(--accent-soft)] px-3.5 text-[11.5px] font-bold text-[var(--accent)]"
               >
                 <Cpu className="h-3.5 w-3.5 shrink-0" /> Models
               </button>
@@ -245,17 +249,17 @@ export function SubtitlesAiSheet() {
                 type="button"
                 onClick={() => fileRef.current?.click()}
                 disabled={!currentBook}
-                className="inline-flex min-h-[38px] items-center gap-1 rounded-full bg-[var(--accent)] px-3.5 text-[11.5px] font-semibold text-[var(--accent-ink)] disabled:opacity-40"
+                className="inline-flex min-h-[44px] items-center gap-1 rounded-full bg-[var(--accent)] px-3.5 text-[11.5px] font-semibold text-[var(--accent-ink)] disabled:opacity-40"
               >
                 <Upload className="h-3.5 w-3.5 shrink-0" /> Import .srt
               </button>
             </div>
           </div>
 
-          {/* Phase 2 Live On-Device ASR Controls */}
-          <div className="paper-card flex flex-col gap-2 rounded-[18px] p-3">
+          {/* Phase 2 Live On-Device ASR Controls (48dp touch targets) */}
+          <div className="paper-card flex flex-col gap-2.5 rounded-[18px] p-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex flex-wrap gap-1">
+              <div className="flex flex-wrap gap-1.5">
                 {(
                   [
                     { id: 'whisper-base-en-hi', label: 'EN+HI' },
@@ -268,7 +272,7 @@ export function SubtitlesAiSheet() {
                     key={m.id}
                     type="button"
                     onClick={() => setAiModel(m.id)}
-                    className={`min-h-[32px] rounded-full px-2.5 text-[11px] font-semibold ${
+                    className={`min-h-[44px] min-w-[48px] rounded-full px-3 text-[11.5px] font-semibold ${
                       aiModel === m.id
                         ? 'bg-[var(--ink-primary)] text-[var(--canvas)]'
                         : 'bg-[var(--surface-sunken)] text-[var(--ink-secondary)]'
@@ -282,7 +286,7 @@ export function SubtitlesAiSheet() {
                 type="button"
                 disabled={!currentBook}
                 onClick={handleGenerateAi}
-                className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-full px-3 text-[11.5px] font-semibold ${
+                className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-full px-4 text-[12px] font-semibold ${
                   aiRunning
                     ? 'bg-[var(--danger-soft)] text-[var(--danger)]'
                     : 'bg-[var(--accent-soft)] text-[var(--accent)]'
@@ -290,7 +294,7 @@ export function SubtitlesAiSheet() {
               >
                 {aiRunning ? (
                   <>
-                    <Square className="h-3 w-3 shrink-0 fill-current" /> Stop AI
+                    <Square className="h-3.5 w-3.5 shrink-0 fill-current" /> Stop AI
                   </>
                 ) : (
                   <>
@@ -316,14 +320,14 @@ export function SubtitlesAiSheet() {
                     lang: aiModel === 'indic-conformer-hi' ? 'hi' : 'auto',
                     maxSec: 900
                   });
-                  showToast(res.ok ? 'Scheduled full-chapter .srt when charging' : res.reason || 'Schedule failed');
+                  showToast(res.ok ? 'Scheduled 15m chapter batch when charging' : res.reason || 'Schedule failed');
                 }}
-                className="min-h-[32px] w-fit rounded-full bg-[var(--surface-sunken)] px-3 text-[11px] font-semibold text-[var(--ink-secondary)]"
+                className="min-h-[44px] w-fit rounded-full bg-[var(--surface-sunken)] px-4 text-[11.5px] font-semibold text-[var(--ink-secondary)]"
               >
-                Full Chapter (While Charging)
+                Chapter Batch (15m · Charging)
               </button>
             )}
-            {aiStatus && <p className="text-[11px] font-medium text-[var(--ink-secondary)]">{aiStatus}</p>}
+            {aiStatusText && <p className="text-[11px] font-medium text-[var(--ink-secondary)]">{aiStatusText}</p>}
           </div>
 
           {cues.length > 0 ? (
@@ -343,7 +347,7 @@ export function SubtitlesAiSheet() {
                   const isActive = cues[activeIdx]?.index === cue.index;
                   return (
                     <div
-                      key={cue.index}
+                      key={`${cue.startMs}-${cue.index}`}
                       className={`flex items-start gap-2.5 rounded-[14px] px-3 py-2 transition ${
                         isActive ? 'bg-[var(--accent-soft)]' : 'hover:bg-[var(--surface-sunken)]/50'
                       }`}
@@ -351,14 +355,14 @@ export function SubtitlesAiSheet() {
                       <button
                         type="button"
                         onClick={() => seekTo(cue.startMs, false)}
-                        className="font-mono-num mt-0.5 shrink-0 text-[11px] font-semibold text-[var(--accent)]"
+                        className="font-mono-num mt-0.5 min-h-[44px] shrink-0 text-[11px] font-semibold text-[var(--accent)]"
                       >
                         {formatTimecode(cue.startMs)}
                       </button>
                       <button
                         type="button"
                         onClick={() => seekTo(cue.startMs, false)}
-                        className={`font-display flex-1 text-left text-[15px] leading-[1.35] ${
+                        className={`font-display min-w-0 flex-1 break-words text-left text-[15px] leading-[1.35] ${
                           isActive ? 'font-semibold text-[var(--ink-primary)]' : 'text-[var(--ink-secondary)]'
                         }`}
                       >
@@ -367,7 +371,7 @@ export function SubtitlesAiSheet() {
                       <button
                         type="button"
                         onClick={() => addBookmark(`Cue ${formatTimecode(cue.startMs)}`, '', cue.text, cue.startMs)}
-                        className="min-h-[34px] shrink-0 rounded-full bg-[var(--surface-sunken)] px-2.5 text-[11px] font-semibold text-[var(--ink-secondary)]"
+                        className="min-h-[44px] min-w-[48px] shrink-0 rounded-full bg-[var(--surface-sunken)] px-3 text-[11px] font-semibold text-[var(--ink-secondary)]"
                       >
                         Save
                       </button>

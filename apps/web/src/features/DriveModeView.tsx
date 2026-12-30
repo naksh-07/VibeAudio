@@ -53,20 +53,20 @@ export function DriveModeView() {
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
       transition={{ duration: 0.2 }}
-      className="fixed inset-0 z-[70] flex flex-col justify-between overflow-hidden px-5 text-[#F5EFE6]"
+      className="fixed inset-0 z-[75] flex flex-col justify-between gap-4 overflow-y-auto px-5 text-[#F5EFE6]"
       style={{
         backgroundColor: bg,
-        paddingTop: 'calc(20px + var(--safe-top))',
-        paddingBottom: 'calc(24px + var(--safe-bottom))'
+        paddingTop: 'calc(16px + var(--safe-top))',
+        paddingBottom: 'calc(20px + var(--safe-bottom))'
       }}
     >
       <AuroraBackdrop coverUrl={currentBook.cover} theme="dark" paused={!isPlaying} className="opacity-45" />
 
-      <header className="relative z-10 text-center">
+      <header className="relative z-10 shrink-0 text-center">
         <p className="inline-flex items-center gap-1.5 text-[11px] font-bold tracking-[0.16em] text-[#E89B54] uppercase">
           <span className="h-2 w-2 rounded-full bg-[#E89B54]" /> Drive Mode · Screen Awake
         </p>
-        <h1 className="font-display mt-1.5 line-clamp-1 text-[28px] leading-[1.28] font-semibold">{currentBook.title}</h1>
+        <h1 className="font-display mt-1 line-clamp-1 text-[clamp(22px,6vw,28px)] leading-[1.24] font-semibold">{currentBook.title}</h1>
         <button
           type="button"
           onClick={cycleReadoutMode}
@@ -76,40 +76,40 @@ export function DriveModeView() {
         </button>
       </header>
 
-      <div className="relative z-10 flex flex-col items-center gap-6">
+      <div className="relative z-10 my-auto flex flex-col items-center gap-[clamp(14px,3vh,24px)] py-2">
         <button
           type="button"
           onClick={() => togglePlayPause()}
-          className="flex h-[136px] w-[136px] items-center justify-center rounded-full bg-[#E89B54] text-[#171310] shadow-[0_18px_48px_rgba(232,155,84,0.34)] transition active:scale-92"
+          className="flex h-[clamp(98px,18vh,136px)] w-[clamp(98px,18vh,136px)] items-center justify-center rounded-full bg-[#E89B54] text-[#171310] shadow-[0_18px_48px_rgba(232,155,84,0.34)] transition active:scale-92"
           aria-label={isPlaying ? 'Pause' : 'Play'}
         >
-          {isPlaying ? <Pause className="h-14 w-14 shrink-0 fill-current" /> : <Play className="ml-2 h-14 w-14 shrink-0 fill-current" />}
+          {isPlaying ? <Pause className="h-12 w-12 shrink-0 fill-current" /> : <Play className="ml-1.5 h-12 w-12 shrink-0 fill-current" />}
         </button>
 
-        <div className="grid w-full max-w-[400px] grid-cols-2 gap-4">
+        <div className="grid w-full max-w-[400px] grid-cols-2 gap-3.5">
           <button
             type="button"
             onClick={() => skipBy(-effects.skipBackSec)}
-            className="flex h-[112px] flex-col items-center justify-center gap-1 rounded-[24px] border border-white/12 bg-[#1C1917] active:scale-95"
+            className="flex h-[clamp(80px,14vh,112px)] flex-col items-center justify-center gap-1 rounded-[24px] border border-white/12 bg-[#1C1917] active:scale-95"
           >
-            <RotateCcw className="h-9 w-9 shrink-0 text-[#E89B54]" />
-            <span className="font-mono-num text-[18px] font-semibold">-{effects.skipBackSec}s</span>
+            <RotateCcw className="h-8 w-8 shrink-0 text-[#E89B54]" />
+            <span className="font-mono-num text-[17px] font-semibold">-{effects.skipBackSec}s</span>
           </button>
           <button
             type="button"
             onClick={() => skipBy(effects.skipForwardSec)}
-            className="flex h-[112px] flex-col items-center justify-center gap-1 rounded-[24px] border border-white/12 bg-[#1C1917] active:scale-95"
+            className="flex h-[clamp(80px,14vh,112px)] flex-col items-center justify-center gap-1 rounded-[24px] border border-white/12 bg-[#1C1917] active:scale-95"
           >
-            <RotateCw className="h-9 w-9 shrink-0 text-[#E89B54]" />
-            <span className="font-mono-num text-[18px] font-semibold">+{effects.skipForwardSec}s</span>
+            <RotateCw className="h-8 w-8 shrink-0 text-[#E89B54]" />
+            <span className="font-mono-num text-[17px] font-semibold">+{effects.skipForwardSec}s</span>
           </button>
         </div>
 
-        <div className="grid w-full max-w-[400px] grid-cols-2 gap-4">
+        <div className="grid w-full max-w-[400px] grid-cols-2 gap-3.5">
           <button
             type="button"
             onClick={() => addBookmark('Drive mark')}
-            className="flex h-[68px] items-center justify-center gap-2 rounded-[20px] border border-white/12 bg-[#1C1917] text-[15px] font-semibold active:scale-95"
+            className="flex h-[clamp(54px,8vh,68px)] items-center justify-center gap-2 rounded-[20px] border border-white/12 bg-[#1C1917] text-[15px] font-semibold active:scale-95"
           >
             <Bookmark className="h-5 w-5 shrink-0 text-[#E89B54]" /> Bookmark
           </button>
@@ -117,7 +117,7 @@ export function DriveModeView() {
             type="button"
             onClick={() => undoLastJump()}
             disabled={!lastUndoAvailable}
-            className="flex h-[68px] items-center justify-center gap-2 rounded-[20px] border border-white/12 bg-[#1C1917] text-[15px] font-semibold active:scale-95 disabled:opacity-40"
+            className="flex h-[clamp(54px,8vh,68px)] items-center justify-center gap-2 rounded-[20px] border border-white/12 bg-[#1C1917] text-[15px] font-semibold active:scale-95 disabled:opacity-40"
           >
             <Undo2 className="h-5 w-5 shrink-0" /> Undo
           </button>
@@ -127,7 +127,7 @@ export function DriveModeView() {
       <button
         type="button"
         onClick={() => setDriveModeOpen(false)}
-        className="relative z-10 mx-auto inline-flex min-h-[48px] items-center gap-2 rounded-full border border-white/15 bg-[#26221F] px-7 text-[14px] font-semibold"
+        className="relative z-10 mx-auto inline-flex min-h-[48px] shrink-0 items-center gap-2 rounded-full border border-white/15 bg-[#26221F] px-7 text-[14px] font-semibold"
       >
         <X className="h-4 w-4 shrink-0" /> Exit Drive Mode
       </button>

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Download, FileDown, Image as ImageIcon, Play, Trash2, Upload, Wand2 } from 'lucide-react';
 import { isAndroidNative, SafLibrary, vibeToolsAdapter } from '../../adapters/capacitor-native-adapter.ts';
 import { lookupOpenLibraryMetadata, type EnrichedBookPreview } from '../../adapters/metadata-enrichment.ts';
+import { downloadBlob } from '../../domain/download-blob.ts';
 import { HardcoverJacket } from '../../components/HardcoverJacket.tsx';
 import { useVibeStore } from '../../stores/useVibeStore.ts';
 
@@ -50,7 +51,9 @@ export function BookDetailsSheet() {
     setNarrator(book?.narrator ?? '');
     setSeries(book?.series ?? '');
     setDescription(book?.description ?? '');
-  }, [book?.bookId, book?.title, book?.author, book?.narrator, book?.series, book?.description]);
+  // Reset form strictly when switching books so background updates never wipe unsaved edits
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [book?.bookId]);
 
   if (!book) {
     return <p className="py-10 text-center text-[13px] text-[var(--ink-secondary)]">No book selected.</p>;
@@ -103,12 +106,7 @@ export function BookDetailsSheet() {
   const handleExportXml = async (kind: 'bookmarks' | 'characters') => {
     const xml = await exportSabpXmlForBook(book.bookId, kind);
     const blob = new Blob([xml], { type: 'application/xml' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `${kind}.sabp.xml`;
-    a.click();
-    URL.revokeObjectURL(url);
+    downloadBlob(blob, `${kind}.sabp.xml`);
     showToast(`Exported ${kind}.sabp.xml`);
   };
 

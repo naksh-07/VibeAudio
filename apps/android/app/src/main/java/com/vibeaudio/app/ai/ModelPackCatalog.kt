@@ -83,7 +83,8 @@ object ModelPackCatalog {
                 ),
                 PackFileSpec(
                     "base-tokens.txt",
-                    "https://huggingface.co/csukuangfj/sherpa-onnx-whisper-base/resolve/main/base-tokens.txt"
+                    "https://huggingface.co/csukuangfj/sherpa-onnx-whisper-base/resolve/main/base-tokens.txt",
+                    sha256 = "b34b360dbb493e781e479794586d661700670d65564001f23024971d1f2fa126"
                 )
             )
         ),
@@ -101,7 +102,8 @@ object ModelPackCatalog {
                 ),
                 PackFileSpec(
                     "tokens.txt",
-                    "https://huggingface.co/meetsync/indic-conformer-onnx-sherpa/resolve/main/tokens.txt"
+                    "https://huggingface.co/meetsync/indic-conformer-onnx-sherpa/resolve/main/tokens.txt",
+                    sha256 = "743aeb755c4489bc734a6705578552b072ffb45055aeeb5db19ae7761a424882"
                 )
             )
         ),
@@ -125,7 +127,8 @@ object ModelPackCatalog {
                 ),
                 PackFileSpec(
                     "small-tokens.txt",
-                    "https://huggingface.co/csukuangfj/sherpa-onnx-whisper-small/resolve/main/small-tokens.txt"
+                    "https://huggingface.co/csukuangfj/sherpa-onnx-whisper-small/resolve/main/small-tokens.txt",
+                    sha256 = "b34b360dbb493e781e479794586d661700670d65564001f23024971d1f2fa126"
                 )
             )
         ),
@@ -149,7 +152,8 @@ object ModelPackCatalog {
                 ),
                 PackFileSpec(
                     "tokens.txt",
-                    "https://huggingface.co/deepankar17/whisper-hinglish-sherpa-onnx-int8/resolve/main/tokens.txt"
+                    "https://huggingface.co/deepankar17/whisper-hinglish-sherpa-onnx-int8/resolve/main/tokens.txt",
+                    sha256 = "b34b360dbb493e781e479794586d661700670d65564001f23024971d1f2fa126"
                 )
             )
         )

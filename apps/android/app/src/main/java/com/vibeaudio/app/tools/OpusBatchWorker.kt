@@ -14,7 +14,9 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.abs
 
 data class OpusBatchResult(
@@ -26,16 +28,22 @@ data class OpusBatchResult(
 )
 
 /**
- * Battery-safe batch MP3 -> Opus storage saver powered by already-bundled `ffmpeg-kit-audio:8.1.7`.
- * - Skips files that already have a sibling `.opus`
- * - Preserves metadata & embedded cover art when present
- * - Verifies output duration matches input (< 3% delta) before optionally deleting originals
+ * Battery-safe batch MP3 -> Opus storage saver powered by `ffmpeg-kit-audio:8.1.7`.
+ * - Uses `FFmpegKit.executeWithArguments()` (zero shell/quote injection)
+ * - Drops broken `-map 0:v?` cover muxing in Ogg Opus (saves clean audio stream `-vn`)
+ * - Strictly requires `inDur > 0 && outDur > 0 && delta <= 3%`, exact byte count, AND re-probes
+ *   `createdDoc.uri` before deleting original MP3s when `keepOriginals == false`.
  */
 class OpusBatchWorker(private val context: Context) {
     private val cancelled = AtomicBoolean(false)
+    private val activeSessionId = AtomicLong(-1L)
 
     fun cancel() {
         cancelled.set(true)
+        val sid = activeSessionId.getAndSet(-1L)
+        if (sid > 0L) {
+            runCatching { FFmpegKit.cancel(sid) }
+        }
     }
 
     private fun batteryLevelAndCharging(): Pair<Int, Boolean> {
@@ -57,16 +65,39 @@ class OpusBatchWorker(private val context: Context) {
         } catch (_: Throwable) {
             0L
         } finally {
-            try { mmr.release() } catch (_: Throwable) {}
+            runCatching { mmr.release() }
+        }
+    }
+
+    private fun probeUriDurationMs(uri: Uri): Long {
+        val mmr = MediaMetadataRetriever()
+        return try {
+            mmr.setDataSource(context, uri)
+            mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+        } catch (_: Throwable) {
+            0L
+        } finally {
+            runCatching { mmr.release() }
         }
     }
 
     private fun collectMp3Files(dir: DocumentFile, out: MutableList<Pair<DocumentFile, DocumentFile>>): Int {
         var skippedCount = 0
-        val children = dir.listFiles()
+        val children = try {
+            dir.listFiles()
+        } catch (_: Throwable) {
+            return 0
+        }
         val existingOpus = children
-            .filter { it.isFile && (it.name?.endsWith(".opus", ignoreCase = true) == true) }
-            .mapNotNull { it.name?.substringBeforeLast('.')?.lowercase() }
+            .filter {
+                it.isFile &&
+                    it.length() > 1024L &&
+                    (it.name?.endsWith(".opus", ignoreCase = true) == true ||
+                        it.name?.endsWith(".opus.ogg", ignoreCase = true) == true)
+            }
+            .mapNotNull {
+                it.name?.removeSuffix(".ogg")?.removeSuffix(".OGG")?.substringBeforeLast('.')?.lowercase()
+            }
             .toSet()
 
         for (child in children) {
@@ -91,7 +122,7 @@ class OpusBatchWorker(private val context: Context) {
         bitrateKbps: Int,
         keepOriginals: Boolean,
         minBatteryPct: Int,
-        preserveCovers: Boolean,
+        @Suppress("UNUSED_PARAMETER") preserveCovers: Boolean,
         onProgress: (index: Int, total: Int, fileName: String, savedBytes: Long, status: String) -> Unit
     ): OpusBatchResult = withContext(Dispatchers.IO) {
         cancelled.set(false)
@@ -101,7 +132,13 @@ class OpusBatchWorker(private val context: Context) {
         val targets = mutableListOf<Pair<DocumentFile, DocumentFile>>()
         val skipped = collectMp3Files(root, targets)
         if (targets.isEmpty()) {
-            return@withContext OpusBatchResult(0, skipped, 0, 0L, if (skipped > 0) "All $skipped MP3 files already converted" else "No unconverted MP3 files found")
+            return@withContext OpusBatchResult(
+                0,
+                skipped,
+                0,
+                0L,
+                if (skipped > 0) "All $skipped MP3 files already converted" else "No unconverted MP3 files found"
+            )
         }
 
         val workDir = File(context.cacheDir, "opus_work").apply { mkdirs() }
@@ -109,6 +146,7 @@ class OpusBatchWorker(private val context: Context) {
         var converted = 0
         var failed = 0
         var savedBytes = 0L
+        var firstError: String? = null
 
         for ((idx, pair) in targets.withIndex()) {
             if (cancelled.get()) {
@@ -130,8 +168,11 @@ class OpusBatchWorker(private val context: Context) {
             val outName = "${name.substringBeforeLast('.')}.opus"
             onProgress(idx + 1, targets.size, name, savedBytes, "converting")
 
-            val tmpIn = File(workDir, "in_${idx}.mp3")
-            val tmpOut = File(workDir, "out_${idx}.opus")
+            val runId = UUID.randomUUID().toString()
+            val tmpIn = File(workDir, "in_$runId.mp3")
+            val tmpOut = File(workDir, "out_$runId.opus")
+            var createdDoc: DocumentFile? = null
+
             try {
                 context.contentResolver.openInputStream(mp3Doc.uri)?.use { input ->
                     tmpIn.outputStream().use { out -> input.copyTo(out) }
@@ -140,44 +181,90 @@ class OpusBatchWorker(private val context: Context) {
                 val inBytes = tmpIn.length()
                 val inDur = probeDurationMs(tmpIn.absolutePath)
 
-                val escIn = tmpIn.absolutePath.replace("\"", "\\\"")
-                val escOut = tmpOut.absolutePath.replace("\"", "\\\"")
-                val mapArgs = if (preserveCovers) "-map 0:a -map 0:v?" else "-map 0:a -vn"
-                val cmd = "-y -i \"$escIn\" $mapArgs -c:a libopus -b:a ${safeBitrate}k -application voip -vbr on -map_metadata 0 \"$escOut\""
+                // Always use executeWithArguments + -vn so Ogg Opus muxing never crashes on embedded JPEGs
+                val args = arrayOf(
+                    "-y", "-protocol_whitelist", "file",
+                    "-i", tmpIn.absolutePath,
+                    "-map", "0:a", "-vn",
+                    "-c:a", "libopus", "-b:a", "${safeBitrate}k",
+                    "-application", "voip", "-vbr", "on",
+                    "-map_metadata", "0",
+                    tmpOut.absolutePath
+                )
 
-                val session = FFmpegKit.execute(cmd)
+                val session = FFmpegKit.executeWithArguments(args)
+                activeSessionId.set(-1L)
+                if (cancelled.get()) {
+                    return@withContext OpusBatchResult(converted, skipped, failed, savedBytes, "Cancelled")
+                }
                 if (!ReturnCode.isSuccess(session.returnCode) || !tmpOut.exists() || tmpOut.length() <= 1024L) {
                     failed += 1
+                    if (firstError == null) firstError = "FFmpeg rc=${session.returnCode} on $name"
                     continue
                 }
 
-                // Safety verification: ensure duration delta < 3% before saving or deleting original
+                // Strict duration verification before writing (fail closed when either duration is missing!)
                 val outDur = probeDurationMs(tmpOut.absolutePath)
-                if (inDur > 5000L && outDur > 0L && (abs(outDur - inDur).toDouble() / inDur.toDouble()) > 0.03) {
+                if (inDur > 0L && outDur > 0L) {
+                    if ((abs(outDur - inDur).toDouble() / inDur.toDouble()) > 0.03) {
+                        failed += 1
+                        if (firstError == null) firstError = "Duration mismatch on $name"
+                        continue
+                    }
+                } else if (!keepOriginals) {
+                    // Never delete original MP3 if duration could not be verified
                     failed += 1
+                    if (firstError == null) firstError = "Cannot verify duration safely for $name"
                     continue
                 }
 
-                val createdDoc = parentDir.createFile("audio/ogg", outName)
+                val doc = parentDir.createFile("audio/opus", outName)
+                    ?: parentDir.createFile("audio/ogg", outName)
                     ?: DocumentsContract.createDocument(context.contentResolver, parentDir.uri, "audio/ogg", outName)
                         ?.let { DocumentFile.fromSingleUri(context, it) }
                     ?: throw IllegalStateException("Could not create .opus file")
+                createdDoc = doc
 
-                context.contentResolver.openOutputStream(createdDoc.uri)?.use { out ->
-                    tmpOut.inputStream().use { input -> input.copyTo(out) }
+                var writtenBytes = 0L
+                context.contentResolver.openOutputStream(doc.uri)?.use { out ->
+                    tmpOut.inputStream().use { input ->
+                        val buf = ByteArray(64 * 1024)
+                        while (true) {
+                            val n = input.read(buf)
+                            if (n < 0) break
+                            out.write(buf, 0, n)
+                            writtenBytes += n
+                        }
+                        out.flush()
+                    }
                 } ?: throw IllegalStateException("Could not write .opus stream")
 
                 val outBytes = tmpOut.length()
+                if (writtenBytes != outBytes) {
+                    runCatching { doc.delete() }
+                    createdDoc = null
+                    failed += 1
+                    if (firstError == null) firstError = "Incomplete write on $outName"
+                    continue
+                }
+
                 savedBytes += (inBytes - outBytes).coerceAtLeast(0L)
                 converted += 1
 
                 if (!keepOriginals) {
-                    mp3Doc.delete()
+                    // Re-probe final written SAF document before removing original MP3
+                    val finalDur = probeUriDurationMs(doc.uri)
+                    if (inDur > 0L && finalDur > 0L && (abs(finalDur - inDur).toDouble() / inDur.toDouble()) <= 0.03) {
+                        mp3Doc.delete()
+                    }
                 }
             } catch (ce: CancellationException) {
+                runCatching { createdDoc?.delete() }
                 throw ce
-            } catch (_: Throwable) {
+            } catch (e: Throwable) {
+                runCatching { createdDoc?.delete() }
                 failed += 1
+                if (firstError == null) firstError = "${name}: ${e.message ?: "error"}"
             } finally {
                 tmpIn.delete()
                 tmpOut.delete()
@@ -185,6 +272,7 @@ class OpusBatchWorker(private val context: Context) {
         }
 
         onProgress(targets.size, targets.size, "", savedBytes, "done")
-        OpusBatchResult(converted, skipped, failed, savedBytes, null)
+        val reason = if (converted == 0 && failed > 0) firstError else null
+        OpusBatchResult(converted, skipped, failed, savedBytes, reason)
     }
 }
