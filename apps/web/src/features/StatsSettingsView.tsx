@@ -398,8 +398,8 @@ export function StatsSettingsView() {
             </button>
           </div>
         </div>
-        <p className="font-mono-num text-[11px] text-[var(--ink-tertiary)]">
-          {safFolders.length} mounted folder{safFolders.length === 1 ? '' : 's'} · {localBooks.length} local books
+        <p className="font-mono-num truncate text-[11px] text-[var(--ink-tertiary)]">
+          {safFolders.length} folder{safFolders.length === 1 ? '' : 's'} · {localBooks.length} local
           {offlineStats
             ? ` · ${(offlineStats.usedBytes / (1024 * 1024)).toFixed(offlineStats.usedBytes >= 1024 * 1024 * 100 ? 0 : 1)} MB offline (${offlineStats.fileCount})`
             : ''}
@@ -438,7 +438,7 @@ export function StatsSettingsView() {
             type="button"
             disabled={safFolders.length === 0}
             onClick={() => createNoMediaInRoots()}
-            className="min-h-[42px] rounded-full bg-[var(--surface-sunken)] text-[12px] font-semibold text-[var(--ink-primary)] disabled:opacity-45"
+            className="min-h-[42px] rounded-full bg-[var(--surface-sunken)] px-4 text-[11.5px] leading-snug font-semibold text-[var(--ink-primary)] disabled:opacity-45"
           >
             Create .nomedia in Root Folders (Hide from Gallery)
           </button>

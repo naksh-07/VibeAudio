@@ -237,10 +237,10 @@ export function App() {
               style={
                 readerOpen || driveModeOpen
                   ? { bottom: 'calc(84px + var(--safe-bottom))' }
-                  : playerOpen
-                    ? { top: 'calc(76px + var(--safe-top))' }
-                    : activeSheet
-                      ? { top: 'calc(18px + var(--safe-top))' }
+                  : activeSheet
+                    ? { bottom: 'calc(22px + var(--safe-bottom))' }
+                    : playerOpen
+                      ? { top: 'calc(76px + var(--safe-top))' }
                       : { bottom: currentBook ? 'calc(162px + var(--safe-bottom))' : 'calc(88px + var(--safe-bottom))' }
               }
             >

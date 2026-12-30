@@ -343,13 +343,14 @@ export function NowPlayingView() {
       {/* Hero Stage: 3D Hardcover + Optional Live .srt Glass Band */}
       <div
         ref={heroScrollRef}
-        className="no-scrollbar relative z-10 mx-auto my-1 flex min-h-0 w-full max-w-[440px] flex-1 flex-col items-center justify-center overflow-y-auto py-1 pb-2"
+        className="no-scrollbar relative z-10 mx-auto my-1 flex min-h-0 w-full max-w-[440px] flex-1 flex-col items-center overflow-y-auto py-1 pb-2"
       >
+        <div className="my-auto flex w-full flex-col items-center">
         <div className="relative shrink-0">
           <motion.div
-            animate={{ scale: isPlaying ? (subtitleOverlayOpen ? 0.78 : 1) : (subtitleOverlayOpen ? 0.75 : 0.94) }}
+            animate={{ scale: isPlaying ? (subtitleOverlayOpen ? 0.64 : 1) : (subtitleOverlayOpen ? 0.62 : 0.94) }}
             transition={{ type: 'spring', stiffness: 260, damping: 24 }}
-            className={subtitleOverlayOpen ? '-my-6' : ''}
+            className={subtitleOverlayOpen ? '-my-11' : ''}
           >
             <HardcoverJacket
               layoutId="va-player-cover"
@@ -366,15 +367,17 @@ export function NowPlayingView() {
             type="button"
             onClick={() => setReaderOpen(true)}
             aria-label="Open Immersion Ebook Reader"
-            className="liquid-glass absolute -right-2 -bottom-2.5 z-20 inline-flex min-h-[38px] items-center gap-1 rounded-full px-3.5 text-[11px] font-bold text-[var(--ink-primary)] transition active:scale-95"
+            className={`liquid-glass absolute -right-2 z-20 inline-flex min-h-[36px] items-center gap-1 rounded-full px-3 text-[11px] font-bold text-[var(--ink-primary)] transition active:scale-95 ${
+              subtitleOverlayOpen ? '-bottom-1' : '-bottom-2.5'
+            }`}
           >
             <BookOpen className="h-3.5 w-3.5 shrink-0 text-[var(--accent)]" /> Read
           </button>
         </div>
 
-        {/* Live Subtitle Glass Band (Hindi Devanagari / English / Hinglish) */}
+        {/* Live Subtitle Glass Band (compact fixed slot prevents cover/author clipping & vertical jump) */}
         {subtitleOverlayOpen && (
-          <div className="liquid-glass mt-3 flex w-full flex-col items-center gap-1.5 rounded-[16px] px-3.5 py-2.5">
+          <div className={`liquid-glass mt-2 flex w-full flex-col items-center justify-center gap-1 rounded-[16px] px-3 py-1.5 ${cues.length > 0 ? 'min-h-[72px]' : 'min-h-[52px]'}`}>
             <button
               type="button"
               onClick={() => openSheet('subai', 'transcript')}
@@ -426,7 +429,7 @@ export function NowPlayingView() {
         )}
 
         {/* Editorial Metadata */}
-        <div className="mt-2.5 w-full text-left">
+        <div className={`w-full text-left ${subtitleOverlayOpen ? 'mt-1.5' : 'mt-2.5'}`}>
           <div className="flex items-center justify-between gap-2">
             <button
               type="button"
@@ -458,14 +461,17 @@ export function NowPlayingView() {
           </div>
           <motion.h1
             layoutId="va-player-title"
-            className="font-display mt-0.5 line-clamp-2 text-[24px] leading-[1.2] font-semibold text-[var(--ink-primary)]"
+            className={`font-display mt-0.5 line-clamp-2 font-semibold text-[var(--ink-primary)] ${
+              subtitleOverlayOpen ? 'text-[21px] leading-[1.18]' : 'text-[24px] leading-[1.2]'
+            }`}
           >
             {currentBook.title}
           </motion.h1>
-          <p className="font-display truncate text-[14.5px] italic text-[var(--ink-secondary)]">
+          <p className="font-display mt-0.5 truncate text-[14px] leading-[1.3] italic text-[var(--ink-secondary)]">
             {currentBook.author}
             {currentBook.narrator ? ` · Narr. ${currentBook.narrator}` : ''}
           </p>
+        </div>
         </div>
       </div>
 

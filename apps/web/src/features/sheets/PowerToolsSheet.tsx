@@ -297,6 +297,7 @@ export function PowerToolsSheet({ mode }: { mode: 'opus' | 'integrations' | 'bac
               step={5}
               value={minBatteryPct}
               onChange={(e) => setMinBatteryPct(Number(e.target.value))}
+              style={{ '--va-range-pct': `${((minBatteryPct - 20) / 30) * 100}%` } as React.CSSProperties}
               aria-label="Minimum battery percentage"
               className="va-range"
             />

@@ -124,6 +124,7 @@ export function SleepGesturesSheet() {
             step={0.1}
             value={effects.shakeSensitivityG}
             onChange={(e) => setEffects({ shakeSensitivityG: Number(e.target.value) })}
+            style={{ '--va-range-pct': `${((effects.shakeSensitivityG - 1.6) / 1.9) * 100}%` } as React.CSSProperties}
             aria-label="Shake force threshold in G"
             className="va-range"
           />

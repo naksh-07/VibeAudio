@@ -150,6 +150,7 @@ export function AudioStudioSheet() {
                 step={1}
                 value={effects.volumeBoostDb}
                 onChange={(e) => setEffects({ volumeBoostDb: Number(e.target.value) })}
+                style={{ '--va-range-pct': `${(effects.volumeBoostDb / 15) * 100}%` } as React.CSSProperties}
                 className="va-range"
                 aria-label="Volume boost dB"
               />
@@ -427,6 +428,7 @@ export function AudioStudioSheet() {
               step={5}
               value={effects.autoRewindMaxSec}
               onChange={(e) => setEffects({ autoRewindMaxSec: Number(e.target.value) })}
+              style={{ '--va-range-pct': `${((effects.autoRewindMaxSec - 5) / 55) * 100}%` } as React.CSSProperties}
               aria-label="Maximum auto-rewind seconds"
               className="va-range"
             />
@@ -446,6 +448,7 @@ export function AudioStudioSheet() {
                   step={5}
                   value={rules.skipIntroSec}
                   onChange={(e) => setBookRules(currentBook.bookId, { skipIntroSec: Number(e.target.value) })}
+                  style={{ '--va-range-pct': `${(rules.skipIntroSec / 180) * 100}%` } as React.CSSProperties}
                   aria-label="Skip intro seconds"
                   className="va-range"
                 />
@@ -463,6 +466,7 @@ export function AudioStudioSheet() {
                   step={5}
                   value={rules.skipOutroSec}
                   onChange={(e) => setBookRules(currentBook.bookId, { skipOutroSec: Number(e.target.value) })}
+                  style={{ '--va-range-pct': `${(rules.skipOutroSec / 180) * 100}%` } as React.CSSProperties}
                   aria-label="Skip outro seconds"
                   className="va-range"
                 />

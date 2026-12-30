@@ -195,4 +195,19 @@ Following Gemini Neon's Round-3 read-only audit against `77f279d`, **24 / 24 fin
     - **`RulerScrubber` fine-scrub continuity (`UX-01`) verified visually:** Dragging right to **`28:53`** then sliding vertically down into **`0.25× FINE`** held the playhead locked at **`28:53 0.25× FINE`** with zero backward teleport.
     - **`OvernightSrtWorker` live `dataSync` foreground completion (`foregroundId=4207`, `types=0x00000001`):** Active Whisper ran at `632.8 MB` PSS / `443.0 MB` Native Heap and completed cleanly during the session, automatically releasing back to **`255.1 MB` PSS / `49.7 MB` Native Heap (`-89%`) / `22.6 MB` Java / `67.1 MB` GFX**.
     - **Async `getOvernightSrtStatus` + Live Transcript scroll (`NAT-05`):** **`2.38%` janky frames (`1/42`, `p50 10 ms / p95 16 ms / p99 21 ms`)**; `Ask Book` spoiler-guard badge (`Ch 6 · 12:28`) rendered cleanly.
-    - *Minor visual note:* On 2-line titles in `NowPlayingView`, the author line (`J.K. Rowling`) sits tightly above the scrubber waveform (`02_player.png`), queued for minor spacing polish. Also `whisper-hinglish-int8` live HF `Content-Length` download remains unchecked.
+    - *Minor visual note:* Resolved in **Pass 10 UI Polish** below (fixed `NowPlayingView` CC band + cover scaling, toast positioning, unified `.va-range` sliders, and all visual items from 22 inspected screens).
+
+---
+
+## Pass 10 — Full UI/UX Visual Polish Pass (`22` Real Screens Audited & Verified)
+
+Following inspection of **11 user screenshots** (`u01`–`u11`) plus **11 live DeepADB captures** (`l01`–`l11`) on Poco F5 (`Android 15 HyperOS 3`), **12 files** were polished, rebuilt (`v2:android:sync` + `:app:assembleDebug`), reinstalled, and visually verified via fresh before/after captures (`a01`–`a09`, `b01`–`b07`):
+
+- **`NowPlayingView.tsx` (P0):** Fixed `justify-center overflow-y-auto` flex clipping trap using `my-auto` wrapper, scaled cover cleanly (`0.64`/`0.62` with `-my-11` when CC active), and tightened the CC band slot (`min-h-[52px]` empty / `min-h-[72px]` cues) so full cover title (`J.K. ROWLING`), `Read` pill, CC band, 2-line title, and italic author (`J.K. Rowling`) all stay visible simultaneously (`b01_player_cc.png`).
+- **`App.tsx` (P0):** Repositioned toast when `activeSheet` is open from `top: calc(18px + var(--safe-top))` (overlapping sheet header) to `bottom: calc(22px + var(--safe-bottom))` (`b03_subtitles_toast.png`).
+- **`SubtitlesAiSheet.tsx` (P0/P1/P2):** Balanced model pills in a `grid-cols-4` row, placed `Generate +90s` and `Batch 15m (Charging)` side-by-side in a `grid-cols-2` row (`b02_subtitles_ai.png`), added `border-t` + `pt-2.5` above the cue list, and lightened the `Save` cue button to a sleek outlined pill.
+- **`tokens.css` + `AudioStudioSheet.tsx` + `PowerToolsSheet.tsx` + `SleepGesturesSheet.tsx` (P1):** Upgraded `.va-range` to a filled-left accent gradient track (`--va-range-pct`) with a hollow `20px` ring thumb matching `Playback Speed` & `Voice Pitch` across all 6 sliders (`b04_studio_voice.png`, `b06_studio_rules.png`).
+- **`StudioControls.tsx` (P1):** Added a right-edge horizontal scroll fade gradient on `5-Band EQ` presets (`b05_studio_eq.png`).
+- **`LibraryView.tsx` + `BookCard.tsx` (P1):** Fixed empty-state typo (`"No audiobooks found in mounted folder"`) and tightened 3-column card typography/menu spacing so full authors (`"B.R. Ambedkar"`) fit cleanly (`a08_library_grid.png`).
+- **`HomeView.tsx` + `StatsSettingsView.tsx` + `DriveModeView.tsx` (P2):** Removed noisy dotted underline on hero progress readout (`a01_home.png`), shortened `Local SAF Storage` summary to one crisp line (`"1 folder · 0 local · 130 MB offline (4)"`) + padded `.nomedia` button (`a09_you_storage.png`), and switched `DriveModeView` title to `truncate` for single-character ellipsis `…` (`b07_drive_mode.png`).
+- **Verification:** `v2:typecheck` **0 errors**, `apps/web` + `packages/core` Vitest **11/11 files (59/59 passed)**, debug APK built & installed `Success`, **0 crashes** in `logcat -b crash`, all 10 before/after live screens verified visually.

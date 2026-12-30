@@ -364,37 +364,37 @@ export function SubtitlesAiSheet() {
             </div>
           </div>
 
-          {/* Phase 2 Live On-Device ASR Controls (48dp touch targets) */}
+          {/* Phase 2 Live On-Device ASR Controls (balanced 4-col models + 2-col actions) */}
           <div className="paper-card flex flex-col gap-2.5 rounded-[18px] p-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex flex-wrap gap-1.5">
-                {(
-                  [
-                    { id: 'whisper-base-en-hi', label: 'EN+HI' },
-                    { id: 'indic-conformer-hi', label: 'हिंदी' },
-                    { id: 'whisper-small-en-hi', label: 'Small' },
-                    { id: 'whisper-hinglish-int8', label: 'Hinglish' }
-                  ] as const
-                ).map((m) => (
-                  <button
-                    key={m.id}
-                    type="button"
-                    onClick={() => setAiModel(m.id)}
-                    className={`min-h-[44px] min-w-[48px] rounded-full px-3 text-[11.5px] font-semibold ${
-                      aiModel === m.id
-                        ? 'bg-[var(--accent)] text-[var(--accent-ink)]'
-                        : 'bg-[var(--surface-sunken)] text-[var(--ink-secondary)]'
-                    }`}
-                  >
-                    {m.label}
-                  </button>
-                ))}
-              </div>
+            <div className="grid grid-cols-4 gap-1.5">
+              {(
+                [
+                  { id: 'whisper-base-en-hi', label: 'EN+HI' },
+                  { id: 'indic-conformer-hi', label: 'हिंदी' },
+                  { id: 'whisper-small-en-hi', label: 'Small' },
+                  { id: 'whisper-hinglish-int8', label: 'Hinglish' }
+                ] as const
+              ).map((m) => (
+                <button
+                  key={m.id}
+                  type="button"
+                  onClick={() => setAiModel(m.id)}
+                  className={`min-h-[42px] rounded-full px-2 text-[11.5px] font-semibold transition ${
+                    aiModel === m.id
+                      ? 'bg-[var(--accent)] text-[var(--accent-ink)]'
+                      : 'bg-[var(--surface-sunken)] text-[var(--ink-secondary)]'
+                  }`}
+                >
+                  {m.label}
+                </button>
+              ))}
+            </div>
+            <div className={`grid gap-2 ${vibeToolsAdapter.supported && currentBook ? 'grid-cols-2' : 'grid-cols-1'}`}>
               <button
                 type="button"
                 disabled={!currentBook}
                 onClick={handleGenerateAi}
-                className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-full px-4 text-[12px] font-semibold ${
+                className={`inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-full px-3 text-[12px] font-semibold ${
                   aiRunning
                     ? 'bg-[var(--danger-soft)] text-[var(--danger)]'
                     : 'bg-[var(--accent-soft)] text-[var(--accent)]'
@@ -410,9 +410,7 @@ export function SubtitlesAiSheet() {
                   </>
                 )}
               </button>
-            </div>
-            {vibeToolsAdapter.supported && currentBook && (
-              <div className="flex flex-wrap items-center gap-2">
+              {vibeToolsAdapter.supported && currentBook && (
                 <button
                   type="button"
                   onClick={async () => {
@@ -435,26 +433,26 @@ export function SubtitlesAiSheet() {
                     if (res.ok) setBatchStatus('enqueued');
                     showToast(res.ok ? 'Scheduled 15m chapter batch when charging' : res.reason || 'Schedule failed');
                   }}
-                  className="min-h-[44px] w-fit rounded-full bg-[var(--surface-sunken)] px-4 text-[11.5px] font-semibold text-[var(--ink-secondary)]"
+                  className="inline-flex min-h-[44px] items-center justify-center rounded-full bg-[var(--surface-sunken)] px-3 text-[11.5px] font-semibold text-[var(--ink-secondary)]"
                 >
-                  Chapter Batch (15m · Charging)
+                  Batch 15m (Charging)
                 </button>
-                {(batchStatus === 'enqueued' || batchStatus === 'running' || batchStatus === 'blocked') && (
-                  <div className="inline-flex items-center gap-2 rounded-full bg-[var(--accent-soft)] px-3 py-1.5 text-[11px] font-semibold text-[var(--accent)]">
-                    <span>Batch: {batchStatus}</span>
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        await vibeToolsAdapter.cancelOvernightSrt?.({ bookId: currentBook.bookId, chapterIndex: currentChapterIndex });
-                        setBatchStatus('cancelled');
-                        showToast('Cancelled chapter batch');
-                      }}
-                      className="font-bold underline"
-                    >
-                      Cancel
-                    </button>
-                  </div>
-                )}
+              )}
+            </div>
+            {vibeToolsAdapter.supported && currentBook && (batchStatus === 'enqueued' || batchStatus === 'running' || batchStatus === 'blocked') && (
+              <div className="inline-flex w-fit items-center gap-2 rounded-full bg-[var(--accent-soft)] px-3 py-1.5 text-[11px] font-semibold text-[var(--accent)]">
+                <span>Batch: {batchStatus}</span>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await vibeToolsAdapter.cancelOvernightSrt?.({ bookId: currentBook.bookId, chapterIndex: currentChapterIndex });
+                    setBatchStatus('cancelled');
+                    showToast('Cancelled chapter batch');
+                  }}
+                  className="font-bold underline"
+                >
+                  Cancel
+                </button>
               </div>
             )}
             {aiStatusText && <p className="text-[11px] font-medium text-[var(--ink-secondary)]">{aiStatusText}</p>}
@@ -482,7 +480,7 @@ export function SubtitlesAiSheet() {
                   </button>
                 )}
               </div>
-              <div className="flex flex-col gap-1.5">
+              <div className="flex flex-col gap-2 border-t border-[var(--hairline)] pt-2.5">
                 {visibleCues.map((cue) => {
                   const isActive = cues[activeIdx]?.index === cue.index;
                   return (
@@ -511,7 +509,7 @@ export function SubtitlesAiSheet() {
                       <button
                         type="button"
                         onClick={() => addBookmark(`Cue ${formatTimecode(cue.startMs)}`, '', cue.text, cue.startMs)}
-                        className="min-h-[44px] min-w-[48px] shrink-0 rounded-full bg-[var(--surface-sunken)] px-3 text-[11px] font-semibold text-[var(--ink-secondary)]"
+                        className="mt-0.5 min-h-[38px] shrink-0 rounded-full border border-[var(--hairline)] bg-[var(--surface-sunken)]/60 px-3 text-[11px] font-semibold text-[var(--ink-secondary)] transition active:scale-95"
                       >
                         Save
                       </button>

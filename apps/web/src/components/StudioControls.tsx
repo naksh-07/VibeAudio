@@ -115,29 +115,36 @@ export function StudioEqualizer({
         )}
       </div>
 
-      <div className="no-scrollbar flex gap-1.5 overflow-x-auto pb-0.5" role="tablist" aria-label="EQ presets">
-        {allPresets.map((p) => {
-          const active = presetId === p.id;
-          return (
-            <button
-              key={p.id}
-              type="button"
-              role="tab"
-              aria-selected={active}
-              onClick={() => {
-                Haptics.impact({ style: ImpactStyle.Light }).catch(() => {});
-                onSelectPreset(p.id);
-              }}
-              className={`min-h-[36px] shrink-0 rounded-full px-3.5 text-[12px] font-semibold transition ${
-                active
-                  ? 'bg-[var(--accent)] text-[var(--accent-ink)] shadow-[0_4px_12px_var(--accent-glow)]'
-                  : 'bg-[var(--surface-sunken)] text-[var(--ink-secondary)]'
-              }`}
-            >
-              {p.label}
-            </button>
-          );
-        })}
+      <div className="relative">
+        <div className="no-scrollbar flex gap-1.5 overflow-x-auto pr-8 pb-0.5" role="tablist" aria-label="EQ presets">
+          {allPresets.map((p) => {
+            const active = presetId === p.id;
+            return (
+              <button
+                key={p.id}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => {
+                  Haptics.impact({ style: ImpactStyle.Light }).catch(() => {});
+                  onSelectPreset(p.id);
+                }}
+                className={`min-h-[36px] shrink-0 rounded-full px-3.5 text-[12px] font-semibold transition ${
+                  active
+                    ? 'bg-[var(--accent)] text-[var(--accent-ink)] shadow-[0_4px_12px_var(--accent-glow)]'
+                    : 'bg-[var(--surface-sunken)] text-[var(--ink-secondary)]'
+                }`}
+              >
+                {p.label}
+              </button>
+            );
+          })}
+        </div>
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute top-0 right-0 bottom-0 w-9"
+          style={{ background: 'linear-gradient(90deg, transparent 0%, var(--surface-elevated) 100%)' }}
+        />
       </div>
 
       <div className="paper-card overflow-hidden rounded-[22px] p-3">

@@ -186,7 +186,7 @@ export function HomeView() {
                   <button
                     type="button"
                     onClick={cycleReadoutMode}
-                    className="font-mono-num min-h-[30px] w-fit text-left text-[11px] font-medium text-[var(--ink-tertiary)] underline decoration-dotted underline-offset-2"
+                    className="font-mono-num min-h-[28px] w-fit text-left text-[11.5px] font-medium text-[var(--ink-secondary)] transition active:text-[var(--accent)]"
                     title="Tap to toggle chapter / book time left"
                   >
                     {formatProgressReadout({

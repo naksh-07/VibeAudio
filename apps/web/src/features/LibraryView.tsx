@@ -297,7 +297,7 @@ export function LibraryView() {
               ? 'No matching audiobooks'
               : sourceTab === 'local' && localBooks.length === 0
                 ? safFolders.length > 0
-                  ? 'No audio books found in mounted folder'
+                  ? 'No audiobooks found in mounted folder'
                   : 'No local books mounted yet'
                 : 'No matching audiobooks'}
           </p>

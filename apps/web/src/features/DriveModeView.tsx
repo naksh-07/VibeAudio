@@ -126,7 +126,7 @@ export function DriveModeView() {
         <p className="inline-flex items-center gap-1.5 text-[11px] font-bold tracking-[0.16em] text-[#E89B54] uppercase">
           <span className="h-2 w-2 rounded-full bg-[#E89B54]" /> Drive Mode{webWakeActive ? ' · Screen Awake' : ''}
         </p>
-        <h1 className="font-display mt-1 line-clamp-1 text-[clamp(22px,6vw,28px)] leading-[1.24] font-semibold">{currentBook.title}</h1>
+        <h1 className="font-display mt-1 truncate px-2 text-[clamp(22px,6vw,28px)] leading-[1.24] font-semibold">{currentBook.title}</h1>
         <button
           type="button"
           onClick={cycleReadoutMode}
