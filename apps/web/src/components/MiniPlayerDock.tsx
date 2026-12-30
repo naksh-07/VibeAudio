@@ -63,7 +63,6 @@ export function MiniPlayerDock() {
       style={{ bottom: 'calc(84px + var(--safe-bottom))' }}
     >
       <motion.div
-        layoutId="va-player-surface"
         transition={{ type: 'spring', stiffness: 320, damping: 32 }}
         className="liquid-glass relative flex h-[66px] items-center gap-2 overflow-hidden rounded-[22px] px-2.5"
       >
@@ -73,6 +72,7 @@ export function MiniPlayerDock() {
 
         <button
           type="button"
+          data-va-open-player="true"
           onClick={() => {
             Haptics.impact({ style: ImpactStyle.Light }).catch(() => {});
             setPlayerOpen(true);

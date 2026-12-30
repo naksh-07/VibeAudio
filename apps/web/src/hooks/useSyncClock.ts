@@ -30,6 +30,9 @@ export function useSyncClock(active = true): number {
   useEffect(() => {
     const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
     anchorRef.current = { posMs: positionMs, perfMs: now };
+  }, [positionMs, isPlaying]);
+
+  useEffect(() => {
     const compensated = Math.max(0, positionMs - getAudioRouteLatencyMs(audioRoute) + syncNudgeMs);
     const clamped = durationMs > 0 ? Math.min(durationMs, compensated) : compensated;
     if (!isPlaying || Math.abs(clamped - lastEmittedRef.current) >= 80) {

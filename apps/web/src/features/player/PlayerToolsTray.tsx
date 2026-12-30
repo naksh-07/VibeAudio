@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
+import { AnimatePresence, motion, useDragControls, useReducedMotion } from 'framer-motion';
 import {
   BookOpen,
   Car,
@@ -34,8 +34,8 @@ interface PlayerToolsTrayProps {
 
 /**
  * Swipe-up / tap clubbed tools overlay (`translate3d` GPU animation, zero layout shift).
- * Houses every secondary action moved off the calm main player surface:
- * Studio/Speed, Chapters·Files·Match, Read Ebook, Drive Mode, History, EN/हिंदी, Lock, Details.
+ * - Scroll-safe (`max-h-[88dvh] overflow-y-auto`) with drag bound strictly to the header handle
+ * - Focus trap (`Tab`/`Shift+Tab`), cleaned mount timer, and trigger focus restore on close
  */
 export function PlayerToolsTray({
   open,
@@ -55,13 +55,38 @@ export function PlayerToolsTray({
   onOpenDetails
 }: PlayerToolsTrayProps) {
   const reducedMotion = useReducedMotion();
+  const dragControls = useDragControls();
+  const dialogRef = useRef<HTMLDivElement>(null);
   const closeBtnRef = useRef<HTMLButtonElement>(null);
   const speedLabel = `${playbackSpeed.toFixed(2).replace(/\.?0+$/, '')}×`;
 
   useEffect(() => {
-    if (open) {
-      window.setTimeout(() => closeBtnRef.current?.focus(), 40);
-    }
+    if (!open) return;
+    const prevFocus = document.activeElement as HTMLElement | null;
+    const timer = window.setTimeout(() => closeBtnRef.current?.focus(), 40);
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Tab' || !dialogRef.current) return;
+      const focusables = dialogRef.current.querySelectorAll<HTMLElement>(
+        'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])'
+      );
+      if (focusables.length === 0) return;
+      const first = focusables[0];
+      const last = focusables[focusables.length - 1];
+      if (e.shiftKey && document.activeElement === first) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && document.activeElement === last) {
+        e.preventDefault();
+        first.focus();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener('keydown', onKeyDown);
+      prevFocus?.focus?.({ preventScroll: true });
+    };
   }, [open]);
 
   const runAndClose = (fn: () => void) => {
@@ -88,6 +113,7 @@ export function PlayerToolsTray({
           />
 
           <motion.div
+            ref={dialogRef}
             id="va-player-tools-tray"
             role="dialog"
             aria-modal="true"
@@ -97,28 +123,37 @@ export function PlayerToolsTray({
             exit={reducedMotion ? { opacity: 0 } : { y: '100%' }}
             transition={pickMotion(TRAY_SHEET_SPRING, reducedMotion)}
             drag="y"
+            dragControls={dragControls}
+            dragListener={false}
             dragConstraints={{ top: 0, bottom: 0 }}
             dragElastic={{ top: 0.05, bottom: 0.5 }}
             onDragEnd={(_, info) => {
               if (info.offset.y > 70 || info.velocity.y > 500) onClose();
             }}
-            className="relative z-10 flex w-full max-w-[460px] flex-col gap-3 rounded-t-[28px] border-t border-[var(--hairline)] bg-[var(--surface-elevated)] px-5 pt-3 shadow-[0_-18px_50px_rgba(0,0,0,0.45)]"
+            className="relative z-10 flex max-h-[88dvh] w-full max-w-[460px] flex-col gap-3 overflow-y-auto rounded-t-[28px] border-t border-[var(--hairline)] bg-[var(--surface-elevated)] px-5 pt-3 shadow-[0_-18px_50px_rgba(0,0,0,0.45)]"
             style={{ paddingBottom: 'calc(22px + var(--safe-bottom))' }}
           >
-            <div className="mx-auto h-1 w-10 rounded-full bg-[var(--ink-tertiary)]/35" />
-            <div className="flex items-center justify-between">
-              <h2 className="font-display text-[20px] font-semibold text-[var(--ink-primary)]">
-                Player Tools
-              </h2>
-              <button
-                ref={closeBtnRef}
-                type="button"
-                onClick={onClose}
-                aria-label="Close tools"
-                className="flex h-11 w-11 items-center justify-center rounded-full bg-[var(--surface-sunken)] text-[var(--ink-secondary)] active:scale-90"
-              >
-                <X className="h-5 w-5" />
-              </button>
+            <div
+              className="shrink-0 touch-none"
+              onPointerDown={(e) => {
+                if (!(e.target as HTMLElement).closest('button')) dragControls.start(e);
+              }}
+            >
+              <div aria-hidden="true" className="mx-auto mb-2.5 h-1 w-10 rounded-full bg-[var(--ink-tertiary)]/35" />
+              <div className="flex items-center justify-between">
+                <h2 className="font-display text-[20px] font-semibold text-[var(--ink-primary)]">
+                  Player Tools
+                </h2>
+                <button
+                  ref={closeBtnRef}
+                  type="button"
+                  onClick={onClose}
+                  aria-label="Close tools"
+                  className="flex h-11 w-11 items-center justify-center rounded-full bg-[var(--surface-sunken)] text-[var(--ink-secondary)] active:scale-90"
+                >
+                  <X className="h-5 w-5" />
+                </button>
+              </div>
             </div>
 
             <div className="grid grid-cols-2 gap-2.5">
@@ -199,20 +234,20 @@ export function PlayerToolsTray({
                 <button
                   type="button"
                   onClick={() => runAndClose(onSwitchLanguage)}
-                  className="flex min-h-[48px] items-center justify-center gap-2 rounded-full bg-[var(--surface-sunken)] px-3.5 text-[12.5px] font-semibold text-[var(--ink-primary)] transition active:scale-95"
+                  className="flex min-h-[48px] items-center justify-center gap-2 whitespace-nowrap rounded-full bg-[var(--surface-sunken)] px-3.5 text-[12.5px] font-semibold text-[var(--ink-primary)] transition active:scale-95"
                 >
-                  <Languages className="h-4 w-4 text-[var(--accent)]" />
-                  Audio: {isAudioEn ? 'Switch हिंदी' : 'Switch EN'}
+                  <Languages className="h-4 w-4 shrink-0 text-[var(--accent)]" />
+                  {isAudioEn ? 'EN → हिंदी' : 'हिंदी → EN'}
                 </button>
               )}
               <button
                 type="button"
                 onClick={() => runAndClose(onOpenDetails)}
-                className={`flex min-h-[48px] items-center justify-center gap-2 rounded-full bg-[var(--surface-sunken)] px-3.5 text-[12.5px] font-semibold text-[var(--ink-primary)] transition active:scale-95 ${
+                className={`flex min-h-[48px] items-center justify-center gap-2 whitespace-nowrap rounded-full bg-[var(--surface-sunken)] px-3.5 text-[12.5px] font-semibold text-[var(--ink-primary)] transition active:scale-95 ${
                   hasBilingualAudio ? '' : 'col-span-2'
                 }`}
               >
-                <Info className="h-4 w-4 text-[var(--ink-secondary)]" /> Book Details
+                <Info className="h-4 w-4 shrink-0 text-[var(--ink-secondary)]" /> Book Details
               </button>
             </div>
           </motion.div>

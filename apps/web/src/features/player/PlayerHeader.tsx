@@ -37,7 +37,7 @@ export function PlayerHeader({
         }
       }}
     >
-      <div className="mx-auto mb-2.5 h-[4px] w-10 rounded-full bg-[var(--ink-tertiary)]/35" />
+      <div aria-hidden="true" className="mx-auto mb-2.5 h-[4px] w-10 rounded-full bg-[var(--ink-tertiary)]/35" />
       <header className="flex items-center justify-between gap-2">
         <motion.button
           type="button"
@@ -55,8 +55,8 @@ export function PlayerHeader({
             <button
               type="button"
               onClick={onUnlock}
-              className="liquid-glass inline-flex h-12 items-center gap-1.5 rounded-full px-3.5 text-[12px] font-semibold text-[var(--accent)] ring-1 ring-[var(--accent)]/50 transition active:scale-95"
-              aria-label="Unlock seek controls"
+              className="liquid-glass inline-flex min-h-[48px] items-center gap-1.5 rounded-full px-3.5 py-2 text-[12px] font-semibold text-[var(--accent)] ring-1 ring-[var(--accent)]/50 transition active:scale-95"
+              aria-label="Unlock seek and bookmark controls"
               aria-pressed="true"
             >
               <Lock className="h-4 w-4 shrink-0" /> Locked

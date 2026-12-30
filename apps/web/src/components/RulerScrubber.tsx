@@ -195,7 +195,7 @@ export function RulerScrubber({
       {dragging && (
         <div
           className="liquid-glass pointer-events-none absolute -top-11 z-20 -translate-x-1/2 rounded-full px-3 py-1 whitespace-nowrap"
-          style={{ left: `${Math.min(84, Math.max(16, pct))}%` }}
+          style={{ left: `clamp(78px, ${pct}%, calc(100% - 78px))` }}
         >
           <span className="font-mono-num text-[12px] font-semibold text-[var(--ink-primary)]">
             {formatTimecode(activeMs)}
@@ -225,12 +225,18 @@ export function RulerScrubber({
         onKeyDown={(e) => {
           if (isDisabled) return;
           const step = e.shiftKey ? 30_000 : 10_000;
-          if (e.key === 'ArrowLeft') {
+          if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') {
             e.preventDefault();
             onSeek(Math.max(0, activeMs - step));
-          } else if (e.key === 'ArrowRight') {
+          } else if (e.key === 'ArrowRight' || e.key === 'ArrowUp') {
             e.preventDefault();
             onSeek(Math.min(safeDur, activeMs + step));
+          } else if (e.key === 'PageDown') {
+            e.preventDefault();
+            onSeek(Math.max(0, activeMs - 60_000));
+          } else if (e.key === 'PageUp') {
+            e.preventDefault();
+            onSeek(Math.min(safeDur, activeMs + 60_000));
           } else if (e.key === 'Home') {
             e.preventDefault();
             onSeek(0);
@@ -315,6 +321,7 @@ export function RulerScrubber({
         <button
           type="button"
           onClick={onCycleReadout}
+          aria-label={`Progress readout ${readoutText}. Tap to cycle display mode`}
           className="min-h-[44px] rounded-full bg-[var(--surface-sunken)] px-3.5 text-[11.5px] font-semibold text-[var(--ink-secondary)] transition active:scale-95"
           title="Tap to cycle Chapter left / Book left / % / Total / Files"
         >

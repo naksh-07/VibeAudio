@@ -74,14 +74,19 @@ export function usePlayerChoreography({
   const onFocusCapture = useCallback(
     (e: React.FocusEvent<HTMLElement>) => {
       // Only hold HUD awake for keyboard / assistive `:focus-visible` focus —
-      // touch taps on Play leave DOM focus on the button and must still allow calm dim.
+      // touch taps on Play leave DOM focus on the button and must clear any prior keyboard hold.
       const target = e.target as HTMLElement | null;
+      let isFocusVisible = false;
       if (target && typeof target.matches === 'function') {
         try {
-          if (!target.matches(':focus-visible')) return;
+          isFocusVisible = target.matches(':focus-visible');
         } catch {
-          return;
+          isFocusVisible = false;
         }
+      }
+      if (!isFocusVisible) {
+        setFocusHeld(false);
+        return;
       }
       setFocusHeld(true);
       setHudAwake(true);

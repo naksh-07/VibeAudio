@@ -45,8 +45,8 @@ export function HardcoverJacket({
       ? 'h-11 w-8 rounded-[3px_6px_6px_3px]'
       : size === 'player'
         ? fitContain
-          ? 'aspect-square h-[min(27dvh,220px)] w-auto'
-          : 'aspect-[2/3] h-[min(28dvh,256px)] w-auto'
+          ? 'aspect-square h-full max-h-[min(27dvh,220px)] w-auto max-w-full'
+          : 'aspect-[2/3] h-full max-h-[min(28dvh,256px)] w-auto max-w-full'
         : size === 'hero'
           ? 'aspect-[2/3] w-[108px] shrink-0'
           : 'aspect-[2/3] w-full';

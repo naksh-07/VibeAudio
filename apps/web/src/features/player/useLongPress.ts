@@ -10,8 +10,9 @@ interface LongPressOptions {
 }
 
 /**
- * Reusable pointer + keyboard long-press handler with move-slop cancellation
- * so scrolling/swiping never fires an accidental hold or tap action.
+ * Reusable pointer + keyboard long-press handler with pointer capture, move-slop cancellation,
+ * primary-button guard, and safe disabled re-check inside the timeout so button scale animations
+ * (`active:scale-88`) or locking mid-press never cause ghost holds or dropped taps.
  */
 export function useLongPress({
   disabled = false,
@@ -22,7 +23,7 @@ export function useLongPress({
 }: LongPressOptions) {
   const timerRef = useRef<number | null>(null);
   const firedRef = useRef(false);
-  const activeRef = useRef(false);
+  const activePointerIdRef = useRef<number | null>(null);
   const startRef = useRef<{ x: number; y: number } | null>(null);
   const callbacksRef = useRef({ onTap, onHold, disabled });
   callbacksRef.current = { onTap, onHold, disabled };
@@ -37,47 +38,58 @@ export function useLongPress({
   useEffect(() => clearTimer, []);
 
   const cancel = () => {
-    activeRef.current = false;
+    activePointerIdRef.current = null;
     startRef.current = null;
     clearTimer();
   };
 
   return {
     onPointerDown: (e: React.PointerEvent<HTMLButtonElement>) => {
-      if (callbacksRef.current.disabled) return;
-      activeRef.current = true;
+      if (callbacksRef.current.disabled || activePointerIdRef.current !== null) return;
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      activePointerIdRef.current = e.pointerId;
       firedRef.current = false;
       startRef.current = { x: e.clientX, y: e.clientY };
+      try {
+        e.currentTarget.setPointerCapture(e.pointerId);
+      } catch {
+        // Ignore synthetic events without active pointerId
+      }
       clearTimer();
       timerRef.current = window.setTimeout(() => {
-        if (!activeRef.current) return;
+        if (activePointerIdRef.current === null || callbacksRef.current.disabled) return;
         firedRef.current = true;
         Haptics.impact({ style: ImpactStyle.Medium }).catch(() => {});
         callbacksRef.current.onHold();
       }, delayMs);
     },
     onPointerMove: (e: React.PointerEvent<HTMLButtonElement>) => {
-      if (!activeRef.current || !startRef.current) return;
+      if (activePointerIdRef.current !== e.pointerId || !startRef.current) return;
       if (Math.hypot(e.clientX - startRef.current.x, e.clientY - startRef.current.y) > moveSlopPx) {
         cancel();
       }
     },
-    onPointerUp: () => {
-      const wasActive = activeRef.current;
+    onPointerUp: (e: React.PointerEvent<HTMLButtonElement>) => {
+      if (activePointerIdRef.current !== e.pointerId) return;
       const didFire = firedRef.current;
       cancel();
-      if (wasActive && !didFire && !callbacksRef.current.disabled) {
+      if (!didFire && !callbacksRef.current.disabled) {
         Haptics.impact({ style: ImpactStyle.Light }).catch(() => {});
         callbacksRef.current.onTap();
       }
     },
-    onPointerCancel: cancel,
-    onPointerLeave: cancel,
+    onPointerCancel: (e: React.PointerEvent<HTMLButtonElement>) => {
+      if (activePointerIdRef.current === e.pointerId) cancel();
+    },
+    onContextMenu: (e: React.MouseEvent<HTMLButtonElement>) => {
+      e.preventDefault();
+    },
     onKeyDown: (e: React.KeyboardEvent<HTMLButtonElement>) => {
       if (callbacksRef.current.disabled || e.repeat) return;
       if (e.key === 'Enter' || e.key === ' ') {
         e.preventDefault();
-        callbacksRef.current.onTap();
+        if (e.shiftKey) callbacksRef.current.onHold();
+        else callbacksRef.current.onTap();
       }
     }
   };

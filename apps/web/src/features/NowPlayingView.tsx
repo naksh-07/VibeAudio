@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { motion, useDragControls } from 'framer-motion';
 import { Haptics, ImpactStyle } from '@capacitor/haptics';
-import { formatShortChapterLabel } from '@vibeaudio/core';
+import { computeBookElapsedTotal, formatShortChapterLabel } from '@vibeaudio/core';
 import { useShallow } from 'zustand/react/shallow';
 import { AuroraBackdrop } from '../components/AuroraBackdrop.tsx';
 import { useVibeStore } from '../stores/useVibeStore.ts';
@@ -11,6 +11,16 @@ import { PlayerHeroStage } from './player/PlayerHeroStage.tsx';
 import { PlayerToolsTray } from './player/PlayerToolsTray.tsx';
 import { PlayerTransportDock } from './player/PlayerTransportDock.tsx';
 import { usePlayerChoreography } from './player/usePlayerChoreography.ts';
+
+function formatSubLangBadge(rawLang?: string): string {
+  if (!rawLang) return 'CC';
+  const clean = rawLang.trim().toLowerCase();
+  if (!clean || clean === 'auto') return 'CC';
+  if (clean.startsWith('hi') && clean.includes('nglish')) return 'CC · HG';
+  if (clean.startsWith('hi')) return 'CC · HI';
+  if (clean.startsWith('en')) return 'CC · EN';
+  return `CC · ${clean.slice(0, 2).toUpperCase()}`;
+}
 
 /**
  * Slim orchestrator shell for VibeAudio v4's calm Now Playing surface.
@@ -38,7 +48,6 @@ export function NowPlayingView() {
     bookRulesMap,
     progressMap,
     subtitleMap,
-    lastAutoRewindFeedback,
     setPlayerOpen,
     setPlayerTrayOpen,
     setDriveModeOpen,
@@ -56,8 +65,7 @@ export function NowPlayingView() {
     setScrubbingMode,
     skipBy,
     changeChapter,
-    addBookmark,
-    undoAutoRewind
+    addBookmark
   } = useVibeStore(
     useShallow((s) => ({
       currentBook: s.currentBook,
@@ -78,7 +86,6 @@ export function NowPlayingView() {
       bookRulesMap: s.bookRulesMap,
       progressMap: s.progressMap,
       subtitleMap: s.subtitleMap,
-      lastAutoRewindFeedback: s.lastAutoRewindFeedback,
       setPlayerOpen: s.setPlayerOpen,
       setPlayerTrayOpen: s.setPlayerTrayOpen,
       setDriveModeOpen: s.setDriveModeOpen,
@@ -96,8 +103,7 @@ export function NowPlayingView() {
       setScrubbingMode: s.setScrubbingMode,
       skipBy: s.skipBy,
       changeChapter: s.changeChapter,
-      addBookmark: s.addBookmark,
-      undoAutoRewind: s.undoAutoRewind
+      addBookmark: s.addBookmark
     }))
   );
 
@@ -121,64 +127,66 @@ export function NowPlayingView() {
     };
   }, [subtitleOverlayOpen, setFastSyncPolling]);
 
-  // Close nudge popover automatically when leaving CC stage
-  useEffect(() => {
-    if (!subtitleOverlayOpen && nudgeOpen) setNudgeOpen(false);
-  }, [subtitleOverlayOpen, nudgeOpen]);
+  const subTrack = currentBook ? subtitleMap[`${currentBook.bookId}:${currentChapterIndex}`] : undefined;
+  const cues = subTrack?.cues ?? [];
 
-  // Restore focus to invoking element (MiniPlayerDock) on dismiss
+  // Close inline nudge controls when leaving CC stage, switching chapters, or landing on an empty-cue chapter
   useEffect(() => {
-    const prevFocus = document.activeElement as HTMLElement | null;
+    if ((!subtitleOverlayOpen || cues.length === 0) && nudgeOpen) setNudgeOpen(false);
+  }, [subtitleOverlayOpen, cues.length, currentChapterIndex, nudgeOpen]);
+
+  // Move focus in on open; restore focus to re-mounted MiniPlayerDock open button on close
+  useEffect(() => {
     rootRef.current?.focus({ preventScroll: true });
     return () => {
-      prevFocus?.focus?.({ preventScroll: true });
+      window.requestAnimationFrame(() => {
+        const trigger = document.querySelector<HTMLButtonElement>('[data-va-open-player="true"]');
+        trigger?.focus?.({ preventScroll: true });
+      });
     };
   }, []);
 
-  const { bookTotalMs, priorChaptersMs } = useMemo(() => {
+  const bookId = currentBook?.bookId;
+  const chapterBookmarks = useMemo(() => {
+    if (!bookId) return [];
+    return (bookmarksMap[bookId] || [])
+      .filter((b) => b.chapterIndex === currentChapterIndex)
+      .map((b) => b.positionMs);
+  }, [bookId, bookmarksMap, currentChapterIndex]);
+
+  const { bookElapsedMs, bookTotalMs } = useMemo(() => {
     if (!currentBook || currentBook.chapters.length === 0) {
-      return { bookTotalMs: undefined as number | undefined, priorChaptersMs: undefined as number | undefined };
+      return { bookElapsedMs: undefined as number | undefined, bookTotalMs: undefined as number | undefined };
     }
-    const allHaveDur = currentBook.chapters.every((c) => (c.durationMs ?? 0) > 0);
-    if (!allHaveDur) {
-      return { bookTotalMs: undefined as number | undefined, priorChaptersMs: undefined as number | undefined };
-    }
-    let total = 0;
-    let prior = 0;
-    for (let i = 0; i < currentBook.chapters.length; i += 1) {
-      const d = currentBook.chapters[i].durationMs ?? 0;
-      total += d;
-      if (i < currentChapterIndex) prior += d;
-    }
-    return { bookTotalMs: total, priorChaptersMs: prior };
-  }, [currentBook, currentChapterIndex]);
+    const res = computeBookElapsedTotal(currentBook.chapters, currentChapterIndex, positionMs, durationMs);
+    return {
+      bookElapsedMs: res.bookTotalMs > 0 ? res.bookElapsedMs : undefined,
+      bookTotalMs: res.bookTotalMs > 0 ? res.bookTotalMs : undefined
+    };
+  }, [currentBook, currentChapterIndex, positionMs, durationMs]);
 
   if (!currentBook) return null;
 
   const ch = currentBook.chapters[currentChapterIndex];
   const chShortLabel = formatShortChapterLabel(ch?.name, currentChapterIndex);
   const rules = bookRulesMap[currentBook.bookId];
-  const chapterBookmarks = (bookmarksMap[currentBook.bookId] || [])
-    .filter((b) => b.chapterIndex === currentChapterIndex)
-    .map((b) => b.positionMs);
-  const subTrack = subtitleMap[`${currentBook.bookId}:${currentChapterIndex}`];
-  const cues = subTrack?.cues ?? [];
-  const subLangLabel = subTrack?.lang && subTrack.lang !== 'auto' ? `CC · ${subTrack.lang.toUpperCase()}` : 'CC';
+  const subLangLabel = formatSubLangBadge(subTrack?.lang);
   const hasBilingualAudio = Boolean(currentBook.chaptersHi?.length && currentBook.chaptersEn?.length);
   const savedLang = progressMap[currentBook.bookId]?.activeAudioLang;
   const isAudioEn = savedLang
     ? savedLang === 'en'
-    : Boolean(currentBook.chaptersEn?.length && currentBook.chapters[0]?.url === currentBook.chaptersEn[0]?.url);
+    : Boolean(
+        currentBook.chaptersEn?.length &&
+          currentBook.chaptersHi?.length &&
+          currentBook.chapters === currentBook.chaptersEn
+      );
   const sleepLabel = sleep.active
     ? sleep.mode === 'end_of_chapter'
       ? 'End Ch'
-      : `${Math.ceil(sleep.remainingSec / 60)}m`
+      : sleep.remainingSec <= 0
+        ? 'Ending'
+        : `${Math.max(1, Math.ceil(sleep.remainingSec / 60))}m`
     : 'Sleep';
-  const bookElapsedMs = priorChaptersMs !== undefined ? priorChaptersMs + positionMs : undefined;
-  const autoRewindBanner =
-    lastAutoRewindFeedback && Date.now() < lastAutoRewindFeedback.expiresAtMs
-      ? { rewindSec: lastAutoRewindFeedback.rewindSec }
-      : null;
 
   return (
     <motion.div
@@ -187,7 +195,6 @@ export function NowPlayingView() {
       role="dialog"
       aria-modal="true"
       aria-label="Now Playing"
-      layoutId="va-player-surface"
       initial={{ opacity: 0.9, y: '18%' }}
       animate={{ opacity: 1, y: 0 }}
       exit={{ opacity: 0, y: '100%' }}
@@ -219,79 +226,85 @@ export function NowPlayingView() {
         />
       )}
 
-      <PlayerHeader
-        controlsLocked={controlsLocked}
-        isDimmed={choreo.isDimmed}
-        dragControls={dragControls}
-        scrubbing={scrubbing}
-        onMinimize={() => setPlayerOpen(false)}
-        onUnlock={() => setControlsLocked(false)}
-        onOpenDetails={() => openBookDetails(currentBook.bookId)}
-      />
+      {/* Sibling inert isolation prevents Tab/TalkBack escaping behind open PlayerToolsTray */}
+      <div
+        className="flex min-h-0 flex-1 flex-col"
+        inert={playerTrayOpen}
+        aria-hidden={playerTrayOpen || undefined}
+      >
+        <PlayerHeader
+          controlsLocked={controlsLocked}
+          isDimmed={choreo.isDimmed}
+          dragControls={dragControls}
+          scrubbing={scrubbing}
+          onMinimize={() => setPlayerOpen(false)}
+          onUnlock={() => setControlsLocked(false)}
+          onOpenDetails={() => openBookDetails(currentBook.bookId)}
+        />
 
-      <PlayerHeroStage
-        book={currentBook}
-        chapterLabel={chShortLabel}
-        isPlaying={isPlaying}
-        subtitleOverlayOpen={subtitleOverlayOpen}
-        cues={cues}
-        syncNudgeMs={syncNudgeMs}
-        nudgeOpen={nudgeOpen}
-        controlsLocked={controlsLocked}
-        scrubbing={scrubbing}
-        onWakeHud={choreo.wakeHud}
-        onOpenTray={() => setPlayerTrayOpen(true)}
-        onOpenChapters={() => openSheet('chapters', 'chapters')}
-        onOpenTranscript={() => openSheet('subai', 'transcript')}
-        onToggleNudge={() => setNudgeOpen((v) => !v)}
-        onNudge={setSyncNudgeMs}
-      />
+        <PlayerHeroStage
+          book={currentBook}
+          chapterLabel={chShortLabel}
+          isPlaying={isPlaying}
+          subtitleOverlayOpen={subtitleOverlayOpen}
+          cues={cues}
+          syncNudgeMs={syncNudgeMs}
+          nudgeOpen={nudgeOpen}
+          scrubbing={scrubbing}
+          onWakeHud={choreo.wakeHud}
+          onOpenTray={() => setPlayerTrayOpen(true)}
+          onOpenChapters={() => openSheet('chapters', 'chapters')}
+          onOpenTranscript={() => openSheet('subai', 'transcript')}
+          onToggleNudge={() => setNudgeOpen((v) => !v)}
+          onCloseNudge={() => setNudgeOpen(false)}
+          onNudge={setSyncNudgeMs}
+        />
 
-      <PlayerTransportDock
-        positionMs={positionMs}
-        durationMs={durationMs}
-        playbackSpeed={playbackSpeed}
-        chapterCount={Math.max(currentBook.chapters.length, currentBook.totalChapters || 1)}
-        chapterIndex={currentChapterIndex}
-        chapterShortLabel={chShortLabel}
-        readoutMode={readoutMode}
-        bookElapsedMs={bookElapsedMs}
-        bookTotalMs={bookTotalMs}
-        bookmarkPositionsMs={chapterBookmarks}
-        effects={effects}
-        rules={rules}
-        isPlaying={isPlaying}
-        controlsLocked={controlsLocked}
-        subtitleOverlayOpen={subtitleOverlayOpen}
-        subLangLabel={subLangLabel}
-        sleepActive={sleep.active}
-        sleepLabel={sleepLabel}
-        isDimmed={choreo.isDimmed}
-        dockOpacity={choreo.dockOpacity}
-        secondaryOpacity={choreo.secondaryOpacity}
-        trayOpen={playerTrayOpen}
-        autoRewindBanner={autoRewindBanner}
-        onUndoAutoRewind={undoAutoRewind}
-        onSeek={(ms) => seekTo(ms, true)}
-        onCycleReadout={cycleReadoutMode}
-        onScrubbingChange={(active) => {
-          setScrubbing(active);
-          setScrubbingMode(active);
-        }}
-        onPrevChapter={() => changeChapter(currentChapterIndex - 1, true)}
-        onNextChapter={() => changeChapter(currentChapterIndex + 1, true)}
-        onSkipBy={skipBy}
-        onTogglePlayPause={togglePlayPause}
-        onOpenSleep={() => openSheet('sleep')}
-        onToggleCc={() => setSubtitleOverlayOpen(!subtitleOverlayOpen)}
-        onOpenTranscript={() => openSheet('subai', 'transcript')}
-        onOpenAsk={() => openSheet('subai', 'ai')}
-        onQuickBookmark={() => {
-          void addBookmark();
-        }}
-        onEditBookmark={() => openSheet('mark', 'bookmark')}
-        onOpenTray={() => setPlayerTrayOpen(true)}
-      />
+        <PlayerTransportDock
+          positionMs={positionMs}
+          durationMs={durationMs}
+          playbackSpeed={playbackSpeed}
+          chapterCount={Math.max(currentBook.chapters.length, currentBook.totalChapters || 1)}
+          playableChapterCount={currentBook.chapters.length}
+          chapterIndex={currentChapterIndex}
+          readoutMode={readoutMode}
+          bookElapsedMs={bookElapsedMs}
+          bookTotalMs={bookTotalMs}
+          bookmarkPositionsMs={chapterBookmarks}
+          effects={effects}
+          rules={rules}
+          isPlaying={isPlaying}
+          controlsLocked={controlsLocked}
+          subtitleOverlayOpen={subtitleOverlayOpen}
+          subLangLabel={subLangLabel}
+          sleepActive={sleep.active}
+          sleepLabel={sleepLabel}
+          isDimmed={choreo.isDimmed}
+          dockOpacity={choreo.dockOpacity}
+          secondaryOpacity={choreo.secondaryOpacity}
+          trayOpen={playerTrayOpen}
+          onWakeHud={choreo.wakeHud}
+          onSeek={(ms) => seekTo(ms, true)}
+          onCycleReadout={cycleReadoutMode}
+          onScrubbingChange={(active) => {
+            setScrubbing(active);
+            setScrubbingMode(active);
+          }}
+          onPrevChapter={() => changeChapter(currentChapterIndex - 1, true)}
+          onNextChapter={() => changeChapter(currentChapterIndex + 1, true)}
+          onSkipBy={skipBy}
+          onTogglePlayPause={togglePlayPause}
+          onOpenSleep={() => openSheet('sleep')}
+          onToggleCc={() => setSubtitleOverlayOpen(!subtitleOverlayOpen)}
+          onOpenTranscript={() => openSheet('subai', 'transcript')}
+          onOpenAsk={() => openSheet('subai', 'ai')}
+          onQuickBookmark={() => {
+            void addBookmark();
+          }}
+          onEditBookmark={() => openSheet('mark', 'bookmark')}
+          onOpenTray={() => setPlayerTrayOpen(true)}
+        />
+      </div>
 
       <PlayerToolsTray
         open={playerTrayOpen}

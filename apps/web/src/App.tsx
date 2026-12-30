@@ -50,6 +50,7 @@ class VibeErrorBoundary extends Component<{ children: ReactNode }, { hasError: b
 export function App() {
   const activeTab = useVibeStore((s) => s.activeTab);
   const playerOpen = useVibeStore((s) => s.playerOpen);
+  const playerTrayOpen = useVibeStore((s) => s.playerTrayOpen);
   const driveModeOpen = useVibeStore((s) => s.driveModeOpen);
   const readerOpen = useVibeStore((s) => s.readerOpen);
   const activeSheet = useVibeStore((s) => s.activeSheet);
@@ -243,9 +244,11 @@ export function App() {
                   ? { bottom: 'calc(84px + var(--safe-bottom))' }
                   : activeSheet
                     ? { bottom: 'calc(22px + var(--safe-bottom))' }
-                    : playerOpen
-                      ? { top: 'calc(76px + var(--safe-top))' }
-                      : { bottom: currentBook ? 'calc(162px + var(--safe-bottom))' : 'calc(88px + var(--safe-bottom))' }
+                    : playerTrayOpen
+                      ? { top: 'calc(24px + var(--safe-top))' }
+                      : playerOpen
+                        ? { top: 'calc(80px + var(--safe-top))' }
+                        : { bottom: currentBook ? 'calc(162px + var(--safe-bottom))' : 'calc(88px + var(--safe-bottom))' }
               }
             >
               <span>{toastMessage}</span>

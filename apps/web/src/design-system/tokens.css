@@ -425,7 +425,20 @@ input[type='search']::-webkit-search-results-decoration {
 [data-blur='off'] .paper-card {
   box-shadow: none;
 }
+[data-blur='off'] .play-halo-active {
+  animation: none;
+  opacity: 0;
+}
 .play-halo-active { animation: va-play-halo 2.8s ease-in-out infinite; }
+@media (max-height: 740px) {
+  .va-player-dock {
+    gap: 0.375rem;
+  }
+  .va-player-play-btn {
+    height: 64px;
+    width: 64px;
+  }
+}
 
 @media (prefers-reduced-motion: reduce) {
   .aurora-blob-1,
