@@ -101,7 +101,7 @@ export function LiveCaptionBand({
                   : autoCcPhase === 'downloading_model'
                     ? 'Downloading speech pack'
                     : autoCcPhase === 'generating'
-                      ? 'Generating live captions…'
+                      ? 'Preparing captions…'
                       : 'Checking captions…'}
               </p>
               {autoCcMessage && (

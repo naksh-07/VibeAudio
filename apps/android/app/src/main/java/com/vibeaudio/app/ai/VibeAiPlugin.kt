@@ -209,6 +209,7 @@ class VibeAiPlugin : Plugin() {
         val startMs = call.optLongSafe("startMs", 0L)
         val chapterOffsetMs = call.optLongSafe("chapterOffsetMs", 0L).coerceAtLeast(0L)
         val lookaheadSec = call.optIntSafe("lookaheadSec", 60)
+        val keepRecognizerLoaded = call.getBoolean("keepRecognizerLoaded", false) ?: false
         val replaceExisting = call.getBoolean("replaceExisting", false) ?: false
 
         if (fileUri.startsWith("file://")) {
@@ -242,6 +243,7 @@ class VibeAiPlugin : Plugin() {
             lang = lang,
             startMs = startMs,
             lookaheadSec = lookaheadSec,
+            keepRecognizerLoaded = keepRecognizerLoaded,
             chapterOffsetMs = chapterOffsetMs,
             replaceExisting = replaceExisting,
             onCue = { index, cueStart, cueEnd, text ->
@@ -271,6 +273,15 @@ class VibeAiPlugin : Plugin() {
     @PluginMethod
     fun stopLookaheadSubtitles(call: PluginCall) {
         asrWorker.stop()
+        call.resolve(JSObject().put("ok", true))
+    }
+
+    @PluginMethod
+    fun releaseAsrMemory(call: PluginCall) {
+        asrWorker.stop()
+        scope.launch {
+            asrWorker.releaseRecognizer()
+        }
         call.resolve(JSObject().put("ok", true))
     }
 

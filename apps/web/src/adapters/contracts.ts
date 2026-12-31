@@ -135,9 +135,11 @@ export interface VibeAiAdapter {
     startMs: number;
     chapterOffsetMs?: number;
     lookaheadSec: number;
+    keepRecognizerLoaded?: boolean;
     replaceExisting?: boolean;
   }): Promise<{ ok: boolean; reason?: string }>;
   stopLookaheadSubtitles(): Promise<void>;
+  releaseAsrMemory?: () => Promise<void>;
   indexBookCues(bookId: string, chapterIndex: number, cues: Array<{ startMs: number; endMs: number; text: string }>): Promise<number>;
   querySpoilerFreeRag(opts: {
     bookId: string;

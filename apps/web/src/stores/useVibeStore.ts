@@ -1042,12 +1042,11 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
         };
         db.progress.put(nextProg).catch(() => {});
         set((s) => ({ progressMap: { ...s.progressMap, [nextProg.bookId]: nextProg } }));
-        // Rolling Auto-Pilot CC: silently extend before playback runs out of generated cues
+        // Seamless Auto-Pilot CC: keep the entire chapter generated ahead (and instantly recover after seeks even mid-stream)
         if (
           snap.isPlaying &&
           state.subtitleOverlayOpen &&
-          !state.aiRunning &&
-          state.autoCcPhase === 'idle' &&
+          (state.autoCcPhase === 'idle' || state.autoCcPhase === 'generating') &&
           vibeAiAdapter.supported
         ) {
           const curLang = resolveActiveAudioLang(state.currentBook, prev?.activeAudioLang);
@@ -1057,9 +1056,14 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
           if (existingCues.length > 0) {
             const lastEnd = existingCues[existingCues.length - 1].endMs;
             const firstStart = existingCues[0].startMs;
-            const nearEnd = (nextDur <= 0 || lastEnd < nextDur - 3_000) && snap.positionMs >= lastEnd - 35_000;
-            const beforeStart = snap.positionMs + 5_000 < firstStart;
-            if ((nearEnd || beforeStart) && now - autoCcLastExtendAtMs >= 12_000) {
+            const seekedOutside = snap.positionMs + 5_000 < firstStart || snap.positionMs > lastEnd + 8_000;
+            const nearEnd =
+              state.autoCcPhase === 'idle' &&
+              !state.aiRunning &&
+              (nextDur <= 0 || lastEnd < nextDur - 3_000) &&
+              snap.positionMs >= lastEnd - 60_000;
+            const cooldownMs = seekedOutside ? 3_500 : 12_000;
+            if ((seekedOutside || nearEnd) && now - autoCcLastExtendAtMs >= cooldownMs) {
               void get().ensureLiveCaptionsForCurrentChapter();
             }
           }
@@ -1836,8 +1840,12 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
     setSetting('subtitleOverlayOpen', open).catch(() => {});
     if (open) {
       void get().ensureLiveCaptionsForCurrentChapter();
-    } else if (get().autoCcPhase !== 'idle' || get().aiRunning) {
-      void get().cancelAutoCc();
+    } else {
+      if (get().autoCcPhase !== 'idle' || get().aiRunning) {
+        void get().cancelAutoCc();
+      }
+      // Free native ONNX recognizer arena (~250-350 MB) cleanly when user turns CC off
+      void vibeAiAdapter.releaseAsrMemory?.();
     }
   },
 
@@ -3025,14 +3033,16 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
     autoCcLastExtendKey = key;
     autoCcLastExtendAtMs = Date.now();
     autoCcLastExtendTargetMs = extendStartMs;
-    const langTag = readyPackId === 'indic-conformer-hi' ? 'Devanagari INT8' : `${resolvedLang.toUpperCase()} · INT8`;
+    const totalChDurMs = get().durationMs || ch?.durationMs || 0;
+    const remainSec = totalChDurMs > 0 ? Math.ceil((totalChDurMs - extendStartMs) / 1000) + 15 : 1800;
+    const wholeChapterSec = Math.max(120, Math.min(3600, remainSec));
     get().prepareAiSubtitleRun(subBookId, chIdx, resolvedLang, false);
     set({
       autoCcPhase: 'generating',
-      autoCcMessage: `Local ${langTag} · Silero VAD`,
+      autoCcMessage: 'Preparing captions…',
       autoCcDownloadPct: 0,
       aiRunning: true,
-      aiStatusText: 'Starting on-device captions...'
+      aiStatusText: 'Preparing captions…'
     });
     const res = await vibeAiAdapter.startLookaheadSubtitles({
       bookId: subBookId,
@@ -3042,7 +3052,8 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
       modelId: readyPackId as AsrModelId,
       startMs: extendStartMs,
       chapterOffsetMs: chStartOffsetMs,
-      lookaheadSec: 120
+      lookaheadSec: wholeChapterSec,
+      keepRecognizerLoaded: true
     });
     if (!stillActive()) return;
     if (!res.ok) {
@@ -3070,8 +3081,11 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
       await vibeAiAdapter.stopLookaheadSubtitles().catch(() => {});
     }
     if (dlKey) {
-      const [bId, cStr] = dlKey.split(':');
-      if (bId && cStr !== undefined) {
+      // Bilingual keys contain two colons (e.g. "book-id:hi:0") -> split on the LAST colon!
+      const sep = dlKey.lastIndexOf(':');
+      const bId = sep > 0 ? dlKey.slice(0, sep) : '';
+      const cStr = sep > 0 ? dlKey.slice(sep + 1) : '';
+      if (bId && cStr !== '' && Number.isFinite(Number(cStr))) {
         await get().cancelOfflineChapter(bId, Number(cStr)).catch(() => {});
       }
     }

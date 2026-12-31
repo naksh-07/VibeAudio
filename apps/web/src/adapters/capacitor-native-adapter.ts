@@ -174,9 +174,11 @@ interface VibeAiPluginInterface {
     startMs: number;
     chapterOffsetMs?: number;
     lookaheadSec: number;
+    keepRecognizerLoaded?: boolean;
     replaceExisting?: boolean;
   }): Promise<{ ok: boolean; reason?: string }>;
   stopLookaheadSubtitles(): Promise<{ ok: boolean }>;
+  releaseAsrMemory(): Promise<{ ok: boolean }>;
   indexBookCues(opts: {
     bookId: string;
     chapterIndex: number;
@@ -760,6 +762,10 @@ export const vibeAiAdapter: VibeAiAdapter = {
   async stopLookaheadSubtitles() {
     if (!isAndroidNative()) return;
     await VibeAi.stopLookaheadSubtitles().catch(() => {});
+  },
+  async releaseAsrMemory() {
+    if (!isAndroidNative()) return;
+    await VibeAi.releaseAsrMemory().catch(() => {});
   },
   async indexBookCues(bookId, chapterIndex, cues) {
     if (!isAndroidNative() || !cues.length) return 0;

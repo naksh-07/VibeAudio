@@ -300,6 +300,39 @@ class LookaheadAsrWorker(
                 var vadOriginMs: Long? = null
                 var expectedNextChunkMs: Long? = null
                 val wordRows = mutableListOf<String>()
+                var lastCheckpointCount = 0
+                val targetFile = cacheFile(bookId, chapterIndex)
+
+                fun flushCheckpointToDisk(allowReplace: Boolean, indexRag: Boolean) {
+                    if (collected.isEmpty()) return
+                    val tmpFile = File(targetFile.parentFile, "${targetFile.name}.tmp")
+                    try {
+                        val merged = if (allowReplace) {
+                            collected.sortedBy { it.startMs }
+                        } else {
+                            mergeCues(readExistingCues(targetFile, chapterIndex), collected)
+                        }
+                        val srt = buildString {
+                            merged.forEachIndexed { idx, row ->
+                                append(idx + 1).append('\n')
+                                append(formatSrtTime(row.startMs)).append(" --> ").append(formatSrtTime(row.endMs)).append('\n')
+                                append(row.text).append("\n\n")
+                            }
+                        }
+                        tmpFile.writeText(srt, Charsets.UTF_8)
+                        // POSIX atomic rename replaces targetFile without deleting it first
+                        if (!tmpFile.renameTo(targetFile)) {
+                            tmpFile.copyTo(targetFile, overwrite = true)
+                            runCatching { tmpFile.delete() }
+                        }
+                        if (indexRag) {
+                            ragIndex.indexChapterCues(bookId, chapterIndex, merged)
+                        }
+                        lastCheckpointCount = collected.size
+                    } catch (_: Throwable) {
+                        runCatching { tmpFile.delete() }
+                    }
+                }
 
                 fun transcribeAndEmit(samples: FloatArray, segStartMs: Long, segEndMs: Long) {
                     if (samples.size < PcmLookaheadDecoder.TARGET_SAMPLE_RATE / 3) return
@@ -329,6 +362,14 @@ class LookaheadAsrWorker(
                                 wordRows.add(org.json.JSONObject().put("startMs", relStart).put("endMs", relEnd).put("tokens", arr).toString())
                             }
                             onCue(cueIdx++, row.startMs, row.endMs, row.text)
+                            // Periodic crash/seek-safe checkpoint during continuous whole-chapter generation
+                            if (collected.size - lastCheckpointCount >= 10) {
+                                flushCheckpointToDisk(allowReplace = false, indexRag = false)
+                            }
+                            // Smart thermal pacing once ~2-3 min of captions are buffered ahead
+                            if (collected.size > 18 && isRunning && runGeneration.get() == myGen) {
+                                runCatching { Thread.sleep(55L) }
+                            }
                         }
                     } finally {
                         stream.release()
@@ -421,30 +462,10 @@ class LookaheadAsrWorker(
                         }
                     }
 
-                    if (collected.isNotEmpty() && (outcome == PcmLookaheadDecoder.DecodeOutcome.OK || outcome == PcmLookaheadDecoder.DecodeOutcome.BATTERY_LOW)) {
-                        val targetFile = cacheFile(bookId, chapterIndex)
-                        val tmpFile = File(targetFile.parentFile, "${targetFile.name}.tmp")
+                    if (collected.isNotEmpty() && (outcome == PcmLookaheadDecoder.DecodeOutcome.OK || outcome == PcmLookaheadDecoder.DecodeOutcome.BATTERY_LOW || outcome == PcmLookaheadDecoder.DecodeOutcome.CANCELLED)) {
                         // Only allow destructive replaceExisting overwrite when decode completed OK (R5-05)
                         val allowReplace = shouldAllowDestructiveReplace(replaceExisting, outcome)
-                        val merged = if (allowReplace) {
-                            collected.sortedBy { it.startMs }
-                        } else {
-                            mergeCues(readExistingCues(targetFile, chapterIndex), collected)
-                        }
-                        val srt = buildString {
-                            merged.forEachIndexed { idx, row ->
-                                append(idx + 1).append('\n')
-                                append(formatSrtTime(row.startMs)).append(" --> ").append(formatSrtTime(row.endMs)).append('\n')
-                                append(row.text).append("\n\n")
-                            }
-                        }
-                        tmpFile.writeText(srt, Charsets.UTF_8)
-                        // POSIX atomic rename replaces targetFile without deleting it first
-                        if (!tmpFile.renameTo(targetFile)) {
-                            tmpFile.copyTo(targetFile, overwrite = true)
-                            tmpFile.delete()
-                        }
-                        ragIndex.indexChapterCues(bookId, chapterIndex, merged)
+                        flushCheckpointToDisk(allowReplace = allowReplace, indexRag = true)
                         val wordsFile = File(targetFile.parentFile, "${targetFile.nameWithoutExtension}.words.json")
                         if (allowReplace && wordRows.isEmpty()) {
                             runCatching { if (wordsFile.exists()) wordsFile.delete() }
@@ -475,7 +496,7 @@ class LookaheadAsrWorker(
                                 tmpWordsFile.writeText(outArr.toString(), Charsets.UTF_8)
                                 if (!tmpWordsFile.renameTo(wordsFile)) {
                                     tmpWordsFile.copyTo(wordsFile, overwrite = true)
-                                    tmpWordsFile.delete()
+                                    runCatching { tmpWordsFile.delete() }
                                 }
                             }
                         }
