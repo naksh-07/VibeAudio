@@ -124,7 +124,7 @@ export function LiveCaptionBand({
                 <button
                   type="button"
                   onClick={onCancelAutoCc}
-                  className="inline-flex min-h-[40px] items-center gap-1 rounded-full bg-[var(--surface-sunken)] px-4 text-[12px] font-semibold text-[var(--ink-primary)] transition active:scale-95"
+                  className="inline-flex min-h-[44px] items-center gap-1 rounded-full bg-[var(--surface-sunken)] px-4 text-[12px] font-semibold text-[var(--ink-primary)] transition active:scale-95"
                 >
                   <X className="h-3.5 w-3.5 shrink-0" /> Cancel
                 </button>
@@ -132,7 +132,7 @@ export function LiveCaptionBand({
               <button
                 type="button"
                 onClick={onOpenTranscript}
-                className="min-h-[40px] rounded-full px-3 text-[12px] font-semibold text-[var(--ink-secondary)] transition active:text-[var(--accent)]"
+                className="min-h-[44px] rounded-full px-3 text-[12px] font-semibold text-[var(--ink-secondary)] transition active:text-[var(--accent)]"
               >
                 Open Transcript
               </button>

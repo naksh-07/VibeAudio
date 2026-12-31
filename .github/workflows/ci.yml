@@ -99,4 +99,6 @@ jobs:
                           p_align = struct.unpack_from("<Q", data, off + 48)[0]
                           aligns.append(hex(p_align))
                   print(f"  {so}: PT_LOAD p_align={aligns}")
+                  for align_hex in aligns:
+                      assert int(align_hex, 16) >= 0x4000, f"{so} PT_LOAD p_align={align_hex} < 0x4000 (not 16 KB aligned)"
           PY

@@ -26,6 +26,20 @@ object PcmLookaheadDecoder {
     const val TARGET_SAMPLE_RATE = 16_000
     private const val MAX_STALL_ITERS = 250
 
+    internal fun sanitizeFloatPcmSample(v: Float): Float =
+        if (v.isFinite()) v.coerceIn(-1f, 1f) else 0f
+
+    internal fun applyLowPassInPlace(mono: FloatArray, initialState: Float, alpha: Float): Float {
+        var state = if (initialState.isFinite()) initialState else 0f
+        for (i in mono.indices) {
+            val s = sanitizeFloatPcmSample(mono[i])
+            state += alpha * (s - state)
+            if (!state.isFinite()) state = 0f
+            mono[i] = state
+        }
+        return state
+    }
+
     /**
      * Streams decoded 16 kHz mono float chunks from `[startMs, endMs)` via [onChunk].
      * Return `false` from [onChunk] to stop early (cancellation / lookahead cap reached).
@@ -147,7 +161,7 @@ object PcmLookaheadDecoder {
                                 val totalFrames = floatBuf.remaining() / srcChannels
                                 FloatArray(totalFrames) {
                                     var sum = 0f
-                                    for (c in 0 until srcChannels) sum += floatBuf.get()
+                                    for (c in 0 until srcChannels) sum += sanitizeFloatPcmSample(floatBuf.get())
                                     (sum / srcChannels).coerceIn(-1f, 1f)
                                 }
                             } else {
@@ -167,10 +181,7 @@ object PcmLookaheadDecoder {
                                     val rc = 1.0 / (2.0 * PI * 7000.0)
                                     val dt = 1.0 / srcSampleRate.toDouble()
                                     val alpha = (dt / (rc + dt)).toFloat().coerceIn(0.05f, 1f)
-                                    for (i in 0 until totalFrames) {
-                                        lpState += alpha * (mono[i] - lpState)
-                                        mono[i] = lpState
-                                    }
+                                    lpState = applyLowPassInPlace(mono, lpState, alpha)
                                 }
 
                                 val step = srcSampleRate.toDouble() / TARGET_SAMPLE_RATE.toDouble()

@@ -51,19 +51,19 @@ export function BackupPreviewCard({ payload, fileName, onConfirm, onCancel }: Ba
       <div className="grid grid-cols-4 gap-1.5 text-center">
         <div className="rounded-[10px] bg-[var(--surface-elevated)] py-1.5">
           <p className="font-mono-num text-[13px] font-semibold text-[var(--ink-primary)]">{progressCount}</p>
-          <p className="text-[10px] text-[var(--ink-tertiary)]">Books</p>
+          <p className="text-[11px] text-[var(--ink-tertiary)]">Books</p>
         </div>
         <div className="rounded-[10px] bg-[var(--surface-elevated)] py-1.5">
           <p className="font-mono-num text-[13px] font-semibold text-[var(--ink-primary)]">{bookmarksCount}</p>
-          <p className="text-[10px] text-[var(--ink-tertiary)]">Marks</p>
+          <p className="text-[11px] text-[var(--ink-tertiary)]">Marks</p>
         </div>
         <div className="rounded-[10px] bg-[var(--surface-elevated)] py-1.5">
           <p className="font-mono-num text-[13px] font-semibold text-[var(--ink-primary)]">{charsCount}</p>
-          <p className="text-[10px] text-[var(--ink-tertiary)]">Cast</p>
+          <p className="text-[11px] text-[var(--ink-tertiary)]">Cast</p>
         </div>
         <div className="rounded-[10px] bg-[var(--surface-elevated)] py-1.5">
           <p className="font-mono-num text-[13px] font-semibold text-[var(--ink-primary)]">{sessionsCount}</p>
-          <p className="text-[10px] text-[var(--ink-tertiary)]">Days</p>
+          <p className="text-[11px] text-[var(--ink-tertiary)]">Days</p>
         </div>
       </div>
 

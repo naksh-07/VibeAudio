@@ -6,7 +6,13 @@ import { vibeAiAdapter, vibeToolsAdapter } from '../../adapters/capacitor-native
 import { askByokSpoilerFreeAi, DEFAULT_BYOK_CONFIG, type ByokAiConfig, type ByokProvider } from '../../adapters/byok-ai.ts';
 import type { RagSearchHit } from '../../adapters/contracts.ts';
 import { getSetting, setSetting } from '../../adapters/local-db.ts';
-import { useVibeStore, type AsrLangPref, type AsrModelId } from '../../stores/useVibeStore.ts';
+import {
+  resolveActiveAudioLang,
+  resolveSubtitleBookId,
+  useVibeStore,
+  type AsrLangPref,
+  type AsrModelId
+} from '../../stores/useVibeStore.ts';
 
 export function SubtitlesAiSheet() {
   const {
@@ -15,11 +21,13 @@ export function SubtitlesAiSheet() {
     currentChapterIndex,
     positionMs,
     subtitleMap,
+    progressMap,
     asrPrefsMap,
     offlineMap,
     aiRunning,
     aiStatusText,
     setLiveAiState,
+    prepareAiSubtitleRun,
     setBookAsrPref,
     clearChapterSubtitles,
     importSrtText,
@@ -35,11 +43,13 @@ export function SubtitlesAiSheet() {
       currentChapterIndex: s.currentChapterIndex,
       positionMs: s.positionMs,
       subtitleMap: s.subtitleMap,
+      progressMap: s.progressMap,
       asrPrefsMap: s.asrPrefsMap,
       offlineMap: s.offlineMap,
       aiRunning: s.aiRunning,
       aiStatusText: s.aiStatusText,
       setLiveAiState: s.setLiveAiState,
+      prepareAiSubtitleRun: s.prepareAiSubtitleRun,
       setBookAsrPref: s.setBookAsrPref,
       clearChapterSubtitles: s.clearChapterSubtitles,
       importSrtText: s.importSrtText,
@@ -76,7 +86,11 @@ export function SubtitlesAiSheet() {
   const ragSeqRef = useRef(0);
   const indexedWatermarkRef = useRef<Map<string, string>>(new Map());
 
-  const key = currentBook ? `${currentBook.bookId}:${currentChapterIndex}` : '';
+  const activeAudioLang = currentBook
+    ? resolveActiveAudioLang(currentBook, progressMap[currentBook.bookId]?.activeAudioLang)
+    : undefined;
+  const subBookId = currentBook ? resolveSubtitleBookId(currentBook, activeAudioLang) : '';
+  const key = currentBook ? `${subBookId}:${currentChapterIndex}` : '';
   const track = key ? subtitleMap[key] : undefined;
   const cues = track?.cues ?? [];
   const activeIdx = cues.length ? findActiveCueIndex(cues, positionMs) : -1;
@@ -144,18 +158,19 @@ export function SubtitlesAiSheet() {
   useEffect(() => {
     if (!currentBook) return;
     let cancelled = false;
-    // Restore cached native .srt silently if Dexie has none yet
+    // Restore cached native .srt silently if Dexie has none yet (preserve resolved lang, never 'ai' — R5-02)
     if (vibeAiAdapter.supported && cues.length === 0) {
-      vibeAiAdapter.getCachedSrt(currentBook.bookId, currentChapterIndex).then((res) => {
+      const savedLang = asrPrefsMap[currentBook.bookId]?.lang || 'auto';
+      vibeAiAdapter.getCachedSrt(subBookId, currentChapterIndex).then((res) => {
         if (!cancelled && res.found && res.srt) {
-          importSrtText(currentBook.bookId, currentChapterIndex, res.srt, 'ai', true).catch(() => {});
+          importSrtText(subBookId, currentChapterIndex, res.srt, savedLang, true, 'ai').catch(() => {});
         }
       });
     }
     return () => {
       cancelled = true;
     };
-  }, [currentBook?.bookId, currentChapterIndex]);
+  }, [currentBook?.bookId, subBookId, currentChapterIndex]);
 
   const resolvePlayableLocalUri = (): string | null => {
     if (!currentBook) return null;
@@ -188,6 +203,7 @@ export function SubtitlesAiSheet() {
     const chStartOffsetMs = off?.status === 'downloaded' ? 0 : (ch?.startMs ?? 0);
     const effectiveLang: AsrLangPref = aiModel === 'indic-conformer-hi' ? 'hi' : asrLang;
     const replaceExisting = cues.length > 0 && Boolean(track?.lang && track.lang !== effectiveLang);
+    prepareAiSubtitleRun(subBookId, currentChapterIndex, effectiveLang, replaceExisting);
     setLiveAiState({
       liveAiCues: replaceExisting ? [] : [...cues],
       aiRunning: true,
@@ -196,7 +212,7 @@ export function SubtitlesAiSheet() {
         : 'Starting on-device sherpa-onnx...'
     });
     const res = await vibeAiAdapter.startLookaheadSubtitles({
-      bookId: currentBook.bookId,
+      bookId: subBookId,
       chapterIndex: currentChapterIndex,
       fileUri: localUri,
       lang: effectiveLang,
@@ -348,7 +364,9 @@ export function SubtitlesAiSheet() {
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-1.5">
               <span className="font-mono-num rounded-full bg-[var(--surface-sunken)] px-3 py-1 text-[11px] font-semibold text-[var(--ink-secondary)]">
-                {cues.length > 0 ? `${cues.length} cues · ${track?.lang || 'auto'}` : 'No .srt loaded'}
+                {cues.length > 0
+                  ? `${cues.length} ${cues.length === 1 ? 'cue' : 'cues'} · ${track?.lang || 'auto'}`
+                  : 'No .srt loaded'}
               </span>
               {cues.length > 0 && currentBook && (
                 <button
@@ -365,7 +383,8 @@ export function SubtitlesAiSheet() {
                       window.clearTimeout(clearTimerRef.current);
                       clearTimerRef.current = null;
                     }
-                    await clearChapterSubtitles(currentBook.bookId, currentChapterIndex);
+                    await clearChapterSubtitles(subBookId, currentChapterIndex);
+                    indexedWatermarkRef.current.delete(key);
                   }}
                   aria-label={confirmClear ? 'Confirm clear saved captions' : 'Clear saved captions'}
                   className={`inline-flex min-h-[44px] items-center gap-1 rounded-full px-3 text-[11px] font-semibold transition active:scale-95 ${
@@ -479,7 +498,7 @@ export function SubtitlesAiSheet() {
                         setAsrLang(l.id);
                         if (currentBook) void setBookAsrPref(currentBook.bookId, { lang: l.id });
                       }}
-                      className={`min-h-[36px] rounded-full px-3 text-[11px] font-semibold transition ${
+                      className={`min-h-[44px] rounded-full px-3 text-[11px] font-semibold transition ${
                         asrLang === l.id
                           ? 'bg-[var(--surface-elevated)] text-[var(--ink-primary)] shadow-sm'
                           : 'text-[var(--ink-secondary)]'

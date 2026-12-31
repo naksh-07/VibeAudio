@@ -83,7 +83,7 @@ export function HardcoverJacket({
         )}
 
         {isLocal && size !== 'thumb' && (
-          <span className="absolute top-2 left-5 z-[6] inline-flex items-center gap-1 rounded-full bg-[#1C1814]/84 px-1.5 py-0.5 text-[10.5px] font-bold tracking-wider text-[#F5EFE6] uppercase">
+          <span className="absolute top-2 left-5 z-[6] inline-flex items-center gap-1 rounded-full bg-[#1C1814]/84 px-1.5 py-0.5 text-[11px] font-bold tracking-wider text-[#F5EFE6] uppercase">
             <FolderOpen className="h-2.5 w-2.5 shrink-0 stroke-[2.2]" /> {localBadgeLabel}
           </span>
         )}

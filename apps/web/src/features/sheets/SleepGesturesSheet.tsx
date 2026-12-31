@@ -46,7 +46,7 @@ export function SleepGesturesSheet() {
           </div>
           {effects.sleepSchedule.enabled && (
             <div className="grid grid-cols-2 gap-2 pt-1">
-              <label className="flex flex-col gap-1 text-[10.5px] font-semibold text-[var(--ink-secondary)]">
+              <label className="flex flex-col gap-1 text-[11px] font-semibold text-[var(--ink-secondary)]">
                 Start
                 <input
                   type="time"
@@ -57,7 +57,7 @@ export function SleepGesturesSheet() {
                   className="font-mono-num h-11 rounded-full bg-[var(--surface-sunken)] px-3 text-[12.5px] text-[var(--ink-primary)]"
                 />
               </label>
-              <label className="flex flex-col gap-1 text-[10.5px] font-semibold text-[var(--ink-secondary)]">
+              <label className="flex flex-col gap-1 text-[11px] font-semibold text-[var(--ink-secondary)]">
                 End
                 <input
                   type="time"

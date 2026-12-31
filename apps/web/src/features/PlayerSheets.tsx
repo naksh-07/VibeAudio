@@ -60,9 +60,21 @@ export function PlayerSheets({ inert = false }: { inert?: boolean }) {
   const dialogRef = useRef<HTMLDivElement>(null);
   const triggerElRef = useRef<HTMLElement | null>(null);
 
+  // Capture & restore trigger element strictly on PlayerSheets mount/unmount so
+  // Sheet A -> Sheet B handoffs never lose focus to document.body (R5-07).
+  useEffect(() => {
+    triggerElRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    return () => {
+      const prev = triggerElRef.current;
+      triggerElRef.current = null;
+      if (prev && prev.isConnected) {
+        window.requestAnimationFrame(() => prev.focus());
+      }
+    };
+  }, []);
+
   useEffect(() => {
     if (!activeSheet) return;
-    triggerElRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const raf = window.requestAnimationFrame(() => dialogRef.current?.focus());
 
     const onKeyDown = (e: KeyboardEvent) => {
@@ -96,11 +108,6 @@ export function PlayerSheets({ inert = false }: { inert?: boolean }) {
     return () => {
       window.cancelAnimationFrame(raf);
       window.removeEventListener('keydown', onKeyDown);
-      const prev = triggerElRef.current;
-      triggerElRef.current = null;
-      if (prev && prev.isConnected) {
-        window.requestAnimationFrame(() => prev.focus());
-      }
     };
   }, [activeSheet]);
 

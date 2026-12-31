@@ -50,18 +50,18 @@ export function PlayerHeader({
           onClick={onMinimize}
           animate={{ opacity: isDimmed ? 0.5 : 1 }}
           transition={opacityTransition}
-          className="liquid-glass flex h-12 w-12 items-center justify-center rounded-full text-[var(--ink-primary)] transition active:scale-90"
+          className="liquid-glass flex h-12 w-12 shrink-0 items-center justify-center rounded-full text-[var(--ink-primary)] transition active:scale-90"
           aria-label="Minimize player"
         >
           <ChevronDown className="h-5 w-5" />
         </motion.button>
 
-        <div className="flex items-center gap-2">
+        <div className="flex shrink-0 items-center gap-2">
           {controlsLocked && (
             <button
               type="button"
               onClick={onUnlock}
-              className="liquid-glass inline-flex min-h-[48px] items-center gap-1.5 rounded-full px-3.5 py-2 text-[12px] font-semibold text-[var(--accent)] ring-1 ring-[var(--accent)]/50 transition active:scale-95"
+              className="liquid-glass inline-flex min-h-[48px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3 py-2 text-[12px] font-semibold text-[var(--accent)] ring-1 ring-[var(--accent)]/50 transition active:scale-95"
               aria-label="Unlock seek and bookmark controls"
               aria-pressed="true"
             >
@@ -75,7 +75,7 @@ export function PlayerHeader({
               animate={{ opacity: isDimmed ? 0.5 : 1 }}
               transition={opacityTransition}
               aria-label={isAudioEn ? 'Switch audio to Hindi' : 'Switch audio to English'}
-              className="liquid-glass inline-flex h-12 items-center gap-1 rounded-full px-3.5 text-[12px] font-semibold text-[var(--ink-primary)] transition active:scale-95"
+              className="liquid-glass inline-flex h-12 shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-3.5 text-[12px] font-semibold text-[var(--ink-primary)] transition active:scale-95"
             >
               <Languages className="h-4 w-4 shrink-0 text-[var(--accent)]" />
               <span>{isAudioEn ? 'EN' : 'हि'}</span>
@@ -86,7 +86,7 @@ export function PlayerHeader({
             onClick={onOpenDetails}
             animate={{ opacity: isDimmed ? 0.5 : 1 }}
             transition={opacityTransition}
-            className="liquid-glass flex h-12 w-12 items-center justify-center rounded-full text-[var(--ink-primary)] transition active:scale-90"
+            className="liquid-glass flex h-12 w-12 shrink-0 items-center justify-center rounded-full text-[var(--ink-primary)] transition active:scale-90"
             aria-label="Book details and metadata"
           >
             <MoreHorizontal className="h-5 w-5" />

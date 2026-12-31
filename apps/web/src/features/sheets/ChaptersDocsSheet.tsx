@@ -216,7 +216,7 @@ export function ChaptersDocsSheet() {
                           {showRawFilenames ? cleanDisplayFileName(c.sourceUri, c.name) : c.name}
                         </p>
                         {c.sourceBadge && (
-                          <span className="text-[9.5px] font-bold tracking-wider text-[var(--ink-tertiary)] uppercase">
+                          <span className="text-[11px] font-bold tracking-wider text-[var(--ink-tertiary)] uppercase">
                             {c.sourceBadge}
                           </span>
                         )}
@@ -235,7 +235,7 @@ export function ChaptersDocsSheet() {
                         onClick={() => cancelOfflineChapter(currentBook.bookId, c.index)}
                         aria-label={`Cancel download (${offState?.progressPercent ?? 0}%)`}
                         title="Tap to cancel download"
-                        className="inline-flex h-10 min-w-[56px] shrink-0 items-center justify-center gap-1 rounded-full bg-[var(--accent-soft)] px-2 text-[10.5px] font-bold text-[var(--accent)] active:scale-95"
+                        className="inline-flex h-10 min-w-[56px] shrink-0 items-center justify-center gap-1 rounded-full bg-[var(--accent-soft)] px-2 text-[11px] font-bold text-[var(--accent)] active:scale-95"
                       >
                         <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" />
                         <span className="font-mono-num">{offState?.progressPercent ? `${offState.progressPercent}%` : '×'}</span>
@@ -466,7 +466,7 @@ export function ChaptersDocsSheet() {
                     className="flex min-h-[38px] items-center justify-between rounded-[12px] bg-[var(--surface-sunken)] px-3 py-1.5 text-left text-[12px] font-medium text-[var(--ink-primary)] active:scale-[0.99]"
                   >
                     <span className="truncate">{d.name}</span>
-                    <span className="ml-2 shrink-0 rounded-full bg-[var(--accent-soft)] px-2 py-0.5 text-[10px] font-bold text-[var(--accent)]">
+                    <span className="ml-2 shrink-0 rounded-full bg-[var(--accent-soft)] px-2 py-0.5 text-[11px] font-bold text-[var(--accent)]">
                       {d.type.toUpperCase()}
                     </span>
                   </button>

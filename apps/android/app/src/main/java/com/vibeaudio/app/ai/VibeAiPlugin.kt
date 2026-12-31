@@ -15,6 +15,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 
 /**
  * Native Capacitor bridge for VibeAudio AI stack:
@@ -167,11 +168,22 @@ class VibeAiPlugin : Plugin() {
     fun clearCachedSrt(call: PluginCall) {
         val bookId = call.getString("bookId") ?: return call.resolve(JSObject().put("cleared", false))
         val chIdx = call.optIntSafe("chapterIndex", 0)
-        val cleared = asrWorker.clearCache(bookId, chIdx)
         scope.launch {
-            runCatching { ragIndex.indexChapterCues(bookId, chIdx, emptyList()) }
+            asrWorker.stop()
+            val cleared = LookaheadAsrWorker.asrMutex.withLock {
+                val removed = asrWorker.clearCache(bookId, chIdx)
+                runCatching {
+                    val prefs = context.getSharedPreferences("vibeaudio_overnight_srt", android.content.Context.MODE_PRIVATE)
+                    val editor = prefs.edit()
+                    val prefix = "offset_${bookId}_${chIdx}_"
+                    prefs.all.keys.filter { it.startsWith(prefix) }.forEach { editor.remove(it) }
+                    editor.apply()
+                }
+                runCatching { ragIndex.indexChapterCues(bookId, chIdx, emptyList()) }
+                removed
+            }
+            call.resolve(JSObject().put("cleared", cleared))
         }
-        call.resolve(JSObject().put("cleared", cleared))
     }
 
     @PluginMethod

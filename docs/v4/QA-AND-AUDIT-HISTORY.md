@@ -310,4 +310,43 @@ Following an exhaustive read-only audit of `b327d95` (6 live Android R8 `.mp4` s
   - **Static & Unit:** `npm run v2:typecheck` (**`0` errors**); `apps/web` + `packages/core` Vitest **`13/13` (`66/66`)** incl. `v421-qa-regressions.test.ts`; `packages/sync-api` **`1/1` (`10/10`)**; Android Gradle JDK 17 `:app:testDebugUnitTest` (incl. `LookaheadAsrWorkerTest.kt`) · `:app:lintDebug` · `:app:lintVitalRelease` · `:app:assembleRelease` **`BUILD SUCCESSFUL in 8m 24s`**.
   - **Playwright 16-Persona Re-Audit (`52` screens):** **`microText: 69 → 0`** · `console=0` · `page=0` · `csp=0` · `hOverflow=0` · `aspect916H: 44` · `clip15H: 44` · `m4aH: 44` · `chSearchH: 44`.
   - **Poco F5 R8 Release Live Verification (`<DEVICE_SERIAL>`, Android 15 / HyperOS 3):** `62.99 MB` signed APK installed `Success`; baseline R8 cold launch **`416 ms`** (post-install warmup `633 ms`); live `Clear` → `Confirm` wiped old Urdu/Cyrillic cues and rerun with `Spoken Audio: हिंदी` produced **zero Urdu/Cyrillic**; `font_scale=1.3` showed full **`"Continue"`** (restored to **`1.0`**); **`0` crashes** (`CRASH_LEN=0`).
-  - *Minor non-blocking polish note:* In `SubtitlesAiSheet`, `"1 cues · auto"` uses plural `"cues"` when count is `1`.
+  - *Minor non-blocking polish note:* In `SubtitlesAiSheet`, `"1 cues · auto"` uses plural `"cues"` when count is `1`. *(Fixed in Pass 18 `R5-14` below.)*
+
+---
+
+## Pass 18 — Round-5 Static Audit Remediation (`R5-01..R5-19`) & Infinix X663 Android 12 Live R8 Verification (2026-12-31)
+
+Following an independent Round-5 read-only audit against `main @ 572aa16`, all **19/19 verified findings (`0 P0 · 5 P1 · 8 P2 · 6 P3`)** were fixed across **22 tracked files (`+333 / -87`) + `1` new Kotlin unit test suite** (`PcmLookaheadDecoderTest.kt`):
+
+- **P1 — Caption Pipeline, Cache Safety & State Machine (`R5-01..R5-05`):**
+  - `R5-01` ([useVibeStore.ts](../../apps/web/src/stores/useVibeStore.ts)): Added `aiActiveRunLang`, `aiReplaceModeKeys`, and `prepareAiSubtitleRun()` so `replaceExisting=true` clears buffered/existing cues before starting and `aiUnsubCues` / `aiUnsubStatus` persist the active run language instead of locking to `'auto'` or resurrecting older cues.
+  - `R5-02` ([SubtitlesAiSheet.tsx](../../apps/web/src/features/sheets/SubtitlesAiSheet.tsx), [useVibeStore.ts](../../apps/web/src/stores/useVibeStore.ts)): Added optional `source` param to `importSrtText(..., source = 'imported')` and hydrated cached native `.srt` with resolved book language (`savedLang` / `bookPref?.lang || 'auto'`) instead of passing `'ai'` as `lang` (stops >90s cue wipes on extend).
+  - `R5-03` ([useVibeStore.ts](../../apps/web/src/stores/useVibeStore.ts)): Added `'cancelled'` as a terminal status in `aiUnsubStatus`, clearing `aiRunning` and transitioning `autoCcPhase` out of `'generating'` to `'error'` (`error`/`paused`) or `'idle'` (`cancelled`/`done`).
+  - `R5-04` ([VibeAiPlugin.kt](../../apps/android/app/src/main/java/com/vibeaudio/app/ai/VibeAiPlugin.kt)): `clearCachedSrt` now runs inside `scope.launch`, stops `asrWorker`, acquires `LookaheadAsrWorker.asrMutex.withLock`, clears cache + matching `vibeaudio_overnight_srt` `offset_*` keys, awaits `ragIndex.indexChapterCues(..., emptyList())`, and resolves afterward.
+  - `R5-05` ([LookaheadAsrWorker.kt](../../apps/android/app/src/main/java/com/vibeaudio/app/ai/LookaheadAsrWorker.kt)): Added `shouldAllowDestructiveReplace()` gating `replaceExisting` overwrite strictly on `DecodeOutcome.OK` so `BATTERY_LOW` cannot overwrite a full `.srt` with a partial fragment.
+- **P2 — Focus, Bilingual Parity, DSP Safety, Backup & Touch Targets (`R5-06..R5-13`):**
+  - `R5-06` (`LookaheadAsrWorker.kt`): Deletes/replaces stale `.words.json` on destructive replace.
+  - `R5-07` (`PlayerSheets.tsx`): Moved `triggerElRef` capture/restore into mount/unmount `useEffect(..., [])` so Sheet A → Sheet B handoffs restore focus cleanly.
+  - `R5-08` (`PlayerHeader.tsx`): Added `shrink-0` to `Minimize`, `More`, `EN/हि` and `shrink-0 whitespace-nowrap px-3` to `Locked`.
+  - `R5-09` (`useVibeStore.ts`, `NowPlayingView.tsx`, `SubtitlesAiSheet.tsx`): Added `isBilingualAudioBook`, `resolveActiveAudioLang`, `resolveSubtitleKey`, and `resolveSubtitleBookId` so bilingual books isolate caption tracks per audio language.
+  - `R5-10` (`PcmLookaheadDecoder.kt`): Added `sanitizeFloatPcmSample()` and `applyLowPassInPlace()` guarding `Float.NaN`/`Infinity` and `lpState` poisoning.
+  - `R5-11` (`sync-client.ts`): Added `'asrPrefsMap'` to `ALLOWED_BACKUP_SETTINGS_KEYS` with strict shape/allowlist validation on restore.
+  - `R5-12` (`SubtitlesAiSheet.tsx`, `LiveCaptionBand.tsx`): Raised `Spoken Audio` pills (`36px → 44px`) and `Cancel` / `Open Transcript` (`40px → 44px`).
+  - `R5-13` (`SubtitlesAiSheet.tsx`): Invalidates `indexedWatermarkRef.current.delete(key)` after `clearChapterSubtitles()`.
+- **P3 — Copy, Cache Key, Back Stack, Quote Card, CI & Micro-Text (`R5-14..R5-19`):**
+  - `R5-14` (`SubtitlesAiSheet.tsx`): Singular `"1 cue"` vs plural `"N cues"`.
+  - `R5-15` (`LookaheadAsrWorker.kt`): Added `safeCachePrefix()` appending an 8-char SHA-256 hex suffix for non-ASCII `bookId`s (ASCII unchanged).
+  - `R5-16` (`App.tsx`): `Escape` handler mirrors `backButton` priority lanes (`runBackInterceptor('player')` and `runBackInterceptor('tab')`).
+  - `R5-17` (`BookmarkQuoteSheet.tsx`): Added `gap-2`, `min-w-0 flex-1`, `truncate`, `shrink-0` on `9:16` watermark footer and bumped theme pills `h-10 → min-h-[44px]`.
+  - `R5-18` (`.github/workflows/ci.yml`): Asserted `PT_LOAD p_align >= 0x4000` in the `arm64-v8a` 16 KB ELF check.
+  - `R5-19`: Bumped all `17` conditional `<11px` spans to `text-[11px]` across `BookDetailsSheet`, `ChaptersDocsSheet`, `BackupPreviewCard`, `PowerToolsSheet`, `SleepGesturesSheet`, and `HardcoverJacket`.
+- **Verification (2026-12-31):**
+  - **Static & Unit:** `npm run v2:typecheck` (**`0` errors**); `apps/web` + `packages/core` Vitest **`13/13` (`67/67`)** incl. `R5-09` (`v421-qa-regressions.test.ts`) & `R5-11` (`sprint3-regressions.test.ts`); `packages/sync-api` Vitest **`1/1` (`10/10`)** (`77/77` total JS/TS); `npm run v2:android:sync` clean; JDK 17 Gradle `:app:testDebugUnitTest` (incl. `LookaheadAsrWorkerTest.kt` `R5-05`/`R5-15` & new `PcmLookaheadDecoderTest.kt` `R5-10`) · `:app:lintDebug` · `:app:assembleRelease` **`BUILD SUCCESSFUL in 3m 59s`**.
+  - **Live R8 Device Verification — Infinix X663 (`<DEVICE_SERIAL>`, Android 12 / SDK 31, `arm64-v8a`, `1080×2400 @ 480dpi` = `360dp` width):**
+    - Fresh install of signed R8 release APK (`62.99 MB`): **`Success`**.
+    - **Cold launch:** **`827 ms`** (`WaitTime: 830 ms`).
+    - **Memory & Graphics:** **`TOTAL PSS: 102.4 MB`** (`Native Heap: 34.1 MB`, `Dalvik Heap: 8.2 MB`); budget-GPU multi-transition `gfxinfo` `734` frames (`26.43%` janky, `p50 26 ms`, `p90 48 ms`, `gpu p50 17 ms` during cloud stream + tab/sheet transitions).
+    - **Flows visually verified:** `Home` (`Continue` + `Bookmark` + `Sparkles` clean wrap at `360dp`), `NowPlayingView` (un-squished `v`/`...`, live cloud playback `0:30` / `54:33 left`), 1-Tap `CC` (`One-time speech pack needed` + `Import .srt`), `Subtitles & AI` (`Ask Book` spoiler guard + `Live Transcript` `Spoken Audio` `44px` pills), `Player Tools` + hardware `Back` keeping player open (`F-01`), `Library` (`On Phone (0) | All (174) | Cloud (174)`), `Notes`, `You` (`1m Listened`, `0m` hairlines + `1m` amber bar, 35-day heatmap), and `font_scale=1.3` unclipped `Continue` (**restored to `1.0`**).
+    - **Stability:** **`0` crashes** (`logcat -b crash -d` empty), **`0` `Capacitor/Console` / `chromium` errors**, **`0` `NoSuchMethodError` / `VerifyError` / `UnsatisfiedLinkError` / `BufferOverflowException` / `Creating a resampler`**.
+    - *Unverified on this device:* On-device Whisper ASR / `clearCachedSrt` race and bilingual `EN / हि` live audio swap require a downloaded model pack and local dual-language SAF book (covered by unit tests & code paths; marked `[UNVERIFIED]` on Infinix X663).
+    - *Minor cosmetic note:* On `Notes` empty/first-session state, `"1 events"` uses plural `"events"` when count is `1`.

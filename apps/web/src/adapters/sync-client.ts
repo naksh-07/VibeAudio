@@ -43,7 +43,8 @@ const ALLOWED_BACKUP_SETTINGS_KEYS = new Set([
   'autoDeleteFinished',
   'cacheCapGb',
   'queueBookIds',
-  'readerLinkAudioLang'
+  'readerLinkAudioLang',
+  'asrPrefsMap'
 ]);
 
 const MAX_ANNOTATION_CHUNK_BYTES = 190 * 1024;
@@ -717,6 +718,21 @@ export async function restorePortableBackup(
         for (const [key, value] of Object.entries(payload.settings)) {
           // Strict allowlist: never import credentials, server URLs, or unknown keys from untrusted JSON
           if (SENSITIVE_SETTINGS_KEYS.has(key) || !ALLOWED_BACKUP_SETTINGS_KEYS.has(key)) continue;
+          if (key === 'asrPrefsMap') {
+            if (!isRecord(value)) continue;
+            const cleaned: Record<string, { modelId?: string; lang?: string }> = {};
+            const validModels = new Set(['whisper-base-en-hi', 'indic-conformer-hi', 'whisper-small-en-hi', 'whisper-hinglish-int8']);
+            const validLangs = new Set(['auto', 'hi', 'en']);
+            for (const [bid, pref] of Object.entries(value)) {
+              if (!isRecord(pref)) continue;
+              const entry: { modelId?: string; lang?: string } = {};
+              if (typeof pref.modelId === 'string' && validModels.has(pref.modelId)) entry.modelId = pref.modelId;
+              if (typeof pref.lang === 'string' && validLangs.has(pref.lang)) entry.lang = pref.lang;
+              if (entry.modelId || entry.lang) cleaned[bid] = entry;
+            }
+            await db.settings.put({ key, value: cleaned });
+            continue;
+          }
           await db.settings.put({ key, value });
         }
       }

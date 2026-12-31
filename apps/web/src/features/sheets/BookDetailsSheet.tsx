@@ -200,7 +200,7 @@ export function BookDetailsSheet() {
             )}
           </div>
           {book.fileFingerprint && (
-            <p className="font-mono-num mt-2 truncate text-[9.5px] text-[var(--ink-tertiary)]">
+            <p className="font-mono-num mt-2 truncate text-[11px] text-[var(--ink-tertiary)]">
               ID: {book.fileFingerprint.slice(0, 14)}… (rename-proof)
             </p>
           )}

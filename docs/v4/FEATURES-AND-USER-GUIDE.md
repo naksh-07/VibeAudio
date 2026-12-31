@@ -82,7 +82,7 @@ VibeAudio v4 uses a **4-tab floating navigation shell** ([`FloatingTabBar.tsx`](
   - **Read** corner pill launches the **Immersion Ebook Reader** (`ImmersionReaderView.tsx`).
   - **Live Subtitle Glass Band:** When toggled, displays the active `.srt` / AI cue in real time (tap to open the full transcript).
   - **Auto-Rewind Undo Pill:** Appears after a pause-triggered rewind (`Rewound Xs after pause · Undo`).
-- **Bilingual Audio Switch (`EN` / `हि`):** Appears automatically as a subtle ceramic pill in the player header (beside `⋯`) plus inside `Tools ▲`, `Chapters`, and `Book Details` (`HI + EN Audio` badge) whenever a book provides both `chaptersHi` and `chaptersEn`, preserving chapter/timestamp alignment when toggling audio language.
+- **Bilingual Audio Switch (`EN` / `हि`):** Appears automatically as a subtle ceramic pill in the player header (beside `⋯`) plus inside `Tools ▲`, `Chapters`, and `Book Details` (`HI + EN Audio` badge) whenever a book provides both `chaptersHi` and `chaptersEn`, preserving chapter/timestamp alignment and keeping separate subtitle tracks per audio language when toggling.
 - **48-Tick Precision Ruler Scrubber ([`RulerScrubber.tsx`](../../apps/web/src/components/RulerScrubber.tsx)):**
   - Drag horizontally to scrub; drag **down/up** while holding to engage precision gears: **Normal (`1×`)**, **Fine (`0.25×` at >38px vertical offset)**, and **Micro (`0.1×` at >90px vertical offset)** with tactile haptics.
   - Renders per-book **Skip Intro / Skip Outro** warning tint zones and **amber bookmark pins** along the track.
@@ -242,7 +242,7 @@ Zero model weights are bundled in the APK. All 7 packs download on-demand into a
 - **Listening Cadence:** 7-day bar chart + interactive **35-day listening heatmap** (tap any day tile for exact minutes) + sync status badge (`Synced`, `Pending`, `Sync Error`, `Local Only`).
 - **Appearance & Ergonomics:** Theme switcher (`Auto`, `Paper`, `Charcoal`, `AMOLED`), `Lock Portrait Orientation`, `Ambient Glow & Shadows`.
 - **Local SAF Storage:** Mounted folder & local book counts, `Rescan` & `Add` buttons, `Auto-delete finished chapters`, Offline cache target (`1G` / `2G` / `4G` / `8G`), and **Create `.nomedia` in Root Folders** (hides audiobook covers/audio from Android Gallery).
-- **Cloud Sync (Optional — `packages/sync-api`):** Pair any public HTTPS Cloudflare Worker URL + passkey to sync progress, bookmarks, characters, and listening sessions to Cloudflare D1 (`vibeaudio_v2_db`), or export/import full portable JSON backups (up to 10 MB; server secrets scrubbed).
+- **Cloud Sync (Optional — `packages/sync-api`):** Pair any public HTTPS Cloudflare Worker URL + passkey to sync progress, bookmarks, characters, and listening sessions to Cloudflare D1 (`vibeaudio_v2_db`), or export/import full portable JSON backups (up to 10 MB; preserves per-book `asrPrefsMap` language locks while scrubbing server secrets).
 
 ---
 

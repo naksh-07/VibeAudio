@@ -4,7 +4,7 @@ import { Haptics, ImpactStyle } from '@capacitor/haptics';
 import { computeBookElapsedTotal, formatShortChapterLabel } from '@vibeaudio/core';
 import { useShallow } from 'zustand/react/shallow';
 import { AuroraBackdrop } from '../components/AuroraBackdrop.tsx';
-import { useVibeStore } from '../stores/useVibeStore.ts';
+import { resolveActiveAudioLang, resolveSubtitleKey, useVibeStore } from '../stores/useVibeStore.ts';
 import { PLAYER_SURFACE_SPRING } from './player/playerMotion.ts';
 import { PlayerHeader } from './player/PlayerHeader.tsx';
 import { PlayerHeroStage } from './player/PlayerHeroStage.tsx';
@@ -141,7 +141,8 @@ export function NowPlayingView({ inert = false }: { inert?: boolean }) {
     };
   }, [subtitleOverlayOpen, setFastSyncPolling]);
 
-  const subTrack = currentBook ? subtitleMap[`${currentBook.bookId}:${currentChapterIndex}`] : undefined;
+  const activeAudioLang = currentBook ? resolveActiveAudioLang(currentBook, progressMap[currentBook.bookId]?.activeAudioLang) : undefined;
+  const subTrack = currentBook ? subtitleMap[resolveSubtitleKey(currentBook, currentChapterIndex, activeAudioLang)] : undefined;
   const cues = subTrack?.cues ?? [];
 
   // Close inline nudge controls when leaving CC stage, switching chapters, or landing on an empty-cue chapter

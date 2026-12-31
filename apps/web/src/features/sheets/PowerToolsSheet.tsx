@@ -692,7 +692,7 @@ export function PowerToolsSheet({ mode }: { mode: 'opus' | 'integrations' | 'bac
                 <div>
                   <span className="text-[11.5px] font-medium text-[var(--ink-secondary)]">Allow local LAN HTTP</span>
                   {isAndroidNative() && (
-                    <p className="text-[10.5px] text-[var(--warning)]">
+                    <p className="text-[11px] text-[var(--warning)]">
                       Android requires HTTPS (use Tailscale / Cloudflare Tunnel).
                     </p>
                   )}
@@ -795,9 +795,9 @@ export function PowerToolsSheet({ mode }: { mode: 'opus' | 'integrations' | 'bac
                             >
                               <div className="min-w-0 flex-1">
                                 <p className="truncate text-[12px] font-semibold text-[var(--ink-primary)]">{it.title}</p>
-                                <p className="truncate text-[10.5px] text-[var(--ink-tertiary)]">{it.author}</p>
+                                <p className="truncate text-[11px] text-[var(--ink-tertiary)]">{it.author}</p>
                               </div>
-                              <span className="shrink-0 text-[10.5px] font-bold text-[var(--accent)]">Play</span>
+                              <span className="shrink-0 text-[11px] font-bold text-[var(--accent)]">Play</span>
                             </button>
                           ))}
                         </div>
@@ -816,9 +816,9 @@ export function PowerToolsSheet({ mode }: { mode: 'opus' | 'integrations' | 'bac
                           >
                             <div className="min-w-0 flex-1">
                               <p className="truncate text-[12px] font-semibold text-[var(--ink-primary)]">{en.title}</p>
-                              <p className="truncate text-[10.5px] text-[var(--ink-tertiary)]">{en.author}</p>
+                              <p className="truncate text-[11px] text-[var(--ink-tertiary)]">{en.author}</p>
                             </div>
-                            <span className="shrink-0 text-[10.5px] font-bold text-[var(--accent)]">
+                            <span className="shrink-0 text-[11px] font-bold text-[var(--accent)]">
                               {en.downloadUrl ? 'Stream' : 'Info'}
                             </span>
                           </button>
@@ -841,7 +841,7 @@ export function PowerToolsSheet({ mode }: { mode: 'opus' | 'integrations' | 'bac
                             <div key={d.href} className="flex items-center justify-between rounded-[8px] bg-[var(--surface-elevated)] px-2.5 py-1.5 text-[11px]">
                               <span className="truncate text-[var(--ink-primary)]">{d.isDirectory ? '📁 ' : ''}{d.name}</span>
                               {!d.isDirectory && d.contentLength > 0 && (
-                                <span className="font-mono-num shrink-0 text-[10px] text-[var(--ink-tertiary)]">{fmtMb(d.contentLength)}</span>
+                                <span className="font-mono-num shrink-0 text-[11px] text-[var(--ink-tertiary)]">{fmtMb(d.contentLength)}</span>
                               )}
                             </div>
                           ))}

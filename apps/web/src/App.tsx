@@ -114,8 +114,12 @@ export function App() {
         s.closeSheet();
       } else if (s.playerTrayOpen) {
         s.setPlayerTrayOpen(false);
+      } else if (s.playerOpen && runBackInterceptor('player')) {
+        return;
       } else if (s.playerOpen) {
         s.setPlayerOpen(false);
+      } else if (runBackInterceptor('tab')) {
+        return;
       }
     };
     window.addEventListener('keydown', onKeyDown);

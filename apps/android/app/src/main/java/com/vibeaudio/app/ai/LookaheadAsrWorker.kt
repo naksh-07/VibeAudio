@@ -46,7 +46,7 @@ class LookaheadAsrWorker(
         private set
 
     fun cacheFile(bookId: String, chapterIndex: Int): File {
-        val safeId = bookId.replace(Regex("[^a-zA-Z0-9._-]"), "_")
+        val safeId = safeCachePrefix(bookId)
         val dir = File(context.filesDir, "subtitles").apply { mkdirs() }
         return File(dir, "${safeId}_ch${chapterIndex}.srt")
     }
@@ -424,7 +424,9 @@ class LookaheadAsrWorker(
                     if (collected.isNotEmpty() && (outcome == PcmLookaheadDecoder.DecodeOutcome.OK || outcome == PcmLookaheadDecoder.DecodeOutcome.BATTERY_LOW)) {
                         val targetFile = cacheFile(bookId, chapterIndex)
                         val tmpFile = File(targetFile.parentFile, "${targetFile.name}.tmp")
-                        val merged = if (replaceExisting) {
+                        // Only allow destructive replaceExisting overwrite when decode completed OK (R5-05)
+                        val allowReplace = shouldAllowDestructiveReplace(replaceExisting, outcome)
+                        val merged = if (allowReplace) {
                             collected.sortedBy { it.startMs }
                         } else {
                             mergeCues(readExistingCues(targetFile, chapterIndex), collected)
@@ -443,9 +445,11 @@ class LookaheadAsrWorker(
                             tmpFile.delete()
                         }
                         ragIndex.indexChapterCues(bookId, chapterIndex, merged)
-                        if (wordRows.isNotEmpty()) {
+                        val wordsFile = File(targetFile.parentFile, "${targetFile.nameWithoutExtension}.words.json")
+                        if (allowReplace && wordRows.isEmpty()) {
+                            runCatching { if (wordsFile.exists()) wordsFile.delete() }
+                        } else if (wordRows.isNotEmpty()) {
                             runCatching {
-                                val wordsFile = File(targetFile.parentFile, "${targetFile.nameWithoutExtension}.words.json")
                                 val tmpWordsFile = File(targetFile.parentFile, "${targetFile.nameWithoutExtension}.words.json.tmp")
                                 val mergedWords = LinkedHashMap<String, org.json.JSONObject>()
                                 fun ingestJsonArray(rawJson: String) {
@@ -459,7 +463,7 @@ class LookaheadAsrWorker(
                                         mergedWords["$sMs:$eMs:$word"] = obj
                                     }
                                 }
-                                if (wordsFile.exists()) {
+                                if (!allowReplace && wordsFile.exists()) {
                                     ingestJsonArray(wordsFile.readText(Charsets.UTF_8))
                                 }
                                 ingestJsonArray("[${wordRows.joinToString(",")}]")
@@ -571,6 +575,20 @@ class LookaheadAsrWorker(
          * Rejects common Whisper cross-script hallucinations (e.g., Arabic/Urdu for Hindi audio,
          * Cyrillic/CJK/Hangul/Thai on quiet/music frames) while preserving valid Devanagari & Latin text.
          */
+        internal fun safeCachePrefix(bookId: String): String {
+            val sanitized = bookId.replace(Regex("[^a-zA-Z0-9._-]"), "_")
+            if (sanitized == bookId) return sanitized
+            val digest = java.security.MessageDigest.getInstance("SHA-256")
+                .digest(bookId.toByteArray(Charsets.UTF_8))
+            val hex = digest.take(4).joinToString("") { "%02x".format(it) }
+            return "${sanitized}_$hex"
+        }
+
+        internal fun shouldAllowDestructiveReplace(
+            replaceExisting: Boolean,
+            outcome: PcmLookaheadDecoder.DecodeOutcome
+        ): Boolean = replaceExisting && outcome == PcmLookaheadDecoder.DecodeOutcome.OK
+
         internal fun isHallucinatedScript(text: String, expectedLang: String): Boolean {
             var letterCount = 0
             var arabicCount = 0

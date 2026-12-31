@@ -309,12 +309,12 @@ export function BookmarkQuoteSheet() {
             >
               {quoteText || 'Write or paste a memorable line…'}
             </p>
-            <div className="flex items-end justify-between text-[11px] opacity-80">
-              <div>
-                <p className="font-display font-semibold">{targetBook.title}</p>
-                <p className="font-mono-num">{targetChLabel} · {formatTimecode(trimmedMs)}</p>
+            <div className="flex items-end justify-between gap-2 text-[11px] opacity-80">
+              <div className="min-w-0 flex-1">
+                <p className="font-display truncate font-semibold">{targetBook.title}</p>
+                <p className="font-mono-num truncate">{targetChLabel} · {formatTimecode(trimmedMs)}</p>
               </div>
-              {watermark && <span className="font-bold tracking-widest uppercase">VibeAudio</span>}
+              {watermark && <span className="shrink-0 font-bold tracking-widest uppercase">VibeAudio</span>}
             </div>
           </div>
 
@@ -334,7 +334,7 @@ export function BookmarkQuoteSheet() {
                   key={th}
                   type="button"
                   onClick={() => setCardTheme(th)}
-                  className={`h-10 rounded-full px-3.5 text-[11px] font-semibold capitalize ${
+                  className={`min-h-[44px] rounded-full px-3.5 text-[11px] font-semibold capitalize ${
                     cardTheme === th ? 'bg-[var(--accent)] text-[var(--accent-ink)]' : 'bg-[var(--surface-sunken)] text-[var(--ink-secondary)]'
                   }`}
                 >

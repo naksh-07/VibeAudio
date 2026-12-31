@@ -112,6 +112,53 @@ export interface AsrBookPref {
   lang?: AsrLangPref;
 }
 
+export function isBilingualAudioBook(book: AudiobookItem | null | undefined): boolean {
+  return Boolean(book?.chaptersHi?.length && book?.chaptersEn?.length);
+}
+
+/**
+ * Returns the active audio language for a book ('hi' | 'en').
+ */
+export function resolveActiveAudioLang(
+  book: AudiobookItem | null | undefined,
+  savedLang?: 'hi' | 'en'
+): 'hi' | 'en' {
+  if (savedLang === 'en' || savedLang === 'hi') return savedLang;
+  if (book?.chaptersEn?.length && book.chapters[0]?.url && book.chapters[0].url === book.chaptersEn[0]?.url) {
+    return 'en';
+  }
+  return 'hi';
+}
+
+/**
+ * Namespaces subtitle keys by audio language for dual-audio books so switching
+ * Hindi <-> English never bleeds wrong-language captions (R5-09).
+ * Single-language books keep `${bookId}:${chapterIndex}` for full backward compatibility.
+ */
+export function resolveSubtitleKey(
+  book: AudiobookItem | null | undefined,
+  chapterIndex: number,
+  activeAudioLang?: 'hi' | 'en'
+): string {
+  if (!book) return `:${chapterIndex}`;
+  if (isBilingualAudioBook(book)) {
+    const lang = resolveActiveAudioLang(book, activeAudioLang);
+    return `${book.bookId}:${lang}:${chapterIndex}`;
+  }
+  return `${book.bookId}:${chapterIndex}`;
+}
+
+export function resolveSubtitleBookId(
+  book: AudiobookItem | null | undefined,
+  activeAudioLang?: 'hi' | 'en'
+): string {
+  if (!book) return '';
+  if (isBilingualAudioBook(book)) {
+    return `${book.bookId}:${resolveActiveAudioLang(book, activeAudioLang)}`;
+  }
+  return book.bookId;
+}
+
 interface VibeStoreState {
   initialized: boolean;
   activeTab: AppTab;
@@ -239,9 +286,10 @@ interface VibeStoreState {
   deleteCharacter(bookId: string, id: string): Promise<void>;
   importCharactersFromBook(sourceBookId: string, targetBookId: string): Promise<number>;
 
-  importSrtText(bookId: string, chapterIndex: number, rawSrt: string, lang?: string, silent?: boolean): Promise<number>;
+  importSrtText(bookId: string, chapterIndex: number, rawSrt: string, lang?: string, silent?: boolean, source?: 'imported' | 'ai'): Promise<number>;
   getActiveCues(bookId: string, chapterIndex: number): SubtitleCue[];
   setLiveAiState(partial: { liveAiCues?: SubtitleCue[]; aiRunning?: boolean; aiStatusText?: string }): void;
+  prepareAiSubtitleRun(bookId: string, chapterIndex: number, lang: string, replaceExisting: boolean): void;
   setBookAsrPref(bookId: string, partial: AsrBookPref): Promise<void>;
   clearChapterSubtitles(bookId: string, chapterIndex: number): Promise<void>;
   ensureLiveCaptionsForCurrentChapter(): Promise<void>;
@@ -288,6 +336,8 @@ let lastSyncAttemptMs = 0;
 let syncInFlight: Promise<void> | null = null;
 const aiCuesBuffer = new Map<string, SubtitleCue[]>();
 const aiLastFlushMs = new Map<string, number>();
+const aiActiveRunLang = new Map<string, string>();
+const aiReplaceModeKeys = new Set<string>();
 let lastObservedSkippedSilenceMs = 0;
 let aiUnsubCues: (() => void) | null = null;
 let aiUnsubStatus: (() => void) | null = null;
@@ -1260,14 +1310,23 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
       set((cur) => ({ subtitleMap: { ...cur.subtitleMap, [trackKey]: aiTrack } }));
     };
 
+    const matchesCurrentSub = (evBookId: string, evChIdx: number): boolean => {
+      const st = get();
+      if (!st.currentBook || st.currentChapterIndex !== evChIdx) return false;
+      const curLang = resolveActiveAudioLang(st.currentBook, st.progressMap[st.currentBook.bookId]?.activeAudioLang);
+      const curSubBookId = resolveSubtitleBookId(st.currentBook, curLang);
+      return evBookId === curSubBookId || (!isBilingualAudioBook(st.currentBook) && evBookId === st.currentBook.bookId);
+    };
+
     // Background AI subtitle listeners so closing SubtitlesAiSheet never drops cues or strands aiRunning
     if (!aiUnsubCues) {
       aiUnsubCues = vibeAiAdapter.onSubtitleCue((ev) => {
         const st = get();
         const key = `${ev.bookId}:${ev.chapterIndex}`;
         const existingTrack = st.subtitleMap[key];
-        const isCurrent = st.currentBook?.bookId === ev.bookId && st.currentChapterIndex === ev.chapterIndex;
-        const lang = existingTrack?.lang || 'auto';
+        const isCurrent = matchesCurrentSub(ev.bookId, ev.chapterIndex);
+        const lang = aiActiveRunLang.get(key) || existingTrack?.lang || 'auto';
+        const isReplace = aiReplaceModeKeys.has(key);
         const incoming: SubtitleCue = {
           index: ev.index,
           startMs: ev.startMs,
@@ -1276,8 +1335,9 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
           lang
         };
         const buffered = aiCuesBuffer.get(key);
-        const base =
-          buffered && buffered.length >= (existingTrack?.cues.length ?? 0)
+        const base = isReplace
+          ? (buffered ?? [])
+          : buffered && buffered.length >= (existingTrack?.cues.length ?? 0)
             ? buffered
             : isCurrent && st.liveAiCues.length >= (existingTrack?.cues.length ?? 0)
               ? st.liveAiCues
@@ -1324,16 +1384,23 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
     if (!aiUnsubStatus) {
       aiUnsubStatus = vibeAiAdapter.onSubtitleStatus((ev) => {
         const st = get();
-        const isCurrent = st.currentBook?.bookId === ev.bookId && st.currentChapterIndex === ev.chapterIndex;
+        const isCurrent = matchesCurrentSub(ev.bookId, ev.chapterIndex);
         const key = `${ev.bookId}:${ev.chapterIndex}`;
-        if (ev.status === 'done' || ev.status === 'error' || ev.status === 'paused') {
+        const isTerminal =
+          ev.status === 'done' ||
+          ev.status === 'error' ||
+          ev.status === 'paused' ||
+          ev.status === 'cancelled';
+        if (isTerminal) {
           const pending = aiCuesBuffer.get(key);
-          if (pending && pending.length > 0) {
-            const lang = st.subtitleMap[key]?.lang || 'auto';
-            upsertAiSubtitleTrack(ev.bookId, ev.chapterIndex, lang, pending);
+          const resolvedLang = aiActiveRunLang.get(key) || st.subtitleMap[key]?.lang || 'auto';
+          if (pending && pending.length > 0 && !(aiReplaceModeKeys.has(key) && ev.status === 'paused')) {
+            upsertAiSubtitleTrack(ev.bookId, ev.chapterIndex, resolvedLang, pending);
           }
           aiLastFlushMs.delete(key);
           aiCuesBuffer.delete(key);
+          aiActiveRunLang.delete(key);
+          aiReplaceModeKeys.delete(key);
         }
         if (ev.status === 'done') {
           const cuesToIndex = isCurrent && st.liveAiCues.length > 0
@@ -1344,12 +1411,23 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
           }
         }
         if (isCurrent) {
+          const autoCcPatch: Partial<Pick<VibeStoreState, 'autoCcPhase' | 'autoCcMessage'>> = {};
+          if (isTerminal && st.autoCcPhase === 'generating') {
+            if (ev.status === 'error' || ev.status === 'paused') {
+              autoCcPatch.autoCcPhase = 'error';
+              autoCcPatch.autoCcMessage = ev.message || 'Unable to generate live captions.';
+            } else {
+              autoCcPatch.autoCcPhase = 'idle';
+              autoCcPatch.autoCcMessage = '';
+            }
+          }
           set({
             aiStatusText: ev.message,
-            ...(ev.status === 'done' || ev.status === 'error' || ev.status === 'paused' ? { aiRunning: false } : {})
+            ...(isTerminal ? { aiRunning: false } : {}),
+            ...autoCcPatch
           });
-        } else if (ev.status === 'done' || ev.status === 'error' || ev.status === 'paused') {
-          aiCuesBuffer.delete(`${ev.bookId}:${ev.chapterIndex}`);
+        } else if (isTerminal) {
+          aiCuesBuffer.delete(key);
         }
       });
     }
@@ -2531,7 +2609,7 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
     return count;
   },
 
-  async importSrtText(bookId, chapterIndex, rawSrt, lang = 'auto', silent = false) {
+  async importSrtText(bookId, chapterIndex, rawSrt, lang = 'auto', silent = false, source = 'imported') {
     const cues = parseSrt(rawSrt, lang);
     if (!cues.length) {
       if (!silent) get().showToast('No valid subtitle cues found in .srt');
@@ -2543,7 +2621,7 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
       bookId,
       chapterIndex,
       lang,
-      source: 'imported',
+      source,
       cues,
       updatedAt: new Date().toISOString()
     };
@@ -2567,6 +2645,23 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
     set(partial);
   },
 
+  prepareAiSubtitleRun(bookId, chapterIndex, lang, replaceExisting) {
+    const key = `${bookId}:${chapterIndex}`;
+    aiActiveRunLang.set(key, lang);
+    aiCuesBuffer.delete(key);
+    aiLastFlushMs.delete(key);
+    if (replaceExisting) {
+      aiReplaceModeKeys.add(key);
+      set((s) => {
+        const next = { ...s.subtitleMap };
+        delete next[key];
+        return { subtitleMap: next, liveAiCues: [] };
+      });
+    } else {
+      aiReplaceModeKeys.delete(key);
+    }
+  },
+
   async setBookAsrPref(bookId, partial) {
     const prev = get().asrPrefsMap[bookId] ?? {};
     const next: Record<string, AsrBookPref> = {
@@ -2584,6 +2679,8 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
     }
     aiCuesBuffer.delete(key);
     aiLastFlushMs.delete(key);
+    aiActiveRunLang.delete(key);
+    aiReplaceModeKeys.delete(key);
     if (autoCcTargetKey === key) {
       autoCcSeq += 1;
       autoCcTargetKey = '';
@@ -2612,7 +2709,10 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
     const book = s.currentBook;
     if (!book) return;
     const chIdx = s.currentChapterIndex;
-    const key = `${book.bookId}:${chIdx}`;
+    const bookPref = s.asrPrefsMap[book.bookId];
+    const savedLang = s.progressMap[book.bookId]?.activeAudioLang;
+    const subBookId = resolveSubtitleBookId(book, savedLang);
+    const key = `${subBookId}:${chIdx}`;
     const existing = s.subtitleMap[key]?.cues ?? [];
     if (existing.length > 0) {
       set({ autoCcPhase: 'idle', autoCcMessage: '', autoCcDownloadPct: 0 });
@@ -2636,10 +2736,10 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
 
     // 1. Check native cached .srt first (instant, zero download!)
     try {
-      const cached = await vibeAiAdapter.getCachedSrt(book.bookId, chIdx);
+      const cached = await vibeAiAdapter.getCachedSrt(subBookId, chIdx);
       if (!stillActive()) return;
       if (cached.found && cached.srt) {
-        const count = await get().importSrtText(book.bookId, chIdx, cached.srt, 'ai', true);
+        const count = await get().importSrtText(subBookId, chIdx, cached.srt, bookPref?.lang || 'auto', true, 'ai');
         if (count > 0) {
           set({ autoCcPhase: 'idle', autoCcMessage: '', autoCcDownloadPct: 0 });
           return;
@@ -2651,8 +2751,6 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
     if (!stillActive()) return;
 
     // 2. Pick best ready offline ASR model pack (honors saved per-book ASR preference first!)
-    const bookPref = get().asrPrefsMap[book.bookId];
-    const savedLang = get().progressMap[book.bookId]?.activeAudioLang;
     const isHindi =
       bookPref?.lang === 'hi' ||
       (bookPref?.lang !== 'en' &&
@@ -2670,7 +2768,8 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
 
     // 3. Ensure local or offline chapter audio exists (auto-download current cloud chapter!)
     const ch = book.chapters[chIdx];
-    const off = get().offlineMap[key];
+    const offKey = `${book.bookId}:${chIdx}`;
+    const off = get().offlineMap[offKey];
     const localUri =
       (off?.status === 'downloaded' && off.localUri ? off.localUri : null) ||
       (ch?.sourceUri && (ch.sourceUri.startsWith('content://') || ch.sourceUri.startsWith('file://')) ? ch.sourceUri : null) ||
@@ -2690,7 +2789,7 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
 
     if (!localUri) {
       if (off?.status === 'downloading' || off?.status === 'queued') {
-        autoCcWaitingDownloadKey = key;
+        autoCcWaitingDownloadKey = offKey;
         set({
           autoCcPhase: 'downloading_audio',
           autoCcDownloadPct: off.progressPercent ?? 0,
@@ -2698,7 +2797,7 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
         });
         return;
       }
-      autoCcWaitingDownloadKey = key;
+      autoCcWaitingDownloadKey = offKey;
       set({
         autoCcPhase: 'downloading_audio',
         autoCcDownloadPct: 0,
@@ -2719,6 +2818,7 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
             ? 'hi'
             : 'auto';
     const langTag = readyPackId === 'indic-conformer-hi' ? 'Devanagari INT8' : `${resolvedLang.toUpperCase()} · INT8`;
+    get().prepareAiSubtitleRun(subBookId, chIdx, resolvedLang, false);
     set({
       autoCcPhase: 'generating',
       autoCcMessage: `Local ${langTag} · Silero VAD`,
@@ -2727,7 +2827,7 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
       aiStatusText: 'Starting on-device captions...'
     });
     const res = await vibeAiAdapter.startLookaheadSubtitles({
-      bookId: book.bookId,
+      bookId: subBookId,
       chapterIndex: chIdx,
       fileUri: localUri,
       lang: resolvedLang,
@@ -2738,6 +2838,8 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
     });
     if (!stillActive()) return;
     if (!res.ok) {
+      aiActiveRunLang.delete(key);
+      aiReplaceModeKeys.delete(key);
       set({
         aiRunning: false,
         autoCcPhase: 'error',

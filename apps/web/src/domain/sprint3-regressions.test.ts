@@ -135,7 +135,11 @@ describe('Sprint 3 audit regressions (REG-09..REG-11)', () => {
         ebooks: [],
         settings: {
           themePreference: 'amoled',
-          evilArbitraryKey: 'should-be-dropped'
+          evilArbitraryKey: 'should-be-dropped',
+          asrPrefsMap: {
+            'book-1': { modelId: 'indic-conformer-hi', lang: 'hi' },
+            'bad-book': { modelId: 'evil-model', lang: 'xx' }
+          }
         }
       },
       'replace'
@@ -144,6 +148,9 @@ describe('Sprint 3 audit regressions (REG-09..REG-11)', () => {
     expect(memEbooks.get('b1:en')?.title).toBe('Keep Me');
     expect(memSettings.has('evilArbitraryKey')).toBe(false);
     expect(memSettings.get('themePreference')).toBe('amoled');
+    expect(memSettings.get('asrPrefsMap')).toEqual({
+      'book-1': { modelId: 'indic-conformer-hi', lang: 'hi' }
+    });
     expect(memSyncQueue.has('progress:b1')).toBe(true);
   });
 });
