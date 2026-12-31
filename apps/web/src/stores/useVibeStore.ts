@@ -2147,7 +2147,7 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
         autoPlay
       );
       if (openSeq === seq) {
-        setLoadedTrackKey(nextTrackKey);
+        setLoadedTrackKey(`${resolvedBook.bookId}:${targetIdx}`);
         if (switchedTrack && get().subtitleOverlayOpen && !autoCcWaitingModelPackId) {
           void get().ensureLiveCaptionsForCurrentChapter();
         }
@@ -2269,8 +2269,7 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
       set({ lastPausedAtMs: Date.now() });
       await engine.pause();
     } else {
-      const curLang = resolveActiveAudioLang(s.currentBook, s.progressMap[s.currentBook.bookId]?.activeAudioLang);
-      const expectedKey = resolveTrackKey(s.currentBook, s.currentChapterIndex, curLang);
+      const expectedKey = `${s.currentBook.bookId}:${s.currentChapterIndex}`;
       if (isAndroidNative() && (loadedTrackKey !== expectedKey || !s.currentBook.chapters.length)) {
         await s.openBook(s.currentBook, undefined, true);
         return;
@@ -2330,8 +2329,7 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
         progressMap: nextProg ? { ...st.progressMap, [nextProg.bookId]: nextProg } : st.progressMap
       }));
       // Cold-launched paused state: delegate to openBook so ABS token, speed, rules & openSeq apply cleanly
-      const curLang = resolveActiveAudioLang(s.currentBook, s.progressMap[s.currentBook.bookId]?.activeAudioLang);
-      const expectedKey = resolveTrackKey(s.currentBook, s.currentChapterIndex, curLang);
+      const expectedKey = `${s.currentBook.bookId}:${s.currentChapterIndex}`;
       if (isAndroidNative() && (loadedTrackKey !== expectedKey || !s.currentBook.chapters.length)) {
         await s.openBook(s.currentBook, s.currentChapterIndex, false, clampedMs);
         return;
