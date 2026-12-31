@@ -375,3 +375,27 @@ Conducted a full hands-on real-user dogfooding session of **`v4.2.7` (`versionCo
   - `Build Android APK` (`53007004072`): **`success`** (`2m10s` — `typecheck`, `vitest`, `vite build`, `cap sync`, `app-debug.apk` `69 MB`, SHA-256 `5fb28514...80be9fd841`).
   - `VibeAudio v2 CI` (`53006929511`): **`success`**.
   - `pages-build-deployment` (`53006928394`): **`success`**.
+
+---
+
+## Pass 20 — Neon Static Audit (`NB-01..NB-06`), `v4.2.8` Live Verification & `v4.2.9` Beta-Lock Smoke Test (2026-12-31 → 2027-01-01)
+
+Following an independent static cross-check by Neon against `d76cf75`, all **6/6** reported defects (`NB-01..NB-06`) were verified against source and combined with live Poco F5 testing of `v4.2.8` (`20010`) — uncovering 2 additional live visual issues (`QW-3` icon/label overlap and `DF-06` un-scrolled `Quote Card` scrim). All 8 fixes shipped in **`v4.2.9` (`versionCode 20011`, commit `f13792b`, CI run `53015207400`)**. Full summary: [`docs/qa/v4.2.9-beta-smoke-and-fixes.md`](../qa/v4.2.9-beta-smoke-and-fixes.md).
+
+- **`v4.2.8` Live Baseline (Poco F5, Android 15 / HyperOS 3.0):**
+  - Cold launch: **`810 ms`** (`WaitTime: 826 ms`); Total PSS: **`256.4 MB`** (`-61 MB` vs `v4.2.7`); **`0` crashes / ANRs / JS errors / `aria-hidden`**; `AudioTrackImpl fine (m:0 s:0 k:0 z:0)`; single playback notification slot `1001`.
+  - Confirmed live: **`DF-01` PASS** (*Norwegian Wood* `4:33:04 → 4:32:55` Hero & Mini identical `→ 4:32:41` Drive Mode `→ 4:32:17` Player), **`DF-04` PASS**, **`DF-05` PASS**, **`QW-2` PASS** (single-line `"Bookmark saved | Edit"`), **`QW-4` PASS** (`Moon` / `Contrast` / `Sun` + `Paper` dark status-bar ink).
+  - Caught live: **`NB-01` (`QW-1`) reset**, **`NB-04` (`32×32px` + `backdrop-blur-sm` + cover-title clash)**, **`QW-3` (`15`/`30` arc overlap)**, and **`DF-06` (bottom scrim darkening `Save Quote Card PNG`)**.
+- **`v4.2.9` Fixes (`f13792b`, `18 files`, `+138 / -97`):**
+  - **`NB-01`:** Lifted `librarySourceTab` + `librarySourceUserPicked` into `useVibeStore.ts` so `Library` remembers `On Phone (0)` across tab switches.
+  - **`NB-02`:** Reordered `App.tsx` Back/Escape hierarchy (`activeSheet` before `readerOpen` / `driveModeOpen`) and removed capture-phase `Escape` hijack from `LiveCaptionBand.tsx`.
+  - **`NB-03`:** Passed live `durationMs` and `expectedTotalChapters` in `ChaptersDocsSheet.tsx` and extrapolated missing tail chapters in `packages/core/src/playback.ts` (with regression test in `packages/core/src/core.test.ts`).
+  - **`NB-04`:** Removed `backdrop-blur-sm` from `BookCard.tsx`, kept covers 100% unobstructed, and placed `⋮` beside the author line with a full `44×44px` tap target.
+  - **`QW-3`:** Switched `ImmersionReaderView.tsx` skip buttons to `h-12 w-12 gap-0.5` with `15px` icons and `10.5px` mono labels (`15`/`30`).
+  - **`DF-06`:** Compacted `BookmarkQuoteSheet.tsx` preview padding/width and slimmed `PlayerSheets.tsx` bottom scrim `h-6 → h-3`.
+  - **`NB-05` & `NB-06`:** Added `draggingRef` click-through suppression in `MiniPlayerDock.tsx` and singular `"1 event"` / plural `"events"` in `NotesView.tsx`.
+- **`v4.2.9` Live Smoke Verification (`versionCode 20011`, `2027-01-01 00:02:02`):**
+  - **Build & CI:** `Build Android APK` (`53015207400`): **`success`** (`3m21s`, `69 MB` `app-debug.apk`, SHA-256 `86aaed08...f5a68370`).
+  - **Runtime:** Hot launch **`129 ms`**; **`TOTAL PSS: 253.7 MB`** (`Graphics: 72.4 MB`, down **`14 MB`** vs `v4.2.7` after removing per-card `backdrop-blur-sm`; `SwapPss: 412 KB`); **`logcat -b crash` empty**; single media notification slot `id=1001` (alongside active silent `id=4207` `vibeaudio_overnight_srt` worker).
+  - **Live visual PASS:** **`NB-01` PASS** (`On Phone (0)` persisted across `Notes → Library`), **`NB-04` PASS** (clean unobstructed covers + full-width titles + author-row `⋮`), **`DF-04` PASS**, **`DF-06` PASS** (solid warm amber `Save Quote Card PNG` with zero scrim overlap), **`QW-3` PASS** (crisp `↺ 15` / `↻ 30` with clean separation).
+  - *Separate non-blocking notes observed:* Old pre-language-lock Whisper cues on *Anandmath* Ch 1 contain mixed Urdu/Arabic/Latin script (can be cleared & re-run via `Spoken Audio: हिंदी`); *The Buddha and His Dhamma* source JPG has baked-in white horizontal margins.
