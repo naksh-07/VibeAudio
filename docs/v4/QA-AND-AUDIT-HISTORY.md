@@ -350,3 +350,28 @@ Following an independent Round-5 read-only audit against `main @ 572aa16`, all *
     - **Stability:** **`0` crashes** (`logcat -b crash -d` empty), **`0` `Capacitor/Console` / `chromium` errors**, **`0` `NoSuchMethodError` / `VerifyError` / `UnsatisfiedLinkError` / `BufferOverflowException` / `Creating a resampler`**.
     - *Unverified on this device:* On-device Whisper ASR / `clearCachedSrt` race and bilingual `EN / हि` live audio swap require a downloaded model pack and local dual-language SAF book (covered by unit tests & code paths; marked `[UNVERIFIED]` on Infinix X663).
     - *Minor cosmetic note:* On `Notes` empty/first-session state, `"1 events"` uses plural `"events"` when count is `1`.
+
+---
+
+## Pass 19 — `v4.2.7` Real-User Dogfooding & `v4.2.8` Beta Patch (`DF-01..DF-06`, `QW-1..QW-5`, 2026-12-31)
+
+Conducted a full hands-on real-user dogfooding session of **`v4.2.7` (`versionCode 20009`, `2214a4f`)** on **Xiaomi Poco F5 (Android 15 / HyperOS 3.0, `1080×2400 @ 450dpi`, 3-button navigation)** using real `Display #0` captures via Shizuku `rish` (38 screenshots) + parallel VibeAudio-scoped `logcat` audit (`21:49:49–22:13:52`, `7,254` lines scanned, `0` ring-buffer wrap). Full summary archived at [`docs/qa/v4.2.8-dogfood-and-fixes.md`](../qa/v4.2.8-dogfood-and-fixes.md).
+
+- **Dogfooding Stability & Metrics (`v4.2.7`):**
+  - Warm launch (`Activities: 0`): **`334 ms`** (`WaitTime: 337 ms`).
+  - Memory (`dumpsys meminfo`): idle BG **`202.7 MB` PSS** → active UI (174 cloud covers + WebView + paused Media3) **`310.2 MB` PSS** (`+107.5 MB`, Graphics `+68.8 MB`).
+  - Logs & audio: **`0` crashes / ANRs / JS console errors / `Blocked aria-hidden` / OOMs**; `AudioTrackImpl` logged **`[audioTrackData][fine]` (`m:0 s:0 k:0 z:0`)** across active playback; background audio + HyperOS Dynamic Island waveform stayed uninterrupted across app switches.
+  - Verified strong `v4.2.5–v4.2.7` features: `Paper` (Light) / `Charcoal` / `AMOLED` themes (auto dark status-bar ink in `Paper`), WCAG-clamped Dynamic Cover Accent (rose-coral *Norwegian Wood*, periwinkle *Harry Potter*, citron *The Sandman*), frameless `CC` stage + slim adaptive `+0.25s` `Sync` chip + layered Back stack, `MiniPlayerDock` Option A (hide paused at top, scroll-down tuck, scroll-up return, first-try swipe-to-dismiss), and clean local-folder UI (`FolderPlus` `44×44`).
+- **Fixes Shipped in `v4.2.8` (`versionCode 20010`, commit `b1def8d`):**
+  - **`DF-01` (P2):** Fixed frozen/inflated `"book left"` (`10:03:52` vs live `9:29:36`) across `MiniPlayerDock.tsx`, `DriveModeView.tsx`, `HomeView.tsx`, and `PowerToolsSheet.tsx` by passing live `durationMs` / `heroDurMs` to `computeBookElapsedTotal()` and guarding `bookElapsedMs` in [`packages/core/src/playback.ts`](../../packages/core/src/playback.ts) when `bookTotalMs <= 0`. Added regression test in [`packages/core/src/core.test.ts`](../../packages/core/src/core.test.ts).
+  - **`DF-02` (P2):** Distinguished `pastLastCue` (`"End of captions (N cues) · Tap to generate more"`) and `beforeFirstCue` (`"Captions start shortly…"`) from intra-transcript gaps in [`LiveCaptionBand.tsx`](../../apps/web/src/features/player/LiveCaptionBand.tsx).
+  - **`DF-03` (P3):** Moved `BookCard` `⋮` button to top-right cover overlay (`bg-[#1C1814]/65 backdrop-blur-sm`) and added `break-words` so 3-column grid titles (*The Dhammapada*, *Annihilation of Caste*) no longer clip mid-word without ellipsis.
+  - **`DF-04` (P3):** Placed `"Your Collection"` eyebrow `whitespace-nowrap` above the `Library.` title + controls row in [`LibraryView.tsx`](../../apps/web/src/features/LibraryView.tsx).
+  - **`DF-05` (P3):** Switched `Listen` Hero CTA to `Pause` (calling `togglePlayPause()`) when `isHeroCurrent && isPlaying`.
+  - **`DF-06` (P3):** Increased `PlayerSheets.tsx` scroll container bottom padding (`pb-6 → pb-10`) so `Save Quote Card PNG` clears the `h-6` bottom scrim.
+  - **`QW-1..QW-5`:** Smart `'all'` default tab on `Library` when `localBooks.length === 0 && catalog.length > 0` (respecting `libraryIntent` & manual tab picks); `whitespace-nowrap` on short toast messages with action button (`App.tsx`); `skipBackSec`/`skipForwardSec` labels on `ImmersionReaderView` arrows; distinct `Sun` / `Moon` / `Contrast` theme toggle icons on `Listen`; 2-line model/size pills (`Base` / `Indic` / `Small` / `Int8`) in `SubtitlesAiSheet`.
+- **Root-Cause Verification (`0/3 → 0/2 Finished`):** Confirmed expected behavior (`StatsSettingsView.tsx` computes `finished / (started + finished)`; `playback.ts` classifies `< 3s` as `'new'`, so pausing *The Sandman* Ch 1 at `2.7s` moved it back to `'new'`).
+- **CI Verification (`b1def8d`):**
+  - `Build Android APK` (`53007004072`): **`success`** (`2m10s` — `typecheck`, `vitest`, `vite build`, `cap sync`, `app-debug.apk` `69 MB`, SHA-256 `5fb28514...80be9fd841`).
+  - `VibeAudio v2 CI` (`53006929511`): **`success`**.
+  - `pages-build-deployment` (`53006928394`): **`success`**.
