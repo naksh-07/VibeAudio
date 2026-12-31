@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
-import { motion, useDragControls } from 'framer-motion';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { motion, useDragControls, type MotionStyle } from 'framer-motion';
 import { Haptics, ImpactStyle } from '@capacitor/haptics';
 import { computeBookElapsedTotal, formatShortChapterLabel } from '@vibeaudio/core';
 import { useShallow } from 'zustand/react/shallow';
@@ -248,7 +248,7 @@ export function NowPlayingView({ inert = false }: { inert?: boolean }) {
                 '--accent-glow': adaptiveAccent.accentGlow
               }
             : {})
-        } as CSSProperties
+        } as MotionStyle
       }
     >
       {resolvedTheme !== 'amoled' && (
