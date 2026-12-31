@@ -1,7 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { pushHistoryJump } from '@vibeaudio/core';
 import { cleanOpenLibraryDescription } from '../adapters/metadata-enrichment.ts';
-import { resolveActiveAudioLang, resolveSubtitleBookId, resolveSubtitleKey } from '../stores/useVibeStore.ts';
+import {
+  resolveActiveAudioLang,
+  resolveEffectiveSubtitleLang,
+  resolvePreferredAsrModel,
+  resolveSubtitleBookId,
+  resolveSubtitleKey,
+  resolveTrackKey
+} from '../stores/useVibeStore.ts';
 
 describe('v4.2.1 QA Audit Regressions', () => {
   it('cleans OpenLibrary trailing dashes and outer quotes (VA-Q09)', () => {
@@ -67,5 +74,17 @@ describe('v4.2.1 QA Audit Regressions', () => {
     expect(resolveSubtitleKey(dualBook, 0, 'hi')).toBe('dual-book:hi:0');
     expect(resolveSubtitleKey(dualBook, 0, 'en')).toBe('dual-book:en:0');
     expect(resolveSubtitleBookId(dualBook, 'en')).toBe('dual-book:en');
+    // Track key must separate HI and EN so switching language on Ch 1 triggers a real track switch & CC refresh
+    expect(resolveTrackKey(dualBook, 0, 'hi')).toBe('dual-book:hi:0');
+    expect(resolveTrackKey(dualBook, 0, 'en')).toBe('dual-book:en:0');
+    expect(resolveTrackKey(dualBook, 0, 'hi')).not.toBe(resolveTrackKey(dualBook, 0, 'en'));
+    // Bilingual audio stream wins over stale bookPref.lang; models never cross-fallback across HI/EN
+    expect(resolveEffectiveSubtitleLang(dualBook, 'en', { lang: 'hi' })).toBe('en');
+    expect(resolveEffectiveSubtitleLang(dualBook, 'hi', { lang: 'en' })).toBe('hi');
+    expect(resolveEffectiveSubtitleLang(singleBook)).toBe('en');
+    expect(resolvePreferredAsrModel('hi', 'whisper-base-en-hi')).toBe('indic-conformer-hi');
+    expect(resolvePreferredAsrModel('en', 'indic-conformer-hi')).toBe('whisper-base-en-hi');
+    expect(resolvePreferredAsrModel('hi', 'whisper-hinglish-int8')).toBe('whisper-hinglish-int8');
+    expect(resolvePreferredAsrModel('en', 'whisper-small-en-hi')).toBe('whisper-small-en-hi');
   });
 });

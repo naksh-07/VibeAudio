@@ -154,6 +154,15 @@ export function NowPlayingView({ inert = false }: { inert?: boolean }) {
     if ((!subtitleOverlayOpen || cues.length === 0) && nudgeOpen) setNudgeOpen(false);
   }, [subtitleOverlayOpen, cues.length, currentChapterIndex, nudgeOpen]);
 
+  // Blur focused child before marking NowPlayingView or its sibling container inert/aria-hidden
+  useEffect(() => {
+    if (!inert && !playerTrayOpen) return;
+    const active = document.activeElement as HTMLElement | null;
+    if (active && typeof active.blur === 'function' && active !== document.body) {
+      active.blur();
+    }
+  }, [inert, playerTrayOpen]);
+
   // Move focus in on open; restore focus to re-mounted MiniPlayerDock open button on close
   useEffect(() => {
     rootRef.current?.focus({ preventScroll: true });
@@ -275,7 +284,13 @@ export function NowPlayingView({ inert = false }: { inert?: boolean }) {
           onMinimize={() => setPlayerOpen(false)}
           onUnlock={() => setControlsLocked(false)}
           onSwitchLanguage={() => switchAudioLanguage(isAudioEn ? 'hi' : 'en')}
-          onOpenDetails={() => setPlayerTrayOpen(true)}
+          onOpenDetails={() => {
+            const active = document.activeElement as HTMLElement | null;
+            if (active && typeof active.blur === 'function' && active !== document.body) {
+              active.blur();
+            }
+            setPlayerTrayOpen(true);
+          }}
           trayOpen={playerTrayOpen}
         />
 

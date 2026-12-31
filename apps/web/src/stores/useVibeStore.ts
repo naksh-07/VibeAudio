@@ -159,6 +159,61 @@ export function resolveSubtitleBookId(
   return book.bookId;
 }
 
+/**
+ * Language-aware playback track identity so switching EN <-> HI on the same chapter index
+ * is treated as a real track switch (stopping stale ASR & refreshing CC/offline lookup).
+ */
+export function resolveTrackKey(
+  book: AudiobookItem | null | undefined,
+  chapterIndex: number,
+  activeAudioLang?: 'hi' | 'en'
+): string {
+  if (!book) return `:${chapterIndex}`;
+  return `${resolveSubtitleBookId(book, activeAudioLang)}:${chapterIndex}`;
+}
+
+/**
+ * Resolves the spoken caption language for ASR model pairing.
+ * - Bilingual books: strictly follow the active audio stream (never stale bookPref.lang).
+ * - Single-language books: honor explicit bookPref.lang, else Devanagari metadata, else 'en'.
+ */
+export function resolveEffectiveSubtitleLang(
+  book: AudiobookItem | null | undefined,
+  activeAudioLang?: 'hi' | 'en',
+  bookPref?: { lang?: AsrLangPref },
+  chapterIndex = 0
+): 'hi' | 'en' {
+  if (!book) return 'en';
+  if (isBilingualAudioBook(book)) {
+    return resolveActiveAudioLang(book, activeAudioLang);
+  }
+  if (bookPref?.lang === 'hi' || bookPref?.lang === 'en') {
+    return bookPref.lang;
+  }
+  const hint = `${book.title} ${book.author ?? ''} ${book.chapters[chapterIndex]?.name ?? ''} ${book.description ?? ''}`;
+  return /[\u0900-\u097F]/.test(hint) ? 'hi' : 'en';
+}
+
+const HI_COMPATIBLE_MODELS: AsrModelId[] = ['indic-conformer-hi', 'whisper-hinglish-int8', 'whisper-small-en-hi'];
+const EN_COMPATIBLE_MODELS: AsrModelId[] = ['whisper-base-en-hi', 'whisper-small-en-hi'];
+
+/**
+ * Returns the recommended ASR model for the spoken language and honors savedModelId
+ * ONLY if it is compatible with that language (prevents IndicConformer on English or Whisper Base on Hindi).
+ */
+export function resolvePreferredAsrModel(
+  lang: 'hi' | 'en',
+  savedModelId?: AsrModelId
+): AsrModelId {
+  const allowed = lang === 'hi' ? HI_COMPATIBLE_MODELS : EN_COMPATIBLE_MODELS;
+  if (savedModelId && allowed.includes(savedModelId)) return savedModelId;
+  return lang === 'hi' ? 'indic-conformer-hi' : 'whisper-base-en-hi';
+}
+
+export function getCompatibleAsrModels(lang: 'hi' | 'en'): AsrModelId[] {
+  return lang === 'hi' ? [...HI_COMPATIBLE_MODELS] : [...EN_COMPATIBLE_MODELS];
+}
+
 interface VibeStoreState {
   initialized: boolean;
   activeTab: AppTab;
@@ -310,7 +365,7 @@ interface VibeStoreState {
   pickAndScanSafFolder(): Promise<void>;
   rescanSafFolders(): Promise<void>;
   createNoMediaInRoots(): Promise<void>;
-  downloadChapter(book: AudiobookItem, chapterIndex: number, opts?: { silent?: boolean }): Promise<void>;
+  downloadChapter(book: AudiobookItem, chapterIndex: number, opts?: { silent?: boolean; audioLang?: 'hi' | 'en' }): Promise<void>;
   cancelOfflineChapter(bookId: string, chapterIndex: number): Promise<void>;
   deleteOfflineBook(bookId: string): Promise<void>;
 
@@ -1055,12 +1110,16 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
           (b) => !b.deletedAt && b.chapterIndex === finishedChIdx
         )
       );
+      const finishedOffBookId =
+        state.currentBook?.bookId === finishedBookId
+          ? resolveSubtitleBookId(state.currentBook, state.progressMap[finishedBookId]?.activeAudioLang)
+          : finishedBookId;
       const canAutoDeleteBase =
         Boolean(state.autoDeleteFinished && finishedBookId) &&
         rules?.repeatMode !== 'file' &&
         !finishedUsedElsewhere &&
         !finishedHasBookmark &&
-        state.offlineMap[`${finishedBookId}:${finishedChIdx}`]?.status === 'downloaded';
+        state.offlineMap[`${finishedOffBookId}:${finishedChIdx}`]?.status === 'downloaded';
 
       const deleteFinishedOffline = (requireChapterAdvance = false, ignoreBookRepeatGuard = false) => {
         if (!canAutoDeleteBase || !finishedBookId) return;
@@ -1069,16 +1128,16 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
         if (requireChapterAdvance && cur.currentBook?.bookId === finishedBookId && cur.currentChapterIndex === finishedChIdx) {
           return;
         }
-        const key = `${finishedBookId}:${finishedChIdx}`;
+        const key = `${finishedOffBookId}:${finishedChIdx}`;
         void (async () => {
           if (isAndroidNative()) {
-            const del = await VibeDownloader.deleteChapterFile({ bookId: finishedBookId, chapterIndex: finishedChIdx }).catch(() => ({ deleted: false }));
+            const del = await VibeDownloader.deleteChapterFile({ bookId: finishedOffBookId, chapterIndex: finishedChIdx }).catch(() => ({ deleted: false }));
             // Also clean phantom Dexie row if native file is already gone (missing on disk)
             if (del && del.deleted === false && (del as { reason?: string }).reason && !(del as { reason?: string }).reason!.toLowerCase().includes('not found')) {
               return;
             }
           }
-          await db.offlineChapters.delete([finishedBookId, finishedChIdx]).catch(() => {});
+          await db.offlineChapters.delete([finishedOffBookId, finishedChIdx]).catch(() => {});
           set((st) => {
             const nextMap = { ...st.offlineMap };
             delete nextMap[key];
@@ -1303,7 +1362,11 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
           } else if (ev.status === 'downloaded') {
             autoCcWaitingDownloadKey = '';
             set({ autoCcDownloadPct: 100 });
-            if (get().subtitleOverlayOpen && get().currentBook?.bookId === ev.bookId && get().currentChapterIndex === ev.chapterIndex) {
+            const cur = get();
+            const curLang = cur.currentBook ? resolveActiveAudioLang(cur.currentBook, cur.progressMap[cur.currentBook.bookId]?.activeAudioLang) : 'hi';
+            const curOffBookId = cur.currentBook ? resolveSubtitleBookId(cur.currentBook, curLang) : '';
+            const matchesBook = ev.bookId === curOffBookId || (!isBilingualAudioBook(cur.currentBook) && cur.currentBook?.bookId === ev.bookId);
+            if (cur.subtitleOverlayOpen && matchesBook && cur.currentChapterIndex === ev.chapterIndex) {
               void get().ensureLiveCaptionsForCurrentChapter();
             }
           } else if (ev.status === 'failed') {
@@ -1317,9 +1380,12 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
         if (ev.status === 'downloaded') {
           const st = get();
           if (st.cacheCapGb > 0) {
+            const protBookId = st.currentBook
+              ? resolveSubtitleBookId(st.currentBook, st.progressMap[st.currentBook.bookId]?.activeAudioLang)
+              : undefined;
             VibeDownloader.enforceCacheCap({
               maxBytes: Math.round(st.cacheCapGb * 1024 * 1024 * 1024),
-              protectBookId: st.currentBook?.bookId,
+              protectBookId: protBookId,
               protectChapterIndex: st.currentChapterIndex
             }).then((res) => applyEvictedOfflineItems(res?.evictedItems, get(), set)).catch(() => {});
           }
@@ -1960,7 +2026,12 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
     const startMs = Math.max(baseStartMs, safeIntroMs);
     const speed = saved?.playbackSpeed ?? get().playbackSpeed ?? 1;
 
-    const off = get().offlineMap[`${resolvedBook.bookId}:${targetIdx}`];
+    const nextLang = resolveActiveAudioLang(
+      resolvedBook,
+      callerPassedEn ? 'en' : callerPassedHi ? 'hi' : saved?.activeAudioLang
+    );
+    const offBookId = resolveSubtitleBookId(resolvedBook, nextLang);
+    const off = get().offlineMap[`${offBookId}:${targetIdx}`];
     let playUrl = off?.status === 'downloaded' && off.localUri ? off.localUri : ch.url;
     if (off?.status !== 'downloaded' && resolvedBook.bookId.startsWith('abs_')) {
       const [servers, tokens] = await Promise.all([
@@ -1976,7 +2047,11 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
     if (openSeq !== seq) return;
 
     const prevBook = get().currentBook;
-    const switchedTrack = prevBook?.bookId !== resolvedBook.bookId || get().currentChapterIndex !== targetIdx;
+    const prevLang = prevBook ? resolveActiveAudioLang(prevBook, get().progressMap[prevBook.bookId]?.activeAudioLang) : undefined;
+    const prevTrackKey = prevBook ? resolveTrackKey(prevBook, get().currentChapterIndex, prevLang) : '';
+    const prevChUrl = prevBook?.chapters[get().currentChapterIndex]?.url ?? '';
+    const nextTrackKey = resolveTrackKey(resolvedBook, targetIdx, nextLang);
+    const switchedTrack = prevTrackKey !== nextTrackKey || prevChUrl !== ch.url;
     if (lastRepeatBookId !== resolvedBook.bookId) {
       lastRepeatBookId = resolvedBook.bookId;
       bookRepeatDone = 0;
@@ -2072,7 +2147,7 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
         autoPlay
       );
       if (openSeq === seq) {
-        setLoadedTrackKey(`${resolvedBook.bookId}:${targetIdx}`);
+        setLoadedTrackKey(nextTrackKey);
         if (switchedTrack && get().subtitleOverlayOpen && !autoCcWaitingModelPackId) {
           void get().ensureLiveCaptionsForCurrentChapter();
         }
@@ -2148,7 +2223,29 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
           updatedAt: new Date().toISOString()
         };
     await db.progress.put(updatedProg);
-    set((st) => ({ progressMap: { ...st.progressMap, [book.bookId]: updatedProg } }));
+    // Cancel any in-flight ASR / auto-CC watcher for the previous audio language immediately
+    if (get().aiRunning) {
+      await vibeAiAdapter.stopLookaheadSubtitles().catch(() => {});
+    }
+    autoCcSeq += 1;
+    autoCcTargetKey = '';
+    autoCcWaitingDownloadKey = '';
+    autoCcWaitingModelPackId = '';
+    autoCcLastExtendAtMs = 0;
+    autoCcLastExtendKey = '';
+    autoCcLastExtendTargetMs = -1;
+    if (autoCcModelUnsub) {
+      autoCcModelUnsub();
+      autoCcModelUnsub = null;
+    }
+    set((st) => ({
+      progressMap: { ...st.progressMap, [book.bookId]: updatedProg },
+      liveAiCues: [],
+      aiRunning: false,
+      autoCcPhase: 'idle',
+      autoCcMessage: '',
+      autoCcDownloadPct: 0
+    }));
     const seqBeforeOpen = openSeq;
     await s.openBook(swapped, nextIdx, s.isPlaying, mappedStartMs);
     if (
@@ -2172,7 +2269,8 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
       set({ lastPausedAtMs: Date.now() });
       await engine.pause();
     } else {
-      const expectedKey = `${s.currentBook.bookId}:${s.currentChapterIndex}`;
+      const curLang = resolveActiveAudioLang(s.currentBook, s.progressMap[s.currentBook.bookId]?.activeAudioLang);
+      const expectedKey = resolveTrackKey(s.currentBook, s.currentChapterIndex, curLang);
       if (isAndroidNative() && (loadedTrackKey !== expectedKey || !s.currentBook.chapters.length)) {
         await s.openBook(s.currentBook, undefined, true);
         return;
@@ -2232,7 +2330,8 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
         progressMap: nextProg ? { ...st.progressMap, [nextProg.bookId]: nextProg } : st.progressMap
       }));
       // Cold-launched paused state: delegate to openBook so ABS token, speed, rules & openSeq apply cleanly
-      const expectedKey = `${s.currentBook.bookId}:${s.currentChapterIndex}`;
+      const curLang = resolveActiveAudioLang(s.currentBook, s.progressMap[s.currentBook.bookId]?.activeAudioLang);
+      const expectedKey = resolveTrackKey(s.currentBook, s.currentChapterIndex, curLang);
       if (isAndroidNative() && (loadedTrackKey !== expectedKey || !s.currentBook.chapters.length)) {
         await s.openBook(s.currentBook, s.currentChapterIndex, false, clampedMs);
         return;
@@ -2779,18 +2878,16 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
     const book = s.currentBook;
     if (!book) return;
     const chIdx = s.currentChapterIndex;
-    const bookPref = s.asrPrefsMap[book.bookId];
-    const savedLang = s.progressMap[book.bookId]?.activeAudioLang;
-    const subBookId = resolveSubtitleBookId(book, savedLang);
+    const activeLang = resolveActiveAudioLang(book, s.progressMap[book.bookId]?.activeAudioLang);
+    const subBookId = resolveSubtitleBookId(book, activeLang);
+    const bookPref = s.asrPrefsMap[subBookId] ?? (isBilingualAudioBook(book) ? undefined : s.asrPrefsMap[book.bookId]);
     const key = `${subBookId}:${chIdx}`;
     const existing = s.subtitleMap[key]?.cues ?? [];
+    const effectiveLang = resolveEffectiveSubtitleLang(book, activeLang, bookPref, chIdx);
+    const isHindi = effectiveLang === 'hi';
     // Detect corrupted legacy AI cues (Urdu/Arabic/Tamil hallucination) on Hindi books & self-heal
-    const hintText = `${book.title} ${book.author ?? ''} ${book.chapters[chIdx]?.name ?? ''} ${book.description ?? ''}`;
-    const looksHindiMeta =
-      bookPref?.lang === 'hi' ||
-      (bookPref?.lang !== 'en' && (savedLang === 'hi' || /[\u0900-\u097F]/.test(hintText)));
     const hasScriptGarbage =
-      looksHindiMeta &&
+      isHindi &&
       existing.length > 0 &&
       s.subtitleMap[key]?.source === 'ai' &&
       existing.filter((c) => /[\u0600-\u06FF\u0B80-\u0BFF]/.test(c.text)).length / existing.length >= 0.3;
@@ -2834,7 +2931,7 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
         const cached = await vibeAiAdapter.getCachedSrt(subBookId, chIdx);
         if (!stillActive()) return;
         if (cached.found && cached.srt) {
-          const count = await get().importSrtText(subBookId, chIdx, cached.srt, bookPref?.lang || 'auto', true, 'ai');
+          const count = await get().importSrtText(subBookId, chIdx, cached.srt, effectiveLang, true, 'ai');
           if (count > 0) {
             set({ autoCcPhase: 'idle', autoCcMessage: '', autoCcDownloadPct: 0 });
             return;
@@ -2846,17 +2943,9 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
       if (!stillActive()) return;
     }
 
-    // 2. Pick best ready offline ASR model pack (1+1 fast & accurate pairing: indic-conformer-hi for HI, whisper-base-en-hi for EN)
-    const isHindi =
-      bookPref?.lang === 'hi' ||
-      (bookPref?.lang !== 'en' &&
-        (savedLang === 'hi' ||
-          (savedLang !== 'en' &&
-            /[\u0900-\u097F]/.test(`${book.title} ${book.author ?? ''} ${book.chapters[chIdx]?.name ?? ''} ${book.description ?? ''}`))));
-    const preferredOrder = isHindi
-      ? ['indic-conformer-hi', 'whisper-hinglish-int8', 'whisper-small-en-hi', 'whisper-base-en-hi']
-      : ['whisper-base-en-hi', 'whisper-small-en-hi', 'whisper-hinglish-int8', 'indic-conformer-hi'];
-    const recommendedId = bookPref?.modelId ?? (isHindi ? 'indic-conformer-hi' : 'whisper-base-en-hi');
+    // 2. Pick strictly language-compatible offline ASR model pack (ZERO cross-language fallback!)
+    const compatibleOrder = getCompatibleAsrModels(effectiveLang);
+    const recommendedId = resolvePreferredAsrModel(effectiveLang, bookPref?.modelId);
 
     const packs = await vibeAiAdapter.listModelPacks().catch(() => null);
     if (!stillActive()) return;
@@ -2864,12 +2953,14 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
     if (packs && packs.states['silero-vad']?.status !== 'ready') {
       void vibeAiAdapter.downloadModelPack('silero-vad').catch(() => {});
     }
-    const preferredReady = bookPref?.modelId && packs?.states[bookPref.modelId]?.status === 'ready' ? bookPref.modelId : null;
-    const readyPackId = preferredReady ?? preferredOrder.find((id) => packs?.states[id]?.status === 'ready') ?? null;
+    const preferredReady =
+      packs?.states[recommendedId]?.status === 'ready' ? recommendedId : null;
+    const readyPackId =
+      preferredReady ?? compatibleOrder.find((id) => packs?.states[id]?.status === 'ready') ?? null;
 
-    // 3. Ensure local or offline chapter audio exists (auto-download current cloud chapter!)
+    // 3. Ensure local or offline chapter audio exists for THIS language (never reuse the other language's MP3!)
     const ch = book.chapters[chIdx];
-    const offKey = `${book.bookId}:${chIdx}`;
+    const offKey = `${subBookId}:${chIdx}`;
     const off = get().offlineMap[offKey];
     const localUri =
       (off?.status === 'downloaded' && off.localUri ? off.localUri : null) ||
@@ -2907,7 +2998,7 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
         autoCcDownloadPct: 0,
         autoCcMessage: '0% · Caching offline'
       });
-      await get().downloadChapter(book, chIdx, { silent: true });
+      await get().downloadChapter(book, chIdx, { silent: true, audioLang: activeLang });
       return;
     }
 
@@ -3518,15 +3609,17 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
       get().showToast('No playable chapter found to download');
       return;
     }
+    const targetLang = opts?.audioLang ?? resolveActiveAudioLang(resolvedBook, get().progressMap[resolvedBook.bookId]?.activeAudioLang);
+    const offBookId = resolveSubtitleBookId(resolvedBook, targetLang);
     const queued: OfflineChapterState = {
-      bookId: resolvedBook.bookId,
+      bookId: offBookId,
       chapterIndex,
       status: 'queued',
       progressPercent: 0
     };
     await db.offlineChapters.put(queued);
     set((s) => ({
-      offlineMap: { ...s.offlineMap, [`${resolvedBook.bookId}:${chapterIndex}`]: queued }
+      offlineMap: { ...s.offlineMap, [`${offBookId}:${chapterIndex}`]: queued }
     }));
 
     if (isAndroidNative()) {
@@ -3557,8 +3650,8 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
         } catch { /* ignore */ }
         return '.mp3';
       };
-      const fileName = `${resolvedBook.bookId}_${chapterIndex}${inferExt()}`.replace(/[^a-zA-Z0-9._-]/g, '_');
-      await VibeDownloader.enqueueChapter({ bookId: resolvedBook.bookId, chapterIndex, url: downloadUrl, fileName });
+      const fileName = `${offBookId}_${chapterIndex}${inferExt()}`.replace(/[^a-zA-Z0-9._-]/g, '_');
+      await VibeDownloader.enqueueChapter({ bookId: offBookId, chapterIndex, url: downloadUrl, fileName });
       if (!opts?.silent) {
         get().showToast(`Downloading "${ch.name}"`);
       }
@@ -3581,14 +3674,18 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
   },
 
   async deleteOfflineBook(bookId) {
+    const ids = [bookId, `${bookId}:hi`, `${bookId}:en`];
     if (isAndroidNative()) {
-      await VibeDownloader.deleteBookFiles({ bookId }).catch(() => {});
+      for (const id of ids) {
+        await VibeDownloader.deleteBookFiles({ bookId: id }).catch(() => {});
+      }
     }
-    await db.offlineChapters.where('bookId').equals(bookId).delete().catch(() => {});
-    const prefix = `${bookId}:`;
+    for (const id of ids) {
+      await db.offlineChapters.where('bookId').equals(id).delete().catch(() => {});
+    }
     const nextMap = { ...get().offlineMap };
     for (const k of Object.keys(nextMap)) {
-      if (k.startsWith(prefix)) delete nextMap[k];
+      if (ids.some((id) => k.startsWith(`${id}:`))) delete nextMap[k];
     }
     set({ offlineMap: nextMap });
     get().showToast('Offline files removed');

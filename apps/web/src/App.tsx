@@ -199,7 +199,7 @@ export function App() {
     if (active && typeof active.blur === 'function' && active !== document.body) {
       active.blur();
     }
-  }, [hasOverlay]);
+  }, [hasOverlay, playerOpen, activeSheet, driveModeOpen, readerOpen]);
 
   return (
     <VibeErrorBoundary>

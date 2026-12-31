@@ -4,7 +4,7 @@ import { computeBookElapsedTotal, computePageMatchTimestamp, formatTimecode } fr
 import { BookOpen, Check, Download, Loader2, Trash2 } from 'lucide-react';
 import { isAndroidNative, SafLibrary } from '../../adapters/capacitor-native-adapter.ts';
 import { VibeToggle, WaveformBars } from '../../components/StudioControls.tsx';
-import { useVibeStore } from '../../stores/useVibeStore.ts';
+import { resolveActiveAudioLang, resolveSubtitleBookId, useVibeStore } from '../../stores/useVibeStore.ts';
 
 function cleanDisplayFileName(raw: string | undefined, fallback: string): string {
   if (!raw) return fallback;
@@ -92,9 +92,9 @@ export function ChaptersDocsSheet() {
   }
 
   const savedLang = progressMap[currentBook.bookId]?.activeAudioLang;
-  const isAudioEn = savedLang
-    ? savedLang === 'en'
-    : Boolean(currentBook.chaptersEn?.length && currentBook.chapters[0]?.url === currentBook.chaptersEn[0]?.url);
+  const activeAudioLang = resolveActiveAudioLang(currentBook, savedLang);
+  const offBookId = resolveSubtitleBookId(currentBook, activeAudioLang);
+  const isAudioEn = activeAudioLang === 'en';
   const rules = bookRulesMap[currentBook.bookId];
   const showRawFilenames = rules ? !rules.showId3Titles : false;
   const totalCh = Math.max(currentBook.chapters.length, currentBook.totalChapters || 1);
@@ -196,7 +196,7 @@ export function ChaptersDocsSheet() {
                 <>
                   {visible.map((c) => {
                 const active = c.index === currentChapterIndex;
-                const offState = offlineMap[`${currentBook.bookId}:${c.index}`];
+                const offState = offlineMap[`${offBookId}:${c.index}`];
                 const dl = offState?.status === 'downloaded';
                 const dlActive = offState?.status === 'downloading' || offState?.status === 'queued';
                 return (
@@ -233,7 +233,7 @@ export function ChaptersDocsSheet() {
                     ) : dlActive ? (
                       <button
                         type="button"
-                        onClick={() => cancelOfflineChapter(currentBook.bookId, c.index)}
+                        onClick={() => cancelOfflineChapter(offBookId, c.index)}
                         aria-label={`Cancel download (${offState?.progressPercent ?? 0}%)`}
                         title="Tap to cancel download"
                         className="inline-flex h-10 min-w-[56px] shrink-0 items-center justify-center gap-1 rounded-full bg-[var(--accent-soft)] px-2 text-[11px] font-bold text-[var(--accent)] active:scale-95"
@@ -245,7 +245,7 @@ export function ChaptersDocsSheet() {
                       <button
                         type="button"
                         aria-label={`Download ${c.name}`}
-                        onClick={() => downloadChapter(currentBook, c.index)}
+                        onClick={() => downloadChapter(currentBook, c.index, { audioLang: activeAudioLang })}
                         className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[var(--surface-sunken)] text-[var(--ink-secondary)] active:scale-95"
                       >
                         <Download className="h-4 w-4 shrink-0" />

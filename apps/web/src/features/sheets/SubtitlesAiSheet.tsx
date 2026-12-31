@@ -7,7 +7,10 @@ import { askByokSpoilerFreeAi, DEFAULT_BYOK_CONFIG, type ByokAiConfig, type Byok
 import type { RagSearchHit } from '../../adapters/contracts.ts';
 import { getSetting, setSetting } from '../../adapters/local-db.ts';
 import {
+  isBilingualAudioBook,
   resolveActiveAudioLang,
+  resolveEffectiveSubtitleLang,
+  resolvePreferredAsrModel,
   resolveSubtitleBookId,
   useVibeStore,
   type AsrLangPref,
@@ -125,24 +128,24 @@ export function SubtitlesAiSheet() {
     if (!vibeToolsAdapter.supported || !currentBook || tab !== 'transcript') return;
     let alive = true;
     const poll = () => {
-      vibeToolsAdapter.getOvernightSrtStatus?.({ bookId: currentBook.bookId, chapterIndex: currentChapterIndex })
+      vibeToolsAdapter.getOvernightSrtStatus?.({ bookId: subBookId, chapterIndex: currentChapterIndex })
         .then((r) => { if (alive && r?.state) setBatchStatus(r.state); })
         .catch(() => {});
     };
     poll();
     const id = window.setInterval(poll, 4000);
     return () => { alive = false; window.clearInterval(id); };
-  }, [currentBook?.bookId, currentChapterIndex, tab]);
+  }, [subBookId, currentChapterIndex, tab]);
 
-  // Hydrate per-book ASR model & spoken-language lock (prevents resetting to Whisper auto!)
+  // Hydrate per-book/per-language ASR model & spoken-language lock (auto-switches on EN <-> HI!)
   useEffect(() => {
     if (!currentBook) return;
-    const saved = asrPrefsMap[currentBook.bookId];
-    const hasDevanagari = /[\u0900-\u097F]/.test(`${currentBook.title} ${currentBook.chapters[currentChapterIndex]?.name ?? ''}`);
-    setAiModel(saved?.modelId ?? (hasDevanagari ? 'indic-conformer-hi' : 'whisper-base-en-hi'));
-    setAsrLang(saved?.lang ?? (hasDevanagari ? 'hi' : 'auto'));
+    const saved = asrPrefsMap[subBookId] ?? (isBilingualAudioBook(currentBook) ? undefined : asrPrefsMap[currentBook.bookId]);
+    const effectiveLang = resolveEffectiveSubtitleLang(currentBook, activeAudioLang, saved, currentChapterIndex);
+    setAiModel(resolvePreferredAsrModel(effectiveLang, saved?.modelId));
+    setAsrLang(!isBilingualAudioBook(currentBook) && saved?.lang === 'auto' ? 'auto' : effectiveLang);
     setConfirmClear(false);
-  }, [currentBook?.bookId, currentChapterIndex, asrPrefsMap]);
+  }, [currentBook?.bookId, subBookId, currentChapterIndex, activeAudioLang, asrPrefsMap]);
 
   // Reset search & spoiler-guarded RAG state on book or chapter switch
   useEffect(() => {
@@ -160,7 +163,8 @@ export function SubtitlesAiSheet() {
     let cancelled = false;
     // Restore cached native .srt silently if Dexie has none yet (preserve resolved lang, never 'ai' — R5-02)
     if (vibeAiAdapter.supported && cues.length === 0) {
-      const savedLang = asrPrefsMap[currentBook.bookId]?.lang || 'auto';
+      const savedPref = asrPrefsMap[subBookId] ?? (isBilingualAudioBook(currentBook) ? undefined : asrPrefsMap[currentBook.bookId]);
+      const savedLang = resolveEffectiveSubtitleLang(currentBook, activeAudioLang, savedPref, currentChapterIndex);
       vibeAiAdapter.getCachedSrt(subBookId, currentChapterIndex).then((res) => {
         if (!cancelled && res.found && res.srt) {
           importSrtText(subBookId, currentChapterIndex, res.srt, savedLang, true, 'ai').catch(() => {});
@@ -174,7 +178,7 @@ export function SubtitlesAiSheet() {
 
   const resolvePlayableLocalUri = (): string | null => {
     if (!currentBook) return null;
-    const off = offlineMap[`${currentBook.bookId}:${currentChapterIndex}`];
+    const off = offlineMap[`${subBookId}:${currentChapterIndex}`];
     if (off?.status === 'downloaded' && off.localUri) return off.localUri;
     const ch = currentBook.chapters[currentChapterIndex];
     if (ch?.sourceUri && (ch.sourceUri.startsWith('content://') || ch.sourceUri.startsWith('file://'))) {
@@ -199,7 +203,7 @@ export function SubtitlesAiSheet() {
       return;
     }
     const ch = currentBook.chapters[currentChapterIndex];
-    const off = offlineMap[`${currentBook.bookId}:${currentChapterIndex}`];
+    const off = offlineMap[`${subBookId}:${currentChapterIndex}`];
     const chStartOffsetMs = off?.status === 'downloaded' ? 0 : (ch?.startMs ?? 0);
     const effectiveLang: AsrLangPref = aiModel === 'indic-conformer-hi' ? 'hi' : asrLang;
     const replaceExisting = cues.length > 0 && Boolean(track?.lang && track.lang !== effectiveLang);
@@ -219,7 +223,7 @@ export function SubtitlesAiSheet() {
       modelId: aiModel,
       startMs: replaceExisting ? 0 : positionMs,
       chapterOffsetMs: chStartOffsetMs,
-      lookaheadSec: 90,
+      lookaheadSec: 120,
       replaceExisting
     });
     if (!res.ok) {
@@ -234,7 +238,7 @@ export function SubtitlesAiSheet() {
     const isRecap = /\brecap\b/i.test(q);
     const offlineQuery = isRecap ? 'recap' : (stripQuestionWords(q) || q);
     const seq = ++ragSeqRef.current;
-    const reqBookId = currentBook.bookId;
+    const reqBookId = subBookId;
     const reqChapterIdx = currentChapterIndex;
     const reqPosMs = positionMs;
     setRagLoading(true);
@@ -462,9 +466,9 @@ export function SubtitlesAiSheet() {
                     setAiModel(m.id);
                     if (m.id === 'indic-conformer-hi') {
                       setAsrLang('hi');
-                      if (currentBook) void setBookAsrPref(currentBook.bookId, { modelId: m.id, lang: 'hi' });
+                      if (currentBook) void setBookAsrPref(subBookId, { modelId: m.id, lang: 'hi' });
                     } else if (currentBook) {
-                      void setBookAsrPref(currentBook.bookId, { modelId: m.id });
+                      void setBookAsrPref(subBookId, { modelId: m.id });
                     }
                   }}
                   className={`flex min-h-[44px] flex-col items-center justify-center rounded-full px-1.5 py-1 leading-tight transition ${
@@ -497,7 +501,7 @@ export function SubtitlesAiSheet() {
                       aria-selected={asrLang === l.id}
                       onClick={() => {
                         setAsrLang(l.id);
-                        if (currentBook) void setBookAsrPref(currentBook.bookId, { lang: l.id });
+                        if (currentBook) void setBookAsrPref(subBookId, { lang: l.id });
                       }}
                       className={`min-h-[44px] rounded-full px-3 text-[11px] font-semibold transition ${
                         asrLang === l.id
@@ -528,7 +532,7 @@ export function SubtitlesAiSheet() {
                   </>
                 ) : (
                   <>
-                    <Sparkles className="h-3.5 w-3.5 shrink-0" /> Generate +90s
+                    <Sparkles className="h-3.5 w-3.5 shrink-0" /> Generate +120s
                   </>
                 )}
               </button>
@@ -542,9 +546,9 @@ export function SubtitlesAiSheet() {
                       return;
                     }
                     const ch = currentBook.chapters[currentChapterIndex];
-                    const off = offlineMap[`${currentBook.bookId}:${currentChapterIndex}`];
+                    const off = offlineMap[`${subBookId}:${currentChapterIndex}`];
                     const res = await vibeToolsAdapter.scheduleOvernightSrt({
-                      bookId: currentBook.bookId,
+                      bookId: subBookId,
                       chapterIndex: currentChapterIndex,
                       fileUri: localUri,
                       modelId: aiModel,
@@ -567,7 +571,7 @@ export function SubtitlesAiSheet() {
                 <button
                   type="button"
                   onClick={async () => {
-                    await vibeToolsAdapter.cancelOvernightSrt?.({ bookId: currentBook.bookId, chapterIndex: currentChapterIndex });
+                    await vibeToolsAdapter.cancelOvernightSrt?.({ bookId: subBookId, chapterIndex: currentChapterIndex });
                     setBatchStatus('cancelled');
                     showToast('Cancelled chapter batch');
                   }}
