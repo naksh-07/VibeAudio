@@ -124,12 +124,12 @@ export function App() {
     if (!isAndroidNative()) return;
     const handle = CapApp.addListener('backButton', () => {
       const s = useVibeStore.getState();
-      if (s.readerOpen) {
+      if (s.activeSheet) {
+        s.closeSheet();
+      } else if (s.readerOpen) {
         s.setReaderOpen(false);
       } else if (s.driveModeOpen) {
         s.setDriveModeOpen(false);
-      } else if (s.activeSheet) {
-        s.closeSheet();
       } else if (s.playerTrayOpen) {
         s.setPlayerTrayOpen(false);
       } else if (s.playerOpen && runBackInterceptor('player')) {
@@ -154,12 +154,12 @@ export function App() {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
       const s = useVibeStore.getState();
-      if (s.readerOpen) {
+      if (s.activeSheet) {
+        s.closeSheet();
+      } else if (s.readerOpen) {
         s.setReaderOpen(false);
       } else if (s.driveModeOpen) {
         s.setDriveModeOpen(false);
-      } else if (s.activeSheet) {
-        s.closeSheet();
       } else if (s.playerTrayOpen) {
         s.setPlayerTrayOpen(false);
       } else if (s.playerOpen && runBackInterceptor('player')) {

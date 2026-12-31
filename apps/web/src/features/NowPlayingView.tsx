@@ -177,7 +177,8 @@ export function NowPlayingView({ inert = false }: { inert?: boolean }) {
     if (!currentBook || currentBook.chapters.length === 0) {
       return { bookElapsedMs: undefined as number | undefined, bookTotalMs: undefined as number | undefined };
     }
-    const res = computeBookElapsedTotal(currentBook.chapters, currentChapterIndex, positionMs, durationMs);
+    const totalCh = Math.max(currentBook.chapters.length, currentBook.totalChapters || 1);
+    const res = computeBookElapsedTotal(currentBook.chapters, currentChapterIndex, positionMs, durationMs, totalCh);
     return {
       bookElapsedMs: res.bookTotalMs > 0 ? res.bookElapsedMs : undefined,
       bookTotalMs: res.bookTotalMs > 0 ? res.bookTotalMs : undefined

@@ -160,15 +160,23 @@ export function computeBookElapsedTotal(
   chapters: ReadonlyArray<{ durationMs?: number }>,
   chapterIndex: number,
   positionMs: number,
-  fallbackDurationMs = 0
+  fallbackDurationMs = 0,
+  expectedTotalChapters?: number
 ): { bookElapsedMs: number; bookTotalMs: number } {
   const safePos = Number.isFinite(positionMs) ? Math.max(0, positionMs) : 0;
   const safeFallback = Number.isFinite(fallbackDurationMs) ? Math.max(0, fallbackDurationMs) : 0;
   const count = chapters.length;
+  const effectiveTotalCount =
+    expectedTotalChapters !== undefined && Number.isFinite(expectedTotalChapters)
+      ? Math.max(count, Math.floor(expectedTotalChapters))
+      : count;
   if (count === 0) {
-    return { bookElapsedMs: safePos, bookTotalMs: Math.max(safePos, safeFallback) };
+    return {
+      bookElapsedMs: safePos,
+      bookTotalMs: effectiveTotalCount > 0 ? Math.max(safePos, safeFallback * effectiveTotalCount) : Math.max(safePos, safeFallback)
+    };
   }
-  const safeIdx = Number.isFinite(chapterIndex) ? Math.max(0, Math.min(count - 1, Math.floor(chapterIndex))) : 0;
+  const safeIdx = Number.isFinite(chapterIndex) ? Math.max(0, Math.min(effectiveTotalCount - 1, Math.floor(chapterIndex))) : 0;
   let knownSum = 0;
   let knownCount = 0;
   for (let i = 0; i < count; i += 1) {
@@ -179,15 +187,15 @@ export function computeBookElapsedTotal(
     }
   }
   if (knownCount === 0) {
-    const estTotal = safeFallback * count;
+    const estTotal = safeFallback * effectiveTotalCount;
     const estElapsed = safeFallback * safeIdx + safePos;
     return { bookElapsedMs: Math.min(estTotal, estElapsed), bookTotalMs: estTotal };
   }
   const avgDur = knownSum / knownCount;
   let total = 0;
   let elapsedBefore = 0;
-  for (let i = 0; i < count; i += 1) {
-    const raw = chapters[i]?.durationMs;
+  for (let i = 0; i < effectiveTotalCount; i += 1) {
+    const raw = i < count ? chapters[i]?.durationMs : undefined;
     const d = typeof raw === 'number' && Number.isFinite(raw) && raw > 0
       ? raw
       : (i === safeIdx && safeFallback > 0 ? safeFallback : avgDur);

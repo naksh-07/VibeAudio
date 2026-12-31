@@ -168,6 +168,10 @@ describe('@vibeaudio/core', () => {
         bookElapsedMs: 0
       })
     ).toBe('10:01:23 book left');
+
+    // Extrapolate missing tail chapters when expectedTotalChapters > chapters.length (NB-03)
+    const partial = computeBookElapsedTotal(chapters, 0, 120_000, 1_800_000, 4);
+    expect(partial.bookTotalMs).toBe(12_600_000);
   });
 
   it('converts Kruti Dev #, :, }, | glyphs cleanly', () => {

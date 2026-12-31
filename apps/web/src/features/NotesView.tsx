@@ -132,7 +132,9 @@ export function NotesView() {
           </span>
           <div className="min-w-0">
             <p className="text-[13px] font-semibold text-[var(--ink-primary)]">History</p>
-            <p className="font-mono-num text-[11px] text-[var(--ink-secondary)]">{historyStack.length} events</p>
+            <p className="font-mono-num text-[11px] text-[var(--ink-secondary)]">
+              {historyStack.length} {historyStack.length === 1 ? 'event' : 'events'}
+            </p>
           </div>
         </button>
         <button

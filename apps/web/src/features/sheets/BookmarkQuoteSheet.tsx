@@ -286,16 +286,16 @@ export function BookmarkQuoteSheet() {
       )}
 
       {tab === 'quote' && (
-        <div className="flex flex-col gap-3">
+        <div className="flex flex-col gap-2.5">
           {/* Live Editorial Preview matching export aspect */}
           <div
-            className={`mx-auto flex w-full flex-col justify-between rounded-[22px] p-5 transition-colors ${
+            className={`mx-auto flex w-full flex-col justify-between rounded-[22px] p-4 transition-colors ${
               cardTheme === 'dark'
                 ? 'bg-[#161311] text-[#F5EFE6]'
                 : cardTheme === 'accent'
                   ? 'bg-[#6E270A] text-[#FAF6EE]'
                   : 'border border-[var(--hairline)] bg-[#F8F4EC] text-[#1C1814]'
-            } ${aspect === '9:16' ? 'aspect-[9/16] max-w-[172px]' : 'aspect-square max-w-[260px]'}`}
+            } ${aspect === '9:16' ? 'aspect-[9/16] max-w-[162px]' : 'aspect-square max-w-[230px]'}`}
           >
             <span className="font-display text-[34px] leading-none opacity-60">“</span>
             <p

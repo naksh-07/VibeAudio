@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { motion, useMotionValue, useTransform } from 'framer-motion';
 import { Haptics, ImpactStyle } from '@capacitor/haptics';
 import { computeBookElapsedTotal, formatProgressReadout, formatShortChapterLabel } from '@vibeaudio/core';
@@ -26,6 +26,14 @@ export function MiniPlayerDock({ visible = true, onDismiss }: MiniPlayerDockProp
   const skipBy = useVibeStore((s) => s.skipBy);
   const dragX = useMotionValue(0);
   const dragOpacity = useTransform(dragX, [-180, 0, 180], [0.25, 1, 0.25]);
+  const draggingRef = useRef(false);
+  const dragResetTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (dragResetTimerRef.current !== null) window.clearTimeout(dragResetTimerRef.current);
+    };
+  }, []);
 
   useEffect(() => {
     if (visible) {
@@ -35,7 +43,8 @@ export function MiniPlayerDock({ visible = true, onDismiss }: MiniPlayerDockProp
 
   const { bookTotalMs, bookElapsedMs } = useMemo(() => {
     if (!currentBook) return { bookTotalMs: undefined as number | undefined, bookElapsedMs: undefined as number | undefined };
-    const res = computeBookElapsedTotal(currentBook.chapters, currentChapterIndex, positionMs, durationMs);
+    const totalCh = Math.max(currentBook.chapters.length, currentBook.totalChapters || 1);
+    const res = computeBookElapsedTotal(currentBook.chapters, currentChapterIndex, positionMs, durationMs, totalCh);
     return {
       bookTotalMs: res.bookTotalMs > 0 ? res.bookTotalMs : undefined,
       bookElapsedMs: res.bookTotalMs > 0 ? res.bookElapsedMs : undefined
@@ -84,7 +93,15 @@ export function MiniPlayerDock({ visible = true, onDismiss }: MiniPlayerDockProp
         dragConstraints={{ left: 0, right: 0 }}
         dragElastic={0.45}
         style={{ x: dragX, opacity: dragOpacity }}
+        onDragStart={() => {
+          if (dragResetTimerRef.current !== null) window.clearTimeout(dragResetTimerRef.current);
+          draggingRef.current = true;
+        }}
         onDragEnd={(_, info) => {
+          dragResetTimerRef.current = window.setTimeout(() => {
+            draggingRef.current = false;
+            dragResetTimerRef.current = null;
+          }, 120);
           if (!onDismiss) return;
           if (Math.abs(info.offset.x) > 100 || Math.abs(info.velocity.x) > 450) {
             Haptics.impact({ style: ImpactStyle.Light }).catch(() => {});
@@ -101,6 +118,7 @@ export function MiniPlayerDock({ visible = true, onDismiss }: MiniPlayerDockProp
           type="button"
           data-va-open-player="true"
           onClick={() => {
+            if (draggingRef.current) return;
             Haptics.impact({ style: ImpactStyle.Light }).catch(() => {});
             setPlayerOpen(true);
           }}

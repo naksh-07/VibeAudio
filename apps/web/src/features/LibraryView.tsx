@@ -38,12 +38,14 @@ export function LibraryView() {
   const showToast = useVibeStore((s) => s.showToast);
   const libraryIntent = useVibeStore((s) => s.libraryIntent);
   const consumeLibraryIntent = useVibeStore((s) => s.consumeLibraryIntent);
+  const storedSourceTab = useVibeStore((s) => s.librarySourceTab);
+  const librarySourceUserPicked = useVibeStore((s) => s.librarySourceUserPicked);
+  const setLibrarySourceTab = useVibeStore((s) => s.setLibrarySourceTab);
 
-  // Prefer On Phone when local books exist; otherwise avoid dropping users on an empty tab
-  const [sourceTab, setSourceTab] = useState<SourceTab>(() =>
-    localBooks.length === 0 && catalog.length > 0 ? 'all' : 'local'
-  );
-  const userPickedSourceRef = useRef(false);
+  // Persist tab selection across unmounts; default to All when On Phone is empty and Cloud has books
+  const sourceTab: SourceTab =
+    storedSourceTab ?? (localBooks.length === 0 && catalog.length > 0 ? 'all' : 'local');
+  const setSourceTab = (next: SourceTab, userPicked = false) => setLibrarySourceTab(next, userPicked);
   const [query, setQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
   const [layout, setLayout] = useState<LayoutMode>('grid');
@@ -57,8 +59,7 @@ export function LibraryView() {
   useEffect(() => {
     if (!libraryIntent) return;
     if (libraryIntent.source) {
-      userPickedSourceRef.current = true;
-      setSourceTab(libraryIntent.source);
+      setSourceTab(libraryIntent.source, true);
     }
     if (libraryIntent.status) setStatusFilter(libraryIntent.status);
     if (libraryIntent.focusSearch) {
@@ -70,11 +71,11 @@ export function LibraryView() {
   }, [libraryIntent, consumeLibraryIntent]);
 
   useEffect(() => {
-    if (userPickedSourceRef.current) return;
+    if (librarySourceUserPicked) return;
     if (localBooks.length === 0 && catalog.length > 0 && sourceTab === 'local') {
-      setSourceTab('all');
+      setSourceTab('all', false);
     }
-  }, [localBooks.length, catalog.length, sourceTab]);
+  }, [librarySourceUserPicked, localBooks.length, catalog.length, sourceTab]);
 
   useEffect(() => {
     if (!menuBook) return;
@@ -233,8 +234,7 @@ export function LibraryView() {
               role="tab"
               aria-selected={sourceTab === tab.id}
               onClick={() => {
-                userPickedSourceRef.current = true;
-                setSourceTab(tab.id);
+                setSourceTab(tab.id, true);
               }}
               className={`min-h-[44px] flex-1 rounded-full text-[12px] font-semibold transition ${
                 sourceTab === tab.id

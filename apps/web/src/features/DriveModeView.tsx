@@ -91,7 +91,8 @@ export function DriveModeView() {
     currentBook.chapters,
     currentChapterIndex,
     positionMs,
-    durationMs
+    durationMs,
+    totalCh
   );
   const bookTotalMs = elapsedRes.bookTotalMs > 0 ? elapsedRes.bookTotalMs : undefined;
   const bookElapsedMs = elapsedRes.bookTotalMs > 0 ? elapsedRes.bookElapsedMs : undefined;

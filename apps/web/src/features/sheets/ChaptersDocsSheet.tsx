@@ -97,11 +97,12 @@ export function ChaptersDocsSheet() {
     : Boolean(currentBook.chaptersEn?.length && currentBook.chapters[0]?.url === currentBook.chaptersEn[0]?.url);
   const rules = bookRulesMap[currentBook.bookId];
   const showRawFilenames = rules ? !rules.showId3Titles : false;
-  const { bookTotalMs } = computeBookElapsedTotal(currentBook.chapters, currentChapterIndex, 0);
+  const totalCh = Math.max(currentBook.chapters.length, currentBook.totalChapters || 1);
+  const { bookTotalMs } = computeBookElapsedTotal(currentBook.chapters, currentChapterIndex, 0, durationMs, totalCh);
   const hasRealDurs = bookTotalMs !== undefined && bookTotalMs > 0;
   const totalBookDurationMs = hasRealDurs
     ? bookTotalMs
-    : Math.max((durationMs || 600_000) * Math.max(1, currentBook.chapters.length), 3_600_000);
+    : (durationMs > 0 ? durationMs : 600_000) * totalCh;
   const parsedPage = Math.max(1, Number(pageNum) || 1);
   const parsedTotal = Math.max(1, Number(totalPages) || 1);
   const clampedPage = Math.min(parsedPage, parsedTotal);

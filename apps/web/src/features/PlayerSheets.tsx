@@ -201,7 +201,7 @@ export function PlayerSheets({ inert = false }: { inert?: boolean }) {
           </div>
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute inset-x-0 bottom-0 h-6"
+            className="pointer-events-none absolute inset-x-0 bottom-0 h-3"
             style={{ background: 'linear-gradient(180deg, transparent 0%, var(--glass-sheet) 100%)' }}
           />
         </div>

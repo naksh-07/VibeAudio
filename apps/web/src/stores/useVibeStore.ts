@@ -176,6 +176,8 @@ interface VibeStoreState {
   editingBookmarkId: string | null;
   editingBookmarkBookId: string | null;
   libraryIntent: { source?: 'local' | 'all' | 'cloud'; status?: 'all' | 'new' | 'started' | 'finished'; focusSearch?: number } | null;
+  librarySourceTab: 'local' | 'all' | 'cloud' | null;
+  librarySourceUserPicked: boolean;
   toastMessage: string | null;
   toastAction: ToastAction | null;
 
@@ -232,6 +234,7 @@ interface VibeStoreState {
   setTab(tab: AppTab): void;
   openLibrary(intent?: { source?: 'local' | 'all' | 'cloud'; status?: 'all' | 'new' | 'started' | 'finished'; focusSearch?: number }): void;
   consumeLibraryIntent(): void;
+  setLibrarySourceTab(tab: 'local' | 'all' | 'cloud', userPicked?: boolean): void;
   setTheme(pref: ThemePreference): void;
   cycleTheme(): void;
   setBlurEnabled(enabled: boolean): void;
@@ -621,6 +624,8 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
   editingBookmarkId: null,
   editingBookmarkBookId: null,
   libraryIntent: null,
+  librarySourceTab: null,
+  librarySourceUserPicked: false,
   toastMessage: null,
   toastAction: null,
 
@@ -1617,6 +1622,13 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
 
   consumeLibraryIntent() {
     set({ libraryIntent: null });
+  },
+
+  setLibrarySourceTab(tab, userPicked = false) {
+    set((s) => ({
+      librarySourceTab: tab,
+      librarySourceUserPicked: userPicked ? true : s.librarySourceUserPicked
+    }));
   },
 
   setTheme(pref) {

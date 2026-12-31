@@ -88,7 +88,7 @@ export function HomeView() {
   const isHeroPlaying = isHeroCurrent && isPlaying;
   const heroBookTotals = useMemo(() => {
     if (!heroBook) return { bookElapsedMs: undefined as number | undefined, bookTotalMs: undefined as number | undefined };
-    const res = computeBookElapsedTotal(heroBook.chapters, heroChIdx, heroPosMs, heroDurMs);
+    const res = computeBookElapsedTotal(heroBook.chapters, heroChIdx, heroPosMs, heroDurMs, heroTotalCh);
     return {
       bookElapsedMs: res.bookTotalMs > 0 ? res.bookElapsedMs : undefined,
       bookTotalMs: res.bookTotalMs > 0 ? res.bookTotalMs : undefined

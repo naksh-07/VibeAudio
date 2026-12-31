@@ -69,23 +69,13 @@ export function LiveCaptionBand({
       : `${syncNudgeMs > 0 ? '+' : ''}${(syncNudgeMs / 1000).toFixed(2).replace(/\.?0+$/, '')}s`;
 
   // Close inline nudge controls cleanly on Escape or Android hardware Back before minimizing NowPlayingView
+  // (App.tsx owns the centralized Escape / Back z-order and delegates to runBackInterceptor('player').)
   useEffect(() => {
     if (!nudgeOpen) return;
-    const removeBack = pushBackInterceptor(() => {
+    return pushBackInterceptor(() => {
       onCloseNudge();
       return true;
     }, 'player');
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.stopImmediatePropagation();
-        onCloseNudge();
-      }
-    };
-    window.addEventListener('keydown', onKeyDown, true);
-    return () => {
-      removeBack();
-      window.removeEventListener('keydown', onKeyDown, true);
-    };
   }, [nudgeOpen, onCloseNudge]);
 
   return (

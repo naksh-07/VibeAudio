@@ -997,10 +997,10 @@ export default function ImmersionReaderView() {
             type="button"
             onClick={() => skipBy(-effects.skipBackSec)}
             aria-label={`Rewind ${effects.skipBackSec} seconds`}
-            className="flex h-11 w-11 flex-col items-center justify-center rounded-full bg-[var(--surface-sunken)] text-[var(--ink-primary)] transition active:scale-90"
+            className="flex h-12 w-12 flex-col items-center justify-center gap-0.5 rounded-full bg-[var(--surface-sunken)] text-[var(--ink-primary)] transition active:scale-90"
           >
-            <RotateCcw className="h-[17px] w-[17px] shrink-0" />
-            <span className="font-mono-num -mt-0.5 text-[10px] leading-none font-bold">{effects.skipBackSec}</span>
+            <RotateCcw className="h-[15px] w-[15px] shrink-0" />
+            <span className="font-mono-num text-[10.5px] leading-none font-bold">{effects.skipBackSec}</span>
           </button>
           <button
             type="button"
@@ -1014,10 +1014,10 @@ export default function ImmersionReaderView() {
             type="button"
             onClick={() => skipBy(effects.skipForwardSec)}
             aria-label={`Forward ${effects.skipForwardSec} seconds`}
-            className="flex h-11 w-11 flex-col items-center justify-center rounded-full bg-[var(--surface-sunken)] text-[var(--ink-primary)] transition active:scale-90"
+            className="flex h-12 w-12 flex-col items-center justify-center gap-0.5 rounded-full bg-[var(--surface-sunken)] text-[var(--ink-primary)] transition active:scale-90"
           >
-            <RotateCw className="h-[17px] w-[17px] shrink-0" />
-            <span className="font-mono-num -mt-0.5 text-[10px] leading-none font-bold">{effects.skipForwardSec}</span>
+            <RotateCw className="h-[15px] w-[15px] shrink-0" />
+            <span className="font-mono-num text-[10.5px] leading-none font-bold">{effects.skipForwardSec}</span>
           </button>
         </div>
 
