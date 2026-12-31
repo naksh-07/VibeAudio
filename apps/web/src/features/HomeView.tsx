@@ -4,7 +4,6 @@ import {
   ArrowDown,
   ArrowUp,
   Bookmark,
-  FolderPlus,
   History,
   Moon,
   Play,
@@ -16,7 +15,6 @@ import {
 import { AuroraBackdrop } from '../components/AuroraBackdrop.tsx';
 import { BookCard } from '../components/BookCard.tsx';
 import { HardcoverJacket } from '../components/HardcoverJacket.tsx';
-import { isAndroidNative } from '../adapters/capacitor-native-adapter.ts';
 import { useVibeStore } from '../stores/useVibeStore.ts';
 
 function dateStamp(): string {
@@ -54,8 +52,6 @@ export function HomeView() {
   const addBookmark = useVibeStore((s) => s.addBookmark);
   const moveQueueItem = useVibeStore((s) => s.moveQueueItem);
   const removeFromQueue = useVibeStore((s) => s.removeFromQueue);
-  const pickAndScanSafFolder = useVibeStore((s) => s.pickAndScanSafFolder);
-  const showToast = useVibeStore((s) => s.showToast);
 
   const allBooks = useMemo(() => [...localBooks, ...catalog], [localBooks, catalog]);
   const startedLocal = useMemo(
@@ -259,71 +255,44 @@ export function HomeView() {
         )}
       </section>
 
-      <div className="mx-5 h-px bg-[var(--hairline)]" />
-
-      {/* Local-First Phone Folders Section (compact & calm above the fold) */}
-      <section className="flex flex-col gap-3 px-5">
-        <div className="flex items-end justify-between">
-          <div>
-            <p className="text-[11px] font-bold tracking-[0.14em] text-[var(--ink-tertiary)] uppercase">
-              {localBooks.length > 0
-                ? `On This Phone · ${safFolders.length} folder${safFolders.length === 1 ? '' : 's'}`
-                : 'On This Phone'}
-            </p>
-            <h2 className="font-display text-[21px] leading-tight font-medium text-[var(--ink-primary)]">
-              Local Library
-            </h2>
-          </div>
-          <button
-            type="button"
-            onClick={() => setTab('library')}
-            className="min-h-[44px] text-[12px] font-semibold text-[var(--accent)]"
-          >
-            {localBooks.length > 0 ? `All ${localBooks.length}` : 'Open Library'}
-          </button>
-        </div>
-
-        {localBooks.length > 0 ? (
-          <div className="no-scrollbar -mx-5 flex gap-4 overflow-x-auto px-5 pb-2">
-            {localBooks.map((b) => (
-              <BookCard
-                key={b.bookId}
-                book={b}
-                compact
-                progress={progressMap[b.bookId]}
-                isDownloaded
-                onClick={() => openBook(b)}
-              />
-            ))}
-          </div>
-        ) : (
-          <button
-            type="button"
-            onClick={() => {
-              if (isAndroidNative()) {
-                pickAndScanSafFolder().catch((err) => {
-                  showToast(err instanceof Error ? err.message : 'Could not scan selected folder');
-                });
-              } else {
-                setTab('library');
-              }
-            }}
-            className="paper-card flex items-center gap-3.5 rounded-[18px] px-3.5 py-3 text-left transition active:scale-[0.98]"
-          >
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[13px] bg-[var(--accent-soft)] text-[var(--accent)]">
-              <FolderPlus className="h-4.5 w-4.5" />
+      {/* Local-First Phone Folders Section (shown only once user has mounted local books) */}
+      {localBooks.length > 0 && (
+        <>
+          <div className="mx-5 h-px bg-[var(--hairline)]" />
+          <section className="flex flex-col gap-3 px-5">
+            <div className="flex items-end justify-between">
+              <div>
+                <p className="text-[11px] font-bold tracking-[0.14em] text-[var(--ink-tertiary)] uppercase">
+                  {`On This Phone · ${safFolders.length} folder${safFolders.length === 1 ? '' : 's'}`}
+                </p>
+                <h2 className="font-display text-[21px] leading-tight font-medium text-[var(--ink-primary)]">
+                  Local Library
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setTab('library')}
+                className="min-h-[44px] text-[12px] font-semibold text-[var(--accent)]"
+              >
+                {`All ${localBooks.length}`}
+              </button>
             </div>
-            <div className="min-w-0 flex-1">
-              <p className="font-display text-[15.5px] font-semibold text-[var(--ink-primary)]">
-                Mount Audiobooks folder
-              </p>
-              <p className="text-[11.5px] text-[var(--ink-secondary)]">
-                Play .m4b, .mp3, .opus &amp; .srt locally
-              </p>
+
+            <div className="no-scrollbar -mx-5 flex gap-4 overflow-x-auto px-5 pb-2">
+              {localBooks.map((b) => (
+                <BookCard
+                  key={b.bookId}
+                  book={b}
+                  compact
+                  progress={progressMap[b.bookId]}
+                  isDownloaded
+                  onClick={() => openBook(b)}
+                />
+              ))}
             </div>
-          </button>
-        )}
-      </section>
+          </section>
+        </>
+      )}
 
       {/* Started Books Rail (deduplicated from Hero) */}
       {pickedUpBooks.length > 0 && (

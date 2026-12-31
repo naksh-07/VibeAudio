@@ -210,7 +210,7 @@ export function LiveCaptionBand({
           </button>
         )
       ) : (
-        <div className="liquid-glass flex h-full w-full flex-col items-center justify-between gap-1.5 rounded-[26px] px-4 py-3 text-center">
+        <div className="flex h-full w-full flex-col items-center justify-between gap-1 px-2 py-1 text-center">
           <div
             role="button"
             tabIndex={0}
@@ -239,12 +239,16 @@ export function LiveCaptionBand({
             onPointerCancel={() => {
               tapStartRef.current = null;
             }}
-            className="no-scrollbar flex min-h-0 w-full flex-1 cursor-pointer flex-col items-center overflow-y-auto px-1 py-1 text-center"
+            style={{
+              maskImage: 'linear-gradient(180deg, transparent 0%, #000 18%, #000 82%, transparent 100%)',
+              WebkitMaskImage: 'linear-gradient(180deg, transparent 0%, #000 18%, #000 82%, transparent 100%)'
+            }}
+            className="no-scrollbar flex min-h-0 w-full flex-1 cursor-pointer flex-col items-center overflow-y-auto px-2 py-4 text-center"
           >
-            <div className="my-auto flex w-full flex-col items-center gap-2">
+            <div className="my-auto flex w-full max-w-[360px] flex-col items-center gap-3">
               <p
                 aria-hidden={!prevCue || undefined}
-                className="font-display w-full shrink-0 truncate py-0.5 text-[13.5px] leading-[1.5] text-[var(--ink-tertiary)]/65"
+                className="font-display line-clamp-2 w-full shrink-0 text-[14px] leading-[1.45] text-[var(--ink-tertiary)]/55"
               >
                 {prevCue ? prevCue.text : '\u00A0'}
               </p>
@@ -255,7 +259,7 @@ export function LiveCaptionBand({
                   animate={{ opacity: 1, y: 0 }}
                   exit={reducedMotion ? { opacity: 0 } : { opacity: 0, y: -6 }}
                   transition={pickMotion(CUE_CROSSFADE, reducedMotion)}
-                  className="font-display w-full shrink-0 pb-0.5 text-[clamp(16px,4.6vw,19.5px)] leading-[1.42] font-semibold break-words text-[var(--ink-primary)]"
+                  className="font-display w-full shrink-0 text-[clamp(19.5px,5.2vw,23.5px)] leading-[1.35] font-semibold tracking-[-0.01em] break-words text-[var(--ink-primary)]"
                 >
                   {activeCue
                     ? activeCue.text
@@ -268,20 +272,20 @@ export function LiveCaptionBand({
               </AnimatePresence>
               <p
                 aria-hidden={!nextCue || undefined}
-                className="font-display w-full shrink-0 truncate py-0.5 text-[13.5px] leading-[1.5] text-[var(--ink-tertiary)]/65"
+                className="font-display line-clamp-2 w-full shrink-0 text-[14px] leading-[1.45] text-[var(--ink-tertiary)]/55"
               >
                 {nextCue ? nextCue.text : '\u00A0'}
               </p>
             </div>
           </div>
 
-          {/* Inline sync-offset row (zero -top-14 clipping, zero overlap over active cue) */}
+          {/* Slim micro sync-offset control (44px tap target intact, frameless editorial balance) */}
           <div
             className="flex min-h-[44px] w-full shrink-0 items-center justify-center"
             onClick={(e) => e.stopPropagation()}
           >
             {nudgeOpen ? (
-              <div className="flex items-center gap-1.5 rounded-full bg-[var(--surface-sunken)] p-1">
+              <div className="liquid-glass flex items-center gap-1 rounded-full p-1">
                 <button
                   type="button"
                   disabled={syncNudgeMs <= -MAX_NUDGE_MS}
@@ -323,14 +327,18 @@ export function LiveCaptionBand({
                 onClick={onToggleNudge}
                 aria-expanded="false"
                 aria-label={`Adjust caption sync offset, currently ${formattedOffset}`}
-                className={`font-mono-num inline-flex min-h-[44px] items-center gap-1.5 rounded-full px-4 text-[11.5px] font-semibold transition active:scale-95 ${
-                  syncNudgeMs !== 0
-                    ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
-                    : 'bg-[var(--surface-sunken)] text-[var(--ink-secondary)]'
-                }`}
+                className="-my-1 inline-flex min-h-[44px] items-center justify-center px-2 transition active:scale-95"
               >
-                <SlidersHorizontal className="h-3.5 w-3.5 shrink-0" />
-                {formattedOffset}
+                <span
+                  className={`font-mono-num inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-[11px] leading-none font-semibold backdrop-blur-md ${
+                    syncNudgeMs !== 0
+                      ? 'border-[var(--accent)]/30 bg-[var(--accent-soft)] text-[var(--accent)]'
+                      : 'border-[var(--hairline)] bg-[color-mix(in_srgb,var(--surface-elevated)_52%,transparent)] text-[var(--ink-secondary)]'
+                  }`}
+                >
+                  <SlidersHorizontal className="h-3 w-3 shrink-0" />
+                  {formattedOffset}
+                </span>
               </button>
             )}
           </div>

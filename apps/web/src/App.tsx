@@ -57,12 +57,58 @@ export function App() {
   const readerOpen = useVibeStore((s) => s.readerOpen);
   const activeSheet = useVibeStore((s) => s.activeSheet);
   const currentBook = useVibeStore((s) => s.currentBook);
+  const currentChapterIndex = useVibeStore((s) => s.currentChapterIndex);
+  const isPlaying = useVibeStore((s) => s.isPlaying);
   const toastMessage = useVibeStore((s) => s.toastMessage);
   const toastAction = useVibeStore((s) => s.toastAction);
   const init = useVibeStore((s) => s.init);
   const showToast = useVibeStore((s) => s.showToast);
   const setFastSyncPolling = useVibeStore((s) => s.setFastSyncPolling);
   const [initError, setInitError] = useState<string | null>(null);
+  const [scrollCollapsed, setScrollCollapsed] = useState(false);
+  const [scrolledPastHero, setScrolledPastHero] = useState(false);
+  const [dismissedTrackKey, setDismissedTrackKey] = useState<string | null>(null);
+  const trackKey = currentBook ? `${currentBook.bookId}:${currentChapterIndex}` : null;
+
+  // Reveal mini dock whenever playback resumes or the user switches tabs
+  useEffect(() => {
+    setScrollCollapsed(false);
+    setScrolledPastHero(window.scrollY >= 220);
+  }, [activeTab]);
+
+  useEffect(() => {
+    if (isPlaying) {
+      setDismissedTrackKey(null);
+      setScrollCollapsed(false);
+    }
+  }, [isPlaying]);
+
+  useEffect(() => {
+    let lastY = window.scrollY;
+    let rafId = 0;
+    const onScroll = () => {
+      if (rafId) return;
+      rafId = window.requestAnimationFrame(() => {
+        rafId = 0;
+        const y = window.scrollY;
+        const dy = y - lastY;
+        lastY = y;
+        setScrolledPastHero(y >= 220);
+        if (y < 60) {
+          setScrollCollapsed(false);
+        } else if (dy > 10 && y > 90) {
+          setScrollCollapsed(true);
+        } else if (dy < -8) {
+          setScrollCollapsed(false);
+        }
+      });
+    };
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => {
+      window.removeEventListener('scroll', onScroll);
+      if (rafId) window.cancelAnimationFrame(rafId);
+    };
+  }, []);
 
   useEffect(() => {
     init().catch((err) => {
@@ -130,6 +176,9 @@ export function App() {
 
   const hasOverlay = playerOpen || Boolean(activeSheet) || driveModeOpen || readerOpen;
   const needFastSync = (playerOpen && subtitleOverlayOpen) || readerOpen;
+  const hiddenForHomeHero = activeTab === 'listen' && !isPlaying && !scrolledPastHero;
+  const isDismissed = Boolean(trackKey && dismissedTrackKey === trackKey);
+  const miniDockVisible = Boolean(currentBook) && !isDismissed && !hiddenForHomeHero && !scrollCollapsed;
   const fallback = <div className="min-h-[24vh]" aria-busy="true" />;
 
   // Centralize fast sync polling so closing ImmersionReaderView never drops NowPlayingView CC back to 1 Hz (N-05)
@@ -194,9 +243,9 @@ export function App() {
           {!playerOpen && !driveModeOpen && !readerOpen && (
             <div
               aria-hidden="true"
-              className="pointer-events-none fixed inset-x-0 bottom-0 z-30"
+              className="pointer-events-none fixed inset-x-0 bottom-0 z-30 transition-[height] duration-300 ease-out"
               style={{
-                height: 'calc(188px + var(--safe-bottom))',
+                height: miniDockVisible ? 'calc(188px + var(--safe-bottom))' : 'calc(104px + var(--safe-bottom))',
                 background: 'linear-gradient(180deg, transparent 0%, color-mix(in srgb, var(--canvas) 88%, transparent) 20%, var(--canvas) 36%, var(--canvas) 100%)'
               }}
             />
@@ -204,7 +253,12 @@ export function App() {
 
           {!playerOpen && !driveModeOpen && !readerOpen && (
             <div inert={hasOverlay}>
-              <MiniPlayerDock />
+              <MiniPlayerDock
+                visible={miniDockVisible}
+                onDismiss={() => {
+                  if (trackKey) setDismissedTrackKey(trackKey);
+                }}
+              />
               <FloatingTabBar />
             </div>
           )}
@@ -274,7 +328,7 @@ export function App() {
                       ? { top: 'calc(24px + var(--safe-top))' }
                       : playerOpen
                         ? { top: 'calc(80px + var(--safe-top))' }
-                        : { bottom: currentBook ? 'calc(162px + var(--safe-bottom))' : 'calc(88px + var(--safe-bottom))' }
+                        : { bottom: miniDockVisible ? 'calc(162px + var(--safe-bottom))' : 'calc(88px + var(--safe-bottom))' }
               }
             >
               <span>{toastMessage}</span>

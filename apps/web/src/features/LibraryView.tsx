@@ -172,6 +172,23 @@ export function LibraryView() {
             </VibeSelect>
             <button
               type="button"
+              onClick={() => {
+                if (isAndroidNative()) {
+                  pickAndScanSafFolder().catch((err) => {
+                    showToast(err instanceof Error ? err.message : 'Could not scan selected folder');
+                  });
+                } else {
+                  fileInputRef.current?.click();
+                }
+              }}
+              className="paper-card flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-[var(--ink-secondary)] transition active:scale-95"
+              aria-label={isAndroidNative() ? 'Add local folder' : 'Import local audio'}
+              title={isAndroidNative() ? 'Add local folder' : 'Import local audio'}
+            >
+              <FolderPlus className="h-4 w-4 shrink-0" />
+            </button>
+            <button
+              type="button"
               onClick={() => setLayout(layout === 'grid' ? 'list' : layout === 'list' ? 'folder' : 'grid')}
               className="paper-card flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-[var(--ink-secondary)]"
               aria-label="Cycle grid, list, or folder view"
@@ -262,7 +279,7 @@ export function LibraryView() {
         </div>
       </header>
 
-      {/* Primary SAF Mount CTA */}
+      {/* Hidden file picker for web local audio import */}
       <input
         ref={fileInputRef}
         type="file"
@@ -279,33 +296,6 @@ export function LibraryView() {
           e.target.value = '';
         }}
       />
-      {sourceTab !== 'cloud' && (
-        <button
-          type="button"
-          onClick={() => {
-            if (isAndroidNative()) {
-              pickAndScanSafFolder().catch((err) => {
-                showToast(err instanceof Error ? err.message : 'Could not scan selected folder');
-              });
-            } else {
-              fileInputRef.current?.click();
-            }
-          }}
-          className="paper-card flex items-center gap-3 rounded-[18px] p-3.5 text-left transition active:scale-[0.98]"
-        >
-          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[12px] bg-[var(--accent-soft)] text-[var(--accent)]">
-            <FolderPlus className="h-5 w-5" />
-          </div>
-          <div className="min-w-0 flex-1">
-            <p className="text-[13.5px] font-semibold text-[var(--ink-primary)]">
-              {isAndroidNative() ? 'Add Local Folder' : 'Import Local Audio'}
-            </p>
-            <p className="text-[11.5px] text-[var(--ink-secondary)]">
-              {isAndroidNative() ? '.m4b, .mp3, .opus, .flac & .srt locally' : 'Import .m4b, .mp3 & .opus in browser.'}
-            </p>
-          </div>
-        </button>
-      )}
 
       {catalogLoading && sourceTab === 'cloud' && !catalog.length ? (
         <div className="py-16 text-center text-[14px] text-[var(--ink-secondary)]">Loading shelf...</div>
@@ -354,6 +344,24 @@ export function LibraryView() {
                 className="min-h-[44px] rounded-full bg-[var(--accent)] px-4 text-[12px] font-semibold text-[var(--accent-ink)]"
               >
                 Clear filters
+              </button>
+            )}
+            {sourceTab === 'local' && localBooks.length === 0 && !query.trim() && statusFilter === 'all' && (
+              <button
+                type="button"
+                onClick={() => {
+                  if (isAndroidNative()) {
+                    pickAndScanSafFolder().catch((err) => {
+                      showToast(err instanceof Error ? err.message : 'Could not scan selected folder');
+                    });
+                  } else {
+                    fileInputRef.current?.click();
+                  }
+                }}
+                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full bg-[var(--accent)] px-4 text-[12px] font-semibold text-[var(--accent-ink)]"
+              >
+                <FolderPlus className="h-4 w-4 shrink-0" />
+                {isAndroidNative() ? 'Add Local Folder' : 'Import Local Audio'}
               </button>
             )}
             {sourceTab === 'local' && catalog.length > 0 && (

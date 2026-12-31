@@ -1,5 +1,5 @@
-import { useMemo } from 'react';
-import { motion } from 'framer-motion';
+import { useEffect, useMemo } from 'react';
+import { motion, useMotionValue, useTransform } from 'framer-motion';
 import { Haptics, ImpactStyle } from '@capacitor/haptics';
 import { computeBookElapsedTotal, formatProgressReadout, formatShortChapterLabel } from '@vibeaudio/core';
 import { Pause, Play, RotateCcw } from 'lucide-react';
@@ -7,7 +7,12 @@ import { HardcoverJacket } from './HardcoverJacket.tsx';
 import { WaveformBars } from './StudioControls.tsx';
 import { useVibeStore } from '../stores/useVibeStore.ts';
 
-export function MiniPlayerDock() {
+interface MiniPlayerDockProps {
+  visible?: boolean;
+  onDismiss?: () => void;
+}
+
+export function MiniPlayerDock({ visible = true, onDismiss }: MiniPlayerDockProps) {
   const currentBook = useVibeStore((s) => s.currentBook);
   const currentChapterIndex = useVibeStore((s) => s.currentChapterIndex);
   const isPlaying = useVibeStore((s) => s.isPlaying);
@@ -19,6 +24,14 @@ export function MiniPlayerDock() {
   const setPlayerOpen = useVibeStore((s) => s.setPlayerOpen);
   const togglePlayPause = useVibeStore((s) => s.togglePlayPause);
   const skipBy = useVibeStore((s) => s.skipBy);
+  const dragX = useMotionValue(0);
+  const dragOpacity = useTransform(dragX, [-180, 0, 180], [0.25, 1, 0.25]);
+
+  useEffect(() => {
+    if (visible) {
+      dragX.set(0);
+    }
+  }, [visible, dragX]);
 
   const { bookTotalMs, bookElapsedMs } = useMemo(() => {
     if (!currentBook) return { bookTotalMs: undefined as number | undefined, bookElapsedMs: undefined as number | undefined };
@@ -44,13 +57,37 @@ export function MiniPlayerDock() {
   const subtitleText = readout ? `${chLabel} · ${readout}` : chLabel;
 
   return (
-    <div
+    <motion.div
+      initial={false}
+      animate={{
+        opacity: visible ? 1 : 0,
+        y: visible ? 0 : 78,
+        scale: visible ? 1 : 0.96
+      }}
+      transition={{ type: 'spring', stiffness: 360, damping: 34 }}
       className="fixed right-3 left-3 z-40 mx-auto max-w-[460px]"
-      style={{ bottom: 'calc(84px + var(--safe-bottom))' }}
+      style={{
+        bottom: 'calc(84px + var(--safe-bottom))',
+        pointerEvents: visible ? 'auto' : 'none'
+      }}
+      aria-hidden={!visible || undefined}
+      inert={!visible}
     >
       <motion.div
-        transition={{ type: 'spring', stiffness: 320, damping: 32 }}
-        className="liquid-glass relative flex h-[66px] items-center gap-2 overflow-hidden rounded-[22px] px-2.5"
+        drag={visible && onDismiss ? 'x' : false}
+        dragDirectionLock
+        dragMomentum={false}
+        dragConstraints={{ left: 0, right: 0 }}
+        dragElastic={0.45}
+        style={{ x: dragX, opacity: dragOpacity }}
+        onDragEnd={(_, info) => {
+          if (!onDismiss) return;
+          if (Math.abs(info.offset.x) > 100 || Math.abs(info.velocity.x) > 450) {
+            Haptics.impact({ style: ImpactStyle.Light }).catch(() => {});
+            onDismiss();
+          }
+        }}
+        className="liquid-glass relative flex h-[66px] touch-pan-y items-center gap-2 overflow-hidden rounded-[22px] px-2.5"
       >
         <div className="pointer-events-none absolute top-0 right-5 left-5 h-[2px] overflow-hidden rounded-full bg-[var(--hairline)]">
           <div className="h-full bg-[var(--accent)] transition-[width] duration-300" style={{ width: `${progressPct}%` }} />
@@ -115,6 +152,6 @@ export function MiniPlayerDock() {
           </button>
         </div>
       </motion.div>
-    </div>
+    </motion.div>
   );
 }
