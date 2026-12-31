@@ -24,8 +24,6 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
-      - uses: android-actions/setup-android@v3
-
       - name: Build Web Bundle & Sync Capacitor Android
         working-directory: apps/web
         run: |
