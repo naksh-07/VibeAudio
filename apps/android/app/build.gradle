@@ -8,8 +8,8 @@ android {
         applicationId "com.vibeaudio.app"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 20006
-        versionName "4.2.4"
+        versionCode 20007
+        versionName "4.2.5"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         ndk {
             // Poco F5 (SM7475-AB) & modern Android devices: avoid shipping bloat x86/armeabi-v7a AI binaries

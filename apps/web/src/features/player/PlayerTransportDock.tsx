@@ -149,7 +149,7 @@ export function PlayerTransportDock({
   const canNext = chapterIndex < playableChapterCount - 1;
 
   return (
-    <div className="va-player-dock relative z-10 mx-auto flex w-full max-w-[440px] shrink-0 flex-col gap-3">
+    <div className="va-player-dock relative z-10 mx-auto flex w-full max-w-[440px] shrink-0 flex-col gap-0">
       <RulerScrubber
         positionMs={positionMs}
         durationMs={durationMs}
@@ -176,7 +176,7 @@ export function PlayerTransportDock({
       />
 
       {/* Core Transport Deck */}
-      <div className="flex items-center justify-between px-1">
+      <div className="mt-3 flex items-center justify-between">
         <motion.button
           type="button"
           onClick={() => {
@@ -196,11 +196,11 @@ export function PlayerTransportDock({
           type="button"
           disabled={controlsLocked}
           {...rewHandlers}
-          className="flex h-14 w-14 select-none flex-col items-center justify-center rounded-full text-[var(--ink-primary)] transition active:scale-88 disabled:opacity-25"
+          className="flex h-14 w-14 select-none flex-col items-center justify-center pt-1.5 rounded-full text-[var(--ink-primary)] transition active:scale-88 disabled:opacity-25"
           aria-label={`Rewind ${effects.skipBackSec}s (hold for ${effects.skipBigBackSec}s)`}
         >
           <RotateCcw className="h-6 w-6" />
-          <span className="font-mono-num text-[11px] font-bold">{effects.skipBackSec}</span>
+          <span className="font-mono-num mt-0.5 text-[11px] leading-none font-bold">{effects.skipBackSec}</span>
         </button>
 
         <div className="relative flex items-center justify-center">
@@ -233,11 +233,11 @@ export function PlayerTransportDock({
           type="button"
           disabled={controlsLocked}
           {...fwdHandlers}
-          className="flex h-14 w-14 select-none flex-col items-center justify-center rounded-full text-[var(--ink-primary)] transition active:scale-88 disabled:opacity-25"
+          className="flex h-14 w-14 select-none flex-col items-center justify-center pt-1.5 rounded-full text-[var(--ink-primary)] transition active:scale-88 disabled:opacity-25"
           aria-label={`Forward ${effects.skipForwardSec}s (hold for ${effects.skipBigForwardSec}s)`}
         >
           <RotateCw className="h-6 w-6" />
-          <span className="font-mono-num text-[11px] font-bold">{effects.skipForwardSec}</span>
+          <span className="font-mono-num mt-0.5 text-[11px] leading-none font-bold">{effects.skipForwardSec}</span>
         </button>
 
         <motion.button
@@ -260,7 +260,7 @@ export function PlayerTransportDock({
       <motion.div
         animate={{ opacity: dockOpacity }}
         transition={dimTransition}
-        className="liquid-glass grid grid-cols-4 rounded-full p-1"
+        className="liquid-glass mt-4 grid grid-cols-4 rounded-full p-1.5"
       >
         <button
           type="button"
@@ -268,7 +268,7 @@ export function PlayerTransportDock({
             onWakeHud();
             onOpenSleep();
           }}
-          className={`flex min-h-[48px] flex-col items-center justify-center gap-0.5 rounded-full px-1 text-[11.5px] font-semibold transition active:bg-[var(--accent-soft)] ${
+          className={`flex min-h-[48px] flex-col items-center justify-center gap-1 rounded-full px-1 text-[11px] font-semibold transition active:bg-[var(--accent-soft)] ${
             sleepActive ? 'text-[var(--accent)]' : 'text-[var(--ink-primary)]'
           }`}
           aria-label={sleepActive ? `Sleep timer, ${sleepLabel}` : 'Sleep timer'}
@@ -282,7 +282,7 @@ export function PlayerTransportDock({
           {...ccHandlers}
           aria-pressed={subtitleOverlayOpen}
           aria-label="Toggle live captions (hold for full transcript)"
-          className={`flex min-h-[48px] select-none flex-col items-center justify-center gap-0.5 rounded-full px-1 text-[11.5px] font-semibold transition active:bg-[var(--accent-soft)] ${
+          className={`flex min-h-[48px] select-none flex-col items-center justify-center gap-1 rounded-full px-1 text-[11px] font-semibold transition active:bg-[var(--accent-soft)] ${
             subtitleOverlayOpen
               ? 'bg-[var(--accent-soft)] text-[var(--accent)] ring-1 ring-[var(--accent)]/40'
               : 'text-[var(--ink-primary)]'
@@ -298,7 +298,7 @@ export function PlayerTransportDock({
             onWakeHud();
             onOpenAsk();
           }}
-          className="flex min-h-[48px] flex-col items-center justify-center gap-0.5 rounded-full px-1 text-[11.5px] font-semibold text-[var(--accent)] transition active:bg-[var(--accent-soft)]"
+          className="flex min-h-[48px] flex-col items-center justify-center gap-1 rounded-full px-1 text-[11px] font-semibold text-[var(--ink-primary)] transition active:bg-[var(--accent-soft)]"
           aria-label="Ask Book spoiler-free AI search"
         >
           <Sparkles className="h-4 w-4 shrink-0" />
@@ -310,7 +310,7 @@ export function PlayerTransportDock({
           disabled={controlsLocked}
           {...markHandlers}
           aria-label="Quick bookmark (hold to edit or make quote card)"
-          className="flex min-h-[48px] select-none flex-col items-center justify-center gap-0.5 rounded-full px-1 text-[11.5px] font-semibold text-[var(--ink-primary)] transition active:bg-[var(--accent-soft)] disabled:opacity-35"
+          className="flex min-h-[48px] select-none flex-col items-center justify-center gap-1 rounded-full px-1 text-[11px] font-semibold text-[var(--ink-primary)] transition active:bg-[var(--accent-soft)] disabled:opacity-35"
         >
           <Bookmark className="h-4 w-4 shrink-0" />
           <span className="max-w-full truncate leading-none">Mark</span>

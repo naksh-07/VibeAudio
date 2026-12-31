@@ -223,7 +223,7 @@ export function NowPlayingView({ inert = false }: { inert?: boolean }) {
       className="fixed inset-0 z-50 flex flex-col bg-[var(--canvas)] px-5 outline-none"
       style={{
         paddingTop: 'calc(10px + var(--safe-top))',
-        paddingBottom: 'calc(16px + var(--safe-bottom))'
+        paddingBottom: 'calc(12px + var(--safe-bottom))'
       }}
     >
       {resolvedTheme !== 'amoled' && (

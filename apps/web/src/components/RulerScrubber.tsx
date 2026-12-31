@@ -191,7 +191,7 @@ export function RulerScrubber({
         });
 
   return (
-    <div className={`relative flex flex-col gap-1.5 select-none ${isDisabled ? 'opacity-50' : ''}`}>
+    <div className={`relative flex flex-col gap-0 select-none ${isDisabled ? 'opacity-50' : ''}`}>
       {dragging && (
         <div
           className="liquid-glass pointer-events-none absolute -top-11 z-20 -translate-x-1/2 rounded-full px-3 py-1 whitespace-nowrap"
@@ -245,7 +245,7 @@ export function RulerScrubber({
             onSeek(safeDur);
           }
         }}
-        className={`relative flex h-12 touch-none items-center ${isDisabled ? 'cursor-not-allowed' : 'cursor-grab active:cursor-grabbing'}`}
+        className={`relative flex h-10 touch-none items-center ${isDisabled ? 'cursor-not-allowed' : 'cursor-grab active:cursor-grabbing'}`}
       >
         {/* Intro / Outro trim zones */}
         {introPct > 0 && (
@@ -315,17 +315,19 @@ export function RulerScrubber({
         </div>
       </div>
 
-      {/* Tap-toggle remaining time pill (no duplicate elapsed timestamp) */}
+      {/* Tap-toggle remaining time pill (44px invisible tap area, slim visual weight matching elapsed time) */}
       <div className="font-mono-num flex items-center justify-between text-[12px] font-medium text-[var(--ink-secondary)]">
         <span>{formatTimecode(activeMs)}</span>
         <button
           type="button"
           onClick={onCycleReadout}
           aria-label={`Progress readout ${readoutText}. Tap to cycle display mode`}
-          className="min-h-[44px] rounded-full bg-[var(--surface-sunken)] px-3.5 text-[11.5px] font-semibold text-[var(--ink-secondary)] transition active:scale-95"
+          className="-my-2 flex min-h-[44px] items-center transition active:scale-95"
           title="Tap to cycle Chapter left / Book left / % / Total / Files"
         >
-          {readoutText}
+          <span className="rounded-full bg-[var(--surface-sunken)] px-2.5 py-1 text-[11px] leading-none font-semibold text-[var(--ink-secondary)]">
+            {readoutText}
+          </span>
         </button>
       </div>
     </div>

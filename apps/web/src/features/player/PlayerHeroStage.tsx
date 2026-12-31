@@ -170,17 +170,17 @@ export function PlayerHeroStage({
         <div className="min-w-0 flex-1">
           <motion.h1
             layoutId="va-player-title"
-            className="font-display line-clamp-2 py-0.5 text-[21px] leading-[1.3] font-semibold text-[var(--ink-primary)]"
+            className="font-display line-clamp-2 py-0.5 text-[23px] leading-[1.2] tracking-[-0.015em] font-semibold text-[var(--ink-primary)]"
           >
             {book.title}
           </motion.h1>
-          <div className="flex min-w-0 items-center gap-1.5 text-[13.5px] leading-[1.35] text-[var(--ink-secondary)]">
+          <div className="mt-0.5 flex min-w-0 items-center gap-1.5 text-[13.5px] leading-[1.35] text-[var(--ink-secondary)]">
             <span className="font-display min-w-0 truncate pr-1 italic">{book.author}</span>
             <span aria-hidden="true" className="shrink-0 text-[var(--ink-tertiary)]">·</span>
             <button
               type="button"
               onClick={onOpenChapters}
-              className="inline-flex min-h-[44px] max-w-[44%] shrink-0 items-center gap-0.5 font-medium text-[var(--accent)] transition active:opacity-70"
+              className="-my-2.5 inline-flex min-h-[44px] max-w-[44%] shrink-0 items-center gap-0.5 font-medium text-[var(--accent)] transition active:opacity-70"
             >
               <span className="truncate">{chapterLabel}</span>
               <ChevronRight className="h-3.5 w-3.5 shrink-0" />
