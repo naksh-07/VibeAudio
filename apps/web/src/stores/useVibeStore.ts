@@ -1111,18 +1111,18 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
         )
       );
       const finishedOffBookId =
-        state.currentBook?.bookId === finishedBookId
+        finishedBookId && state.currentBook?.bookId === finishedBookId
           ? resolveSubtitleBookId(state.currentBook, state.progressMap[finishedBookId]?.activeAudioLang)
-          : finishedBookId;
+          : (finishedBookId ?? '');
       const canAutoDeleteBase =
-        Boolean(state.autoDeleteFinished && finishedBookId) &&
+        Boolean(state.autoDeleteFinished && finishedBookId && finishedOffBookId) &&
         rules?.repeatMode !== 'file' &&
         !finishedUsedElsewhere &&
         !finishedHasBookmark &&
         state.offlineMap[`${finishedOffBookId}:${finishedChIdx}`]?.status === 'downloaded';
 
       const deleteFinishedOffline = (requireChapterAdvance = false, ignoreBookRepeatGuard = false) => {
-        if (!canAutoDeleteBase || !finishedBookId) return;
+        if (!canAutoDeleteBase || !finishedBookId || !finishedOffBookId) return;
         if (!ignoreBookRepeatGuard && rules?.repeatMode === 'book') return;
         const cur = get();
         if (requireChapterAdvance && cur.currentBook?.bookId === finishedBookId && cur.currentChapterIndex === finishedChIdx) {
