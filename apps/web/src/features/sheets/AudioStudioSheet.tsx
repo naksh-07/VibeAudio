@@ -245,7 +245,7 @@ export function AudioStudioSheet() {
                     setSavingPreset(false);
                   }
                 }}
-                className="h-10 rounded-full bg-[var(--accent)] px-4 text-[11.5px] font-semibold text-[var(--accent-ink)]"
+                className="h-11 rounded-full bg-[var(--accent)] px-4 text-[11.5px] font-semibold text-[var(--accent-ink)]"
               >
                 Save
               </button>
@@ -259,7 +259,7 @@ export function AudioStudioSheet() {
                 <button
                   type="button"
                   onClick={() => openSheet('models')}
-                  className="min-h-[40px] rounded-full bg-[var(--accent-soft)] px-3.5 text-[11.5px] font-semibold text-[var(--accent)]"
+                  className="min-h-[44px] rounded-full bg-[var(--accent-soft)] px-3.5 text-[11.5px] font-semibold text-[var(--accent)]"
                 >
                   Models
                 </button>
@@ -268,8 +268,8 @@ export function AudioStudioSheet() {
                 {(
                   [
                     { id: 'off', label: 'Off' },
-                    { id: 'light', label: 'GTCRN · 0.5M' },
-                    { id: 'studio', label: 'DPDFNet · 8.4M' }
+                    { id: 'light', label: 'Light' },
+                    { id: 'studio', label: 'Studio' }
                   ] as Array<{ id: DenoiseMode; label: string }>
                 ).map((m) => {
                   const active = effects.denoiseMode === m.id;
@@ -280,7 +280,7 @@ export function AudioStudioSheet() {
                       role="tab"
                       aria-selected={active}
                       onClick={() => setEffects({ denoiseMode: m.id })}
-                      className={`min-h-[42px] flex-1 rounded-full text-[11px] font-semibold transition ${
+                      className={`min-h-[44px] flex-1 rounded-full text-[11.5px] font-semibold transition ${
                         active
                           ? 'bg-[var(--accent)] text-[var(--accent-ink)] shadow-sm'
                           : 'text-[var(--ink-secondary)]'
@@ -292,7 +292,7 @@ export function AudioStudioSheet() {
                 })}
               </div>
               <p className="text-[11px] text-[var(--ink-secondary)]">
-                On-device sherpa-onnx denoiser (GTCRN ultra-light or DPDFNet studio) with CPU auto-bypass.
+                On-device sherpa-onnx denoiser (Light: GTCRN 0.5M · Studio: DPDFNet 8.4M) with CPU auto-bypass.
               </p>
             </div>
 
@@ -499,7 +499,7 @@ export function AudioStudioSheet() {
                       key={rm}
                       type="button"
                       onClick={() => setBookRules(currentBook.bookId, { repeatMode: rm })}
-                      className={`min-h-[40px] flex-1 rounded-full text-[11.5px] font-semibold capitalize ${
+                      className={`min-h-[44px] flex-1 rounded-full text-[11.5px] font-semibold capitalize ${
                         rules.repeatMode === rm
                           ? 'bg-[var(--surface-elevated)] text-[var(--ink-primary)] shadow-sm'
                           : 'text-[var(--ink-secondary)]'
@@ -518,7 +518,7 @@ export function AudioStudioSheet() {
                           key={cnt}
                           type="button"
                           onClick={() => setBookRules(currentBook.bookId, { repeatCount: cnt })}
-                          className={`font-mono-num min-h-[30px] rounded-full px-2.5 text-[11px] font-semibold ${
+                          className={`font-mono-num min-h-[44px] min-w-[44px] rounded-full px-2.5 text-[11px] font-semibold ${
                             rules.repeatCount === cnt
                               ? 'bg-[var(--accent)] text-[var(--accent-ink)]'
                               : 'bg-[var(--surface-sunken)] text-[var(--ink-secondary)]'

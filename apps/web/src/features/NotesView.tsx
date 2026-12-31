@@ -82,7 +82,7 @@ export function NotesView() {
               type="button"
               onClick={() => setNoteQuery('')}
               aria-label="Clear note search"
-              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-[var(--ink-tertiary)]"
+              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-[var(--ink-tertiary)]"
             >
               <X className="h-4 w-4 shrink-0" />
             </button>
@@ -160,7 +160,7 @@ export function NotesView() {
             <button
               type="button"
               onClick={() => openBookmarkEditor(null)}
-              className="inline-flex min-h-[42px] items-center gap-1 rounded-full bg-[var(--accent-soft)] px-3.5 text-[11.5px] font-semibold text-[var(--accent)]"
+              className="inline-flex min-h-[44px] items-center gap-1 rounded-full bg-[var(--accent-soft)] px-3.5 text-[11.5px] font-semibold text-[var(--accent)]"
             >
               <Plus className="h-3.5 w-3.5 shrink-0" /> New
             </button>
@@ -204,14 +204,14 @@ export function NotesView() {
                     <button
                       type="button"
                       onClick={() => openBookmarkEditor(bm.id, bm.bookId)}
-                      className="min-h-[42px] rounded-full bg-[var(--surface-sunken)] px-3.5 text-[11.5px] font-semibold text-[var(--ink-primary)]"
+                      className="min-h-[44px] rounded-full bg-[var(--surface-sunken)] px-3.5 text-[11.5px] font-semibold text-[var(--ink-primary)]"
                     >
                       Edit Inline
                     </button>
                     <button
                       type="button"
                       onClick={() => openQuoteCard(bm.id, bm.bookId)}
-                      className="min-h-[42px] rounded-full bg-[var(--accent-soft)] px-3.5 text-[11.5px] font-semibold text-[var(--accent)]"
+                      className="min-h-[44px] rounded-full bg-[var(--accent-soft)] px-3.5 text-[11.5px] font-semibold text-[var(--accent)]"
                     >
                       Quote Card
                     </button>

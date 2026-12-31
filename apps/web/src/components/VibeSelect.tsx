@@ -13,7 +13,7 @@ export function VibeSelect({ label, className = '', children, ...props }: VibeSe
     <div className={`relative inline-flex items-center ${className}`}>
       <select
         aria-label={label}
-        className="h-10 w-full appearance-none rounded-full bg-[var(--surface-sunken)] pr-8 pl-3.5 text-[12px] font-semibold text-[var(--ink-primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
+        className="h-11 w-full appearance-none rounded-full bg-[var(--surface-sunken)] pr-8 pl-3.5 text-[12px] font-semibold text-[var(--ink-primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
         {...props}
       >
         {children}

@@ -327,14 +327,14 @@ export function BookmarkQuoteSheet() {
             className="resize-none rounded-[16px] bg-[var(--surface-sunken)] p-3 text-[13px] text-[var(--ink-primary)]"
           />
 
-          <div className="flex items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex gap-1.5">
               {(['light', 'dark', 'accent'] as const).map((th) => (
                 <button
                   key={th}
                   type="button"
                   onClick={() => setCardTheme(th)}
-                  className={`min-h-[44px] rounded-full px-3.5 text-[11px] font-semibold capitalize ${
+                  className={`min-h-[44px] rounded-full px-3 text-[11px] font-semibold capitalize ${
                     cardTheme === th ? 'bg-[var(--accent)] text-[var(--accent-ink)]' : 'bg-[var(--surface-sunken)] text-[var(--ink-secondary)]'
                   }`}
                 >
@@ -348,7 +348,7 @@ export function BookmarkQuoteSheet() {
                   key={ar}
                   type="button"
                   onClick={() => setAspect(ar)}
-                  className={`font-mono-num min-h-[44px] rounded-full px-3.5 text-[11px] font-semibold ${
+                  className={`font-mono-num min-h-[44px] rounded-full px-3 text-[11px] font-semibold ${
                     aspect === ar ? 'bg-[var(--ink-primary)] text-[var(--canvas)]' : 'bg-[var(--surface-sunken)] text-[var(--ink-secondary)]'
                   }`}
                 >

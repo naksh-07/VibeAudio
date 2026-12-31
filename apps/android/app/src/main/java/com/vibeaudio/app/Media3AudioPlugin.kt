@@ -729,6 +729,22 @@ class Media3AudioPlugin : Plugin() {
     }
 
     @PluginMethod
+    fun setSystemBarsTheme(call: PluginCall) {
+        val isLight = call.getBoolean("isLight", false) ?: false
+        context.getSharedPreferences(Media3AudioService.AUTO_PREFS, Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean("ui_is_light", isLight)
+            .apply()
+        mainHandler.post {
+            val act = activity
+            if (act is MainActivity) {
+                act.applySystemBarAppearance(isLight)
+            }
+            call.resolve(JSObject().put("ok", true))
+        }
+    }
+
+    @PluginMethod
     fun syncLibrarySnapshot(call: PluginCall) {
         val booksJson = call.getString("booksJson", "[]") ?: "[]"
         context.getSharedPreferences(Media3AudioService.AUTO_PREFS, Context.MODE_PRIVATE)

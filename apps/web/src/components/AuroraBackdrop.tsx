@@ -137,16 +137,16 @@ export function AuroraBackdrop({
       className={`pointer-events-none absolute inset-0 overflow-hidden ${paused ? 'aurora-paused' : ''} ${className}`}
     >
       <div
-        className={`aurora-blob-1 absolute -top-[28%] -left-[30%] h-[92%] w-[108%] rounded-full ${paused ? '' : 'will-change-transform'}`}
-        style={{ background: `radial-gradient(circle, ${triad.c1} 0%, transparent 62%)` }}
+        className={`aurora-blob-1 absolute -top-[28%] -left-[30%] h-[96%] w-[124%] rounded-full ${paused ? '' : 'will-change-transform'}`}
+        style={{ background: `radial-gradient(closest-side, ${triad.c1} 0%, transparent 100%)` }}
       />
       <div
-        className={`aurora-blob-2 absolute -top-[4%] -right-[30%] h-[88%] w-[104%] rounded-full ${paused ? '' : 'will-change-transform'}`}
-        style={{ background: `radial-gradient(circle, ${triad.c2} 0%, transparent 62%)` }}
+        className={`aurora-blob-2 absolute -top-[8%] -right-[32%] h-[96%] w-[120%] rounded-full ${paused ? '' : 'will-change-transform'}`}
+        style={{ background: `radial-gradient(closest-side, ${triad.c2} 0%, transparent 100%)` }}
       />
       <div
-        className={`aurora-blob-3 absolute -bottom-[26%] left-[2%] h-[82%] w-[106%] rounded-full ${paused ? '' : 'will-change-transform'}`}
-        style={{ background: `radial-gradient(circle, ${triad.c3} 0%, transparent 65%)` }}
+        className={`aurora-blob-3 absolute -bottom-[28%] left-[-10%] h-[92%] w-[120%] rounded-full ${paused ? '' : 'will-change-transform'}`}
+        style={{ background: `radial-gradient(closest-side, ${triad.c3} 0%, transparent 100%)` }}
       />
     </div>
   );

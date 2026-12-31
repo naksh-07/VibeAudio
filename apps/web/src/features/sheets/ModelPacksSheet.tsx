@@ -175,7 +175,7 @@ export function ModelPacksSheet() {
             {status === 'downloading' && (
               <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--surface-sunken)]">
                 <div
-                  className="h-full rounded-full bg-[var(--accent)] transition-all duration-200"
+                  className="h-full rounded-full bg-[var(--accent)] transition-[width] duration-200"
                   style={{ width: `${Math.max(4, pct)}%` }}
                 />
               </div>

@@ -244,7 +244,7 @@ export function LiveCaptionBand({
             <div className="my-auto flex w-full flex-col items-center gap-2">
               <p
                 aria-hidden={!prevCue || undefined}
-                className="font-display w-full shrink-0 truncate py-0.5 text-[13.5px] leading-[1.5] text-[var(--ink-tertiary)]/65"
+                className="font-display w-full shrink-0 truncate py-0.5 text-[13.5px] leading-[1.5] text-[var(--ink-tertiary)]/85"
               >
                 {prevCue ? prevCue.text : '\u00A0'}
               </p>
@@ -268,7 +268,7 @@ export function LiveCaptionBand({
               </AnimatePresence>
               <p
                 aria-hidden={!nextCue || undefined}
-                className="font-display w-full shrink-0 truncate py-0.5 text-[13.5px] leading-[1.5] text-[var(--ink-tertiary)]/65"
+                className="font-display w-full shrink-0 truncate py-0.5 text-[13.5px] leading-[1.5] text-[var(--ink-tertiary)]/85"
               >
                 {nextCue ? nextCue.text : '\u00A0'}
               </p>

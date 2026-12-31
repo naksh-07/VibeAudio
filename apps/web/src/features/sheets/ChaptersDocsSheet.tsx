@@ -131,7 +131,7 @@ export function ChaptersDocsSheet() {
             role="tab"
             aria-selected={tab === t.id}
             onClick={() => setTab(t.id)}
-            className={`min-h-[38px] flex-1 rounded-full text-[12px] font-semibold transition ${
+            className={`min-h-[44px] flex-1 rounded-full text-[12px] font-semibold transition ${
               tab === t.id
                 ? 'bg-[var(--surface-elevated)] text-[var(--ink-primary)] shadow-sm'
                 : 'text-[var(--ink-secondary)]'
@@ -151,7 +151,7 @@ export function ChaptersDocsSheet() {
                 role="tab"
                 aria-selected={!isAudioEn}
                 onClick={() => switchAudioLanguage('hi')}
-                className={`min-h-[38px] flex-1 rounded-full text-[12px] font-semibold transition ${
+                className={`min-h-[44px] flex-1 rounded-full text-[12px] font-semibold transition ${
                   !isAudioEn
                     ? 'bg-[var(--surface-elevated)] text-[var(--ink-primary)] shadow-sm'
                     : 'text-[var(--ink-secondary)]'
@@ -164,7 +164,7 @@ export function ChaptersDocsSheet() {
                 role="tab"
                 aria-selected={isAudioEn}
                 onClick={() => switchAudioLanguage('en')}
-                className={`min-h-[38px] flex-1 rounded-full text-[12px] font-semibold transition ${
+                className={`min-h-[44px] flex-1 rounded-full text-[12px] font-semibold transition ${
                   isAudioEn
                     ? 'bg-[var(--surface-elevated)] text-[var(--ink-primary)] shadow-sm'
                     : 'text-[var(--ink-secondary)]'
@@ -235,7 +235,7 @@ export function ChaptersDocsSheet() {
                         onClick={() => cancelOfflineChapter(currentBook.bookId, c.index)}
                         aria-label={`Cancel download (${offState?.progressPercent ?? 0}%)`}
                         title="Tap to cancel download"
-                        className="inline-flex h-10 min-w-[56px] shrink-0 items-center justify-center gap-1 rounded-full bg-[var(--accent-soft)] px-2 text-[11px] font-bold text-[var(--accent)] active:scale-95"
+                        className="inline-flex h-11 min-w-[56px] shrink-0 items-center justify-center gap-1 rounded-full bg-[var(--accent-soft)] px-2 text-[11px] font-bold text-[var(--accent)] active:scale-95"
                       >
                         <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" />
                         <span className="font-mono-num">{offState?.progressPercent ? `${offState.progressPercent}%` : '×'}</span>
@@ -324,7 +324,7 @@ export function ChaptersDocsSheet() {
                 <button
                   type="button"
                   onClick={() => setDeleteConfirmOpen(false)}
-                  className="h-10 flex-1 rounded-full bg-[var(--surface-sunken)] text-[12.5px] font-semibold text-[var(--ink-primary)]"
+                  className="h-11 flex-1 rounded-full bg-[var(--surface-sunken)] text-[12.5px] font-semibold text-[var(--ink-primary)]"
                 >
                   Cancel
                 </button>
@@ -368,7 +368,7 @@ export function ChaptersDocsSheet() {
                   min={1}
                   value={pageNum}
                   onChange={(e) => setPageNum(e.target.value)}
-                  className="font-mono-num h-10 rounded-full bg-[var(--surface-sunken)] px-3.5 text-[14px] text-[var(--ink-primary)]"
+                  className="font-mono-num h-11 rounded-full bg-[var(--surface-sunken)] px-3.5 text-[14px] text-[var(--ink-primary)]"
                 />
               </label>
               <label className="flex flex-col gap-1 text-[11px] font-semibold text-[var(--ink-secondary)]">
@@ -378,7 +378,7 @@ export function ChaptersDocsSheet() {
                   min={1}
                   value={totalPages}
                   onChange={(e) => setTotalPages(e.target.value)}
-                  className="font-mono-num h-10 rounded-full bg-[var(--surface-sunken)] px-3.5 text-[14px] text-[var(--ink-primary)]"
+                  className="font-mono-num h-11 rounded-full bg-[var(--surface-sunken)] px-3.5 text-[14px] text-[var(--ink-primary)]"
                 />
               </label>
             </div>
@@ -423,7 +423,7 @@ export function ChaptersDocsSheet() {
                   closeSheet();
                   setReaderOpen(true);
                 }}
-                className="min-h-[42px] rounded-full bg-[var(--accent)] px-3.5 text-[11.5px] font-semibold text-[var(--accent-ink)]"
+                className="min-h-[44px] rounded-full bg-[var(--accent)] px-3.5 text-[11.5px] font-semibold text-[var(--accent-ink)]"
               >
                 Open Reader
               </button>
@@ -463,7 +463,7 @@ export function ChaptersDocsSheet() {
                         showToast(`${d.name} (${ext.toUpperCase()})`);
                       }
                     }}
-                    className="flex min-h-[38px] items-center justify-between rounded-[12px] bg-[var(--surface-sunken)] px-3 py-1.5 text-left text-[12px] font-medium text-[var(--ink-primary)] active:scale-[0.99]"
+                    className="flex min-h-[44px] items-center justify-between rounded-[12px] bg-[var(--surface-sunken)] px-3 py-1.5 text-left text-[12px] font-medium text-[var(--ink-primary)] active:scale-[0.99]"
                   >
                     <span className="truncate">{d.name}</span>
                     <span className="ml-2 shrink-0 rounded-full bg-[var(--accent-soft)] px-2 py-0.5 text-[11px] font-bold text-[var(--accent)]">

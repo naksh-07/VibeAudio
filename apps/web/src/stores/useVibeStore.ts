@@ -573,9 +573,14 @@ function resolveSystemTheme(pref: ThemePreference): 'light' | 'dark' | 'amoled' 
   return 'light';
 }
 
+let lastAutoSnapshotJson = '';
+
 function applyDomTheme(theme: 'light' | 'dark' | 'amoled') {
   if (typeof document !== 'undefined') {
     document.documentElement.setAttribute('data-theme', theme);
+  }
+  if (isAndroidNative() && engine instanceof NativeMedia3AudioEngine) {
+    engine.setSystemBarsTheme(theme === 'light').catch(() => {});
   }
 }
 
@@ -601,6 +606,9 @@ function pushAutoLibrarySnapshot(state: VibeStoreState) {
       chapterName: ch?.name ?? 'Chapter 1'
     };
   });
+  const nextJson = JSON.stringify(snap);
+  if (nextJson === lastAutoSnapshotJson) return;
+  lastAutoSnapshotJson = nextJson;
   engine.syncLibrarySnapshot(snap).catch(() => {});
 }
 
@@ -1609,10 +1617,16 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
 
   setTab(tab) {
     set({ activeTab: tab });
+    if (typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+    }
   },
 
   openLibrary(intent) {
     set({ activeTab: 'library', libraryIntent: intent ?? null });
+    if (typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+    }
   },
 
   consumeLibraryIntent() {

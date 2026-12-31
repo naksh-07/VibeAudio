@@ -106,7 +106,7 @@ export function SleepGesturesSheet() {
                 setEffects({ shakeToResetSleep: false });
               }
             }}
-            className="min-h-[42px] shrink-0 rounded-full bg-[var(--accent-soft)] px-3.5 text-[11.5px] font-bold capitalize text-[var(--accent)]"
+            className="min-h-[44px] shrink-0 rounded-full bg-[var(--accent-soft)] px-3.5 text-[11.5px] font-bold capitalize text-[var(--accent)]"
           >
             {!effects.shakeToResetSleep ? 'Off' : effects.shakeWindow}
           </button>

@@ -299,27 +299,29 @@ export function BookDetailsSheet() {
       </div>
 
       {/* Live OpenLibrary Metadata & Cover Art Enrichment */}
-      <div className="grid grid-cols-3 gap-2">
+      <div className="flex flex-wrap gap-2">
         <button
           type="button"
           disabled={loadingMeta}
           onClick={handleEnrich}
-          className="inline-flex h-11 items-center justify-center gap-1.5 rounded-full bg-[var(--surface-sunken)] px-2 text-[12px] font-semibold text-[var(--ink-primary)] disabled:opacity-50"
+          className="inline-flex h-11 min-w-0 flex-1 items-center justify-center gap-1.5 rounded-full bg-[var(--surface-sunken)] px-2.5 text-[12px] font-semibold text-[var(--ink-primary)] disabled:opacity-50"
         >
-          <Wand2 className="h-4 w-4 shrink-0 text-[var(--accent)]" /> {loadingMeta ? 'Fetching…' : 'Metadata'}
+          <Wand2 className="h-4 w-4 shrink-0 text-[var(--accent)]" />
+          <span className="truncate">{loadingMeta ? 'Fetching…' : 'Metadata'}</span>
         </button>
         <button
           type="button"
           disabled={loadingCovers}
           onClick={handleFindCovers}
-          className="inline-flex h-11 items-center justify-center gap-1.5 rounded-full bg-[var(--surface-sunken)] px-2 text-[12px] font-semibold text-[var(--ink-primary)] disabled:opacity-50"
+          className="inline-flex h-11 min-w-0 flex-1 items-center justify-center gap-1.5 rounded-full bg-[var(--surface-sunken)] px-2.5 text-[12px] font-semibold text-[var(--ink-primary)] disabled:opacity-50"
         >
-          <ImageIcon className="h-4 w-4 shrink-0 text-[var(--accent)]" /> {loadingCovers ? 'Searching…' : 'Find Cover'}
+          <ImageIcon className="h-4 w-4 shrink-0 text-[var(--accent)]" />
+          <span className="truncate">{loadingCovers ? 'Searching…' : 'Find Cover'}</span>
         </button>
         <button
           type="button"
           onClick={() => setEditing(!editing)}
-          className="h-11 rounded-full bg-[var(--surface-sunken)] px-2 text-[12px] font-semibold text-[var(--ink-primary)]"
+          className="h-11 min-w-0 flex-1 rounded-full bg-[var(--surface-sunken)] px-2.5 text-[12px] font-semibold text-[var(--ink-primary)]"
         >
           {editing ? 'Cancel' : 'Edit Tags'}
         </button>
@@ -329,7 +331,7 @@ export function BookDetailsSheet() {
         <div className="paper-card flex flex-col gap-2 rounded-[20px] p-3.5">
           <div className="flex items-center justify-between">
             <p className="text-[11px] font-bold tracking-wider text-[var(--accent)] uppercase">Tap to Apply Cover</p>
-            <button type="button" onClick={() => setCoverChoices([])} className="text-[11px] font-semibold text-[var(--ink-tertiary)]">
+            <button type="button" onClick={() => setCoverChoices([])} className="inline-flex min-h-[44px] items-center px-2 text-[11.5px] font-semibold text-[var(--ink-tertiary)]">
               Close
             </button>
           </div>
@@ -404,10 +406,10 @@ export function BookDetailsSheet() {
 
       {editing && (
         <div className="paper-card flex flex-col gap-2 rounded-[20px] p-3.5">
-          <input aria-label="Book title" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Title" className="h-10 rounded-full bg-[var(--surface-sunken)] px-3.5 text-[13px] text-[var(--ink-primary)]" />
-          <input aria-label="Author" value={author} onChange={(e) => setAuthor(e.target.value)} placeholder="Author" className="h-10 rounded-full bg-[var(--surface-sunken)] px-3.5 text-[13px] text-[var(--ink-primary)]" />
-          <input aria-label="Narrator" value={narrator} onChange={(e) => setNarrator(e.target.value)} placeholder="Narrator" className="h-10 rounded-full bg-[var(--surface-sunken)] px-3.5 text-[13px] text-[var(--ink-primary)]" />
-          <input aria-label="Series name" value={series} onChange={(e) => setSeries(e.target.value)} placeholder="Series name" className="h-10 rounded-full bg-[var(--surface-sunken)] px-3.5 text-[13px] text-[var(--ink-primary)]" />
+          <input aria-label="Book title" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Title" className="h-11 rounded-full bg-[var(--surface-sunken)] px-3.5 text-[13px] text-[var(--ink-primary)]" />
+          <input aria-label="Author" value={author} onChange={(e) => setAuthor(e.target.value)} placeholder="Author" className="h-11 rounded-full bg-[var(--surface-sunken)] px-3.5 text-[13px] text-[var(--ink-primary)]" />
+          <input aria-label="Narrator" value={narrator} onChange={(e) => setNarrator(e.target.value)} placeholder="Narrator" className="h-11 rounded-full bg-[var(--surface-sunken)] px-3.5 text-[13px] text-[var(--ink-primary)]" />
+          <input aria-label="Series name" value={series} onChange={(e) => setSeries(e.target.value)} placeholder="Series name" className="h-11 rounded-full bg-[var(--surface-sunken)] px-3.5 text-[13px] text-[var(--ink-primary)]" />
           <textarea aria-label="Synopsis / info.txt" value={description} onChange={(e) => setDescription(e.target.value)} rows={3} placeholder="Book description (synced to info.txt on local folders)" className="resize-none rounded-[16px] bg-[var(--surface-sunken)] p-3 text-[12.5px] text-[var(--ink-primary)]" />
           <div className="flex gap-2">
             <button

@@ -155,7 +155,10 @@ export function App() {
   return (
     <VibeErrorBoundary>
       <MotionConfig reducedMotion="user">
-        <div className="relative min-h-[100dvh] w-full bg-[var(--canvas)] text-[var(--ink-primary)]">
+        <div
+          className="relative min-h-[100dvh] w-full bg-[var(--canvas)] text-[var(--ink-primary)]"
+          style={{ paddingLeft: 'var(--safe-left)', paddingRight: 'var(--safe-right)' }}
+        >
           <GrainOverlay />
 
           {/* Clean top status-bar gradient floor so scrolled text never clashes with clock/battery */}

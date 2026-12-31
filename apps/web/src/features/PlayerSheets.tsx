@@ -121,7 +121,6 @@ export function PlayerSheets({ inert = false }: { inert?: boolean }) {
       exit={{ opacity: 0 }}
       transition={{ duration: 0.2 }}
       inert={inert || undefined}
-      aria-hidden={inert || undefined}
       className="fixed inset-0 z-[60] flex flex-col justify-end"
     >
       <motion.div
@@ -181,7 +180,7 @@ export function PlayerSheets({ inert = false }: { inert?: boolean }) {
         </div>
 
         <div className="relative flex min-h-0 flex-1 flex-col">
-          <div className="no-scrollbar flex-1 overflow-y-auto pb-6">
+          <div className="no-scrollbar flex-1 overflow-y-auto pb-10">
             <SheetErrorBoundary onClose={closeSheet}>
               <Suspense fallback={<p className="py-10 text-center text-[13px] text-[var(--ink-tertiary)]">Loading…</p>}>
                 {activeSheet === 'audio' && <AudioStudioSheet />}
@@ -201,7 +200,7 @@ export function PlayerSheets({ inert = false }: { inert?: boolean }) {
           </div>
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute inset-x-0 bottom-0 h-6"
+            className="pointer-events-none absolute inset-x-0 bottom-0 h-5"
             style={{ background: 'linear-gradient(180deg, transparent 0%, var(--glass-sheet) 100%)' }}
           />
         </div>
