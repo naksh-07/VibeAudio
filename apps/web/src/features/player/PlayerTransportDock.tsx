@@ -221,7 +221,7 @@ export function PlayerTransportDock({
             }}
             className="va-player-play-btn relative flex h-[76px] w-[76px] items-center justify-center rounded-full text-[var(--accent-ink)] shadow-[0_16px_38px_var(--accent-glow)] transition active:scale-92"
             style={{
-              background: 'linear-gradient(145deg, var(--accent-2) 0%, var(--accent) 68%)'
+              background: 'linear-gradient(180deg, var(--accent) 0%, var(--accent-2) 100%)'
             }}
             aria-label={isPlaying ? 'Pause playback' : 'Start playback'}
           >

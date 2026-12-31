@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { motion, useDragControls } from 'framer-motion';
 import { Haptics, ImpactStyle } from '@capacitor/haptics';
 import { computeBookElapsedTotal, formatShortChapterLabel } from '@vibeaudio/core';
 import { useShallow } from 'zustand/react/shallow';
 import { AuroraBackdrop } from '../components/AuroraBackdrop.tsx';
+import { extractCoverAccent, type CoverAccentTheme } from '../domain/cover-palette.ts';
 import { resolveActiveAudioLang, resolveSubtitleKey, useVibeStore } from '../stores/useVibeStore.ts';
 import { PLAYER_SURFACE_SPRING } from './player/playerMotion.ts';
 import { PlayerHeader } from './player/PlayerHeader.tsx';
@@ -123,6 +124,18 @@ export function NowPlayingView({ inert = false }: { inert?: boolean }) {
   const dragControls = useDragControls();
   const [scrubbing, setScrubbing] = useState(false);
   const [nudgeOpen, setNudgeOpen] = useState(false);
+  const [adaptiveAccent, setAdaptiveAccent] = useState<CoverAccentTheme | null>(null);
+
+  const activeCoverUrl = currentBook?.cover || '';
+  useEffect(() => {
+    let alive = true;
+    extractCoverAccent(activeCoverUrl, resolvedTheme).then((theme) => {
+      if (alive) setAdaptiveAccent(theme);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [activeCoverUrl, resolvedTheme]);
 
   const choreo = usePlayerChoreography({
     isPlaying,
@@ -221,10 +234,22 @@ export function NowPlayingView({ inert = false }: { inert?: boolean }) {
       onFocusCapture={choreo.onFocusCapture}
       onBlurCapture={choreo.onBlurCapture}
       className="fixed inset-0 z-50 flex flex-col bg-[var(--canvas)] px-5 outline-none"
-      style={{
-        paddingTop: 'calc(10px + var(--safe-top))',
-        paddingBottom: 'calc(12px + var(--safe-bottom))'
-      }}
+      style={
+        {
+          paddingTop: 'calc(10px + var(--safe-top))',
+          paddingBottom: 'calc(12px + var(--safe-bottom))',
+          '--va-scrubber-chip': resolvedTheme === 'light' ? 'rgba(28, 24, 20, 0.07)' : 'rgba(255, 248, 236, 0.09)',
+          ...(adaptiveAccent
+            ? {
+                '--accent': adaptiveAccent.accent,
+                '--accent-2': adaptiveAccent.accent2,
+                '--accent-ink': adaptiveAccent.accentInk,
+                '--accent-soft': adaptiveAccent.accentSoft,
+                '--accent-glow': adaptiveAccent.accentGlow
+              }
+            : {})
+        } as CSSProperties
+      }
     >
       {resolvedTheme !== 'amoled' && (
         <AuroraBackdrop

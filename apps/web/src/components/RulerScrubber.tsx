@@ -325,7 +325,7 @@ export function RulerScrubber({
           className="-my-2 flex min-h-[44px] items-center transition active:scale-95"
           title="Tap to cycle Chapter left / Book left / % / Total / Files"
         >
-          <span className="rounded-full bg-[var(--surface-sunken)] px-2.5 py-1 text-[11px] leading-none font-semibold text-[var(--ink-secondary)]">
+          <span className="rounded-full bg-[var(--va-scrubber-chip,var(--surface-sunken))] px-2.5 py-1 text-[11px] leading-none font-semibold text-[var(--ink-secondary)]">
             {readoutText}
           </span>
         </button>
