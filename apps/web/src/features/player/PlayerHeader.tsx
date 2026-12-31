@@ -7,6 +7,7 @@ interface PlayerHeaderProps {
   isDimmed: boolean;
   hasBilingualAudio?: boolean;
   isAudioEn?: boolean;
+  trayOpen?: boolean;
   dragControls: DragControls;
   scrubbing: boolean;
   onMinimize: () => void;
@@ -24,6 +25,7 @@ export function PlayerHeader({
   isDimmed,
   hasBilingualAudio = false,
   isAudioEn = false,
+  trayOpen = false,
   dragControls,
   scrubbing,
   onMinimize,
@@ -86,8 +88,10 @@ export function PlayerHeader({
             onClick={onOpenDetails}
             animate={{ opacity: isDimmed ? 0.5 : 1 }}
             transition={opacityTransition}
+            aria-expanded={trayOpen}
+            aria-controls="va-player-tools-tray"
             className="liquid-glass flex h-12 w-12 shrink-0 items-center justify-center rounded-full text-[var(--ink-primary)] transition active:scale-90"
-            aria-label="Book details and metadata"
+            aria-label="Player tools and book details"
           >
             <MoreHorizontal className="h-5 w-5" />
           </motion.button>

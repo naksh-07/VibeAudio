@@ -4,7 +4,6 @@ import type { AudioEffectsConfig, PerBookRules, ProgressReadoutMode } from '@vib
 import {
   Bookmark,
   Captions,
-  ChevronUp,
   Moon,
   Pause,
   Play,
@@ -40,7 +39,6 @@ interface PlayerTransportDockProps {
   isDimmed: boolean;
   dockOpacity: number;
   secondaryOpacity: number;
-  trayOpen: boolean;
   onWakeHud: () => void;
   onSeek: (ms: number) => void;
   onCycleReadout: () => void;
@@ -55,15 +53,14 @@ interface PlayerTransportDockProps {
   onOpenAsk: () => void;
   onQuickBookmark: () => void;
   onEditBookmark: () => void;
-  onOpenTray: () => void;
 }
 
 /**
  * Spatial-invariant bottom deck (`0px` vertical shift across PAUSED / PLAYING_CALM / CC_IMMERSION):
  * - Precision RulerScrubber (speed suffix suppressed to eliminate duplicates)
  * - Transport row with signature gold Play/Pause button + radial glow halo (zero CSS blur filter)
- * - Calm 4-pill ceramic `.liquid-glass` dock (`Sleep · CC · Ask · Mark`)
- * - Quiet swipe/tap `ToolsTray` handle (`1× · Tools ▲` — no duplicate chapter label)
+ * - Calm 4-pill ceramic `.liquid-glass` dock (`Sleep · CC · Ask · Mark`) anchored cleanly above system nav bar
+ * - Secondary tools & Book Details live inside the top-right `...` menu (and swipe-up on hero stage)
  */
 export function PlayerTransportDock({
   positionMs,
@@ -87,7 +84,6 @@ export function PlayerTransportDock({
   isDimmed,
   dockOpacity,
   secondaryOpacity,
-  trayOpen,
   onWakeHud,
   onSeek,
   onCycleReadout,
@@ -101,8 +97,7 @@ export function PlayerTransportDock({
   onOpenTranscript,
   onOpenAsk,
   onQuickBookmark,
-  onEditBookmark,
-  onOpenTray
+  onEditBookmark
 }: PlayerTransportDockProps) {
   const reducedMotion = useReducedMotion();
   const dimTransition = pickMotion(isDimmed ? EFFECT_CALM_DIM : EFFECT_WAKE, reducedMotion);
@@ -151,11 +146,10 @@ export function PlayerTransportDock({
     }
   });
 
-  const speedLabel = `${playbackSpeed.toFixed(2).replace(/\.?0+$/, '')}×`;
   const canNext = chapterIndex < playableChapterCount - 1;
 
   return (
-    <div className="va-player-dock relative z-10 mx-auto flex w-full max-w-[440px] shrink-0 flex-col gap-2">
+    <div className="va-player-dock relative z-10 mx-auto flex w-full max-w-[440px] shrink-0 flex-col gap-3">
       <RulerScrubber
         positionMs={positionMs}
         durationMs={durationMs}
@@ -322,26 +316,6 @@ export function PlayerTransportDock({
           <span className="max-w-full truncate leading-none">Mark</span>
         </button>
       </motion.div>
-
-      {/* Quiet Swipe/Tap Tools Handle (single speed readout + secondary tools — zero chapter duplicate) */}
-      <motion.button
-        type="button"
-        onClick={onOpenTray}
-        animate={{ opacity: secondaryOpacity }}
-        transition={dimTransition}
-        aria-expanded={trayOpen}
-        aria-controls="va-player-tools-tray"
-        className="mx-auto flex min-h-[44px] items-center justify-center gap-2 rounded-full px-5 text-[12px] font-medium text-[var(--ink-secondary)] transition active:text-[var(--accent)]"
-      >
-        <span className="inline-flex items-center gap-1.5">
-          {effects.voiceBoost && <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-[var(--accent)]" />}
-          <span className="font-mono-num font-semibold text-[var(--ink-primary)]">{speedLabel}</span>
-        </span>
-        <span aria-hidden="true" className="text-[var(--ink-tertiary)]">·</span>
-        <span className="inline-flex items-center gap-0.5 font-semibold">
-          Tools <ChevronUp className="h-3.5 w-3.5 shrink-0" />
-        </span>
-      </motion.button>
     </div>
   );
 }

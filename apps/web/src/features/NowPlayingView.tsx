@@ -222,7 +222,7 @@ export function NowPlayingView({ inert = false }: { inert?: boolean }) {
       className="fixed inset-0 z-50 flex flex-col bg-[var(--canvas)] px-5 outline-none"
       style={{
         paddingTop: 'calc(10px + var(--safe-top))',
-        paddingBottom: 'calc(10px + var(--safe-bottom))'
+        paddingBottom: 'calc(16px + var(--safe-bottom))'
       }}
     >
       {resolvedTheme !== 'amoled' && (
@@ -248,7 +248,8 @@ export function NowPlayingView({ inert = false }: { inert?: boolean }) {
           onMinimize={() => setPlayerOpen(false)}
           onUnlock={() => setControlsLocked(false)}
           onSwitchLanguage={() => switchAudioLanguage(isAudioEn ? 'hi' : 'en')}
-          onOpenDetails={() => openBookDetails(currentBook.bookId)}
+          onOpenDetails={() => setPlayerTrayOpen(true)}
+          trayOpen={playerTrayOpen}
         />
 
         <PlayerHeroStage
@@ -304,7 +305,6 @@ export function NowPlayingView({ inert = false }: { inert?: boolean }) {
           isDimmed={choreo.isDimmed}
           dockOpacity={choreo.dockOpacity}
           secondaryOpacity={choreo.secondaryOpacity}
-          trayOpen={playerTrayOpen}
           onWakeHud={choreo.wakeHud}
           onSeek={(ms) => seekTo(ms, true)}
           onCycleReadout={cycleReadoutMode}
@@ -324,7 +324,6 @@ export function NowPlayingView({ inert = false }: { inert?: boolean }) {
             void addBookmark();
           }}
           onEditBookmark={() => openSheet('mark', 'bookmark')}
-          onOpenTray={() => setPlayerTrayOpen(true)}
         />
       </div>
 
