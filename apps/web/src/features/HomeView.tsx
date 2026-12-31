@@ -204,7 +204,7 @@ export function HomeView() {
                   <button
                     type="button"
                     onClick={cycleReadoutMode}
-                    className="font-mono-num inline-flex min-h-[36px] w-fit items-center text-left text-[11.5px] font-medium text-[var(--ink-secondary)] transition active:text-[var(--accent)]"
+                    className="font-mono-num inline-flex min-h-[44px] w-fit items-center text-left text-[11.5px] font-medium text-[var(--ink-secondary)] transition active:text-[var(--accent)]"
                     title="Tap to toggle chapter / book time left"
                   >
                     {formatProgressReadout({
@@ -226,14 +226,14 @@ export function HomeView() {
                 </span>
               )}
 
-              <div className="mt-0.5 flex flex-nowrap items-center gap-1.5">
+              <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
                 <button
                   type="button"
                   onClick={() => openBook(heroBook, undefined, true)}
-                  className="inline-flex h-11 min-w-0 shrink items-center gap-1.5 rounded-full bg-[var(--accent)] px-3.5 text-[13px] font-semibold text-[var(--accent-ink)] shadow-[0_8px_20px_var(--accent-glow)] transition active:scale-95"
+                  className="inline-flex h-11 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full bg-[var(--accent)] px-4 text-[13px] font-semibold text-[var(--accent-ink)] shadow-[0_8px_20px_var(--accent-glow)] transition active:scale-95"
                 >
                   <Play className="h-3.5 w-3.5 shrink-0 fill-current" />
-                  <span className="truncate">{heroProg ? 'Continue' : 'Begin'}</span>
+                  <span>{heroProg ? 'Continue' : 'Begin'}</span>
                 </button>
                 {currentBook && (
                   <button
@@ -318,7 +318,7 @@ export function HomeView() {
                 Mount Audiobooks folder
               </p>
               <p className="text-[11.5px] text-[var(--ink-secondary)]">
-                Play .m4b, .mp3, .opus &amp; .srt in-place
+                Play .m4b, .mp3, .opus &amp; .srt locally
               </p>
             </div>
           </button>
@@ -438,7 +438,7 @@ export function HomeView() {
             <button
               type="button"
               onClick={() => refreshCatalog(true)}
-              className="shrink-0 rounded-full bg-[var(--accent)] px-3.5 py-1.5 text-[11.5px] font-semibold text-[var(--accent-ink)]"
+              className="min-h-[44px] shrink-0 rounded-full bg-[var(--accent)] px-4 text-[12px] font-semibold text-[var(--accent-ink)]"
             >
               Retry
             </button>

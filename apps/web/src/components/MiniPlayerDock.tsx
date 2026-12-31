@@ -81,7 +81,7 @@ export function MiniPlayerDock() {
               >
                 {currentBook.title}
               </motion.p>
-              <WaveformBars active={isPlaying} />
+              {isPlaying && <WaveformBars active />}
             </div>
             <p className="font-mono-num truncate text-[11px] font-medium text-[var(--ink-secondary)]">
               {subtitleText}
@@ -100,7 +100,7 @@ export function MiniPlayerDock() {
             aria-label={`Rewind ${skipBackSec} seconds`}
           >
             <RotateCcw className="h-[18px] w-[18px] shrink-0" />
-            <span className="font-mono-num -mt-0.5 text-[10px] leading-none font-bold">{skipBackSec}</span>
+            <span className="font-mono-num -mt-0.5 text-[11px] leading-none font-bold">{skipBackSec}</span>
           </button>
           <button
             type="button"

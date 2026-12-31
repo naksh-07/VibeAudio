@@ -167,7 +167,7 @@ export function BookmarkQuoteSheet() {
               role="tab"
               aria-selected={tab === t.id}
               onClick={() => setTab(t.id)}
-              className={`min-h-[40px] flex-1 rounded-full text-[12px] font-semibold transition ${
+              className={`min-h-[44px] flex-1 rounded-full text-[12px] font-semibold transition ${
                 tab === t.id
                   ? 'bg-[var(--surface-elevated)] text-[var(--ink-primary)] shadow-sm'
                   : 'text-[var(--ink-secondary)]'
@@ -295,7 +295,7 @@ export function BookmarkQuoteSheet() {
                 : cardTheme === 'accent'
                   ? 'bg-[#6E270A] text-[#FAF6EE]'
                   : 'border border-[var(--hairline)] bg-[#F8F4EC] text-[#1C1814]'
-            } ${aspect === '9:16' ? 'aspect-[9/16] max-w-[210px]' : 'aspect-square max-w-[260px]'}`}
+            } ${aspect === '9:16' ? 'aspect-[9/16] max-w-[172px]' : 'aspect-square max-w-[260px]'}`}
           >
             <span className="font-display text-[34px] leading-none opacity-60">“</span>
             <p
@@ -348,7 +348,7 @@ export function BookmarkQuoteSheet() {
                   key={ar}
                   type="button"
                   onClick={() => setAspect(ar)}
-                  className={`font-mono-num h-8 rounded-full px-2.5 text-[11px] font-semibold ${
+                  className={`font-mono-num min-h-[44px] rounded-full px-3.5 text-[11px] font-semibold ${
                     aspect === ar ? 'bg-[var(--ink-primary)] text-[var(--canvas)]' : 'bg-[var(--surface-sunken)] text-[var(--ink-secondary)]'
                   }`}
                 >
@@ -391,7 +391,7 @@ export function BookmarkQuoteSheet() {
                   key={sec}
                   type="button"
                   onClick={() => setClipDurationSec(sec)}
-                  className={`font-mono-num h-9 flex-1 rounded-full text-[12px] font-semibold transition ${
+                  className={`font-mono-num min-h-[44px] flex-1 rounded-full text-[12px] font-semibold transition ${
                     clipDurationSec === sec
                       ? 'bg-[var(--surface-elevated)] text-[var(--ink-primary)] shadow-sm'
                       : 'text-[var(--ink-secondary)]'
@@ -411,7 +411,7 @@ export function BookmarkQuoteSheet() {
                   key={fmt}
                   type="button"
                   onClick={() => setClipFormat(fmt)}
-                  className={`h-9 flex-1 rounded-full text-[12px] font-semibold uppercase transition ${
+                  className={`min-h-[44px] flex-1 rounded-full text-[12px] font-semibold uppercase transition ${
                     clipFormat === fmt
                       ? 'bg-[var(--surface-elevated)] text-[var(--ink-primary)] shadow-sm'
                       : 'text-[var(--ink-secondary)]'

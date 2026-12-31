@@ -306,9 +306,23 @@ export function pushHistoryJump(
   ) {
     return stack;
   }
+  // Coalesce consecutive auto_rewind + play at identical timestamp within 3s (VA-Q19)
+  const topAgeMs = top ? Date.now() - Date.parse(top.timestamp) : Infinity;
+  if (
+    top &&
+    top.bookId === entry.bookId &&
+    top.chapterIndex === entry.chapterIndex &&
+    ((top.reason === 'auto_rewind' && entry.reason === 'play') ||
+      (top.reason === 'play' && entry.reason === 'auto_rewind')) &&
+    Math.abs(top.positionMs - entry.positionMs) < 1_000 &&
+    Number.isFinite(topAgeMs) &&
+    topAgeMs >= 0 &&
+    topAgeMs < 3_000
+  ) {
+    return stack;
+  }
   // Coalesce rapid alternating play/pause bursts within 5s of audio & 15s wall-clock
   const isPlayPause = (r: HistoryJumpEntry['reason']) => r === 'play' || r === 'pause';
-  const topAgeMs = top ? Date.now() - Date.parse(top.timestamp) : Infinity;
   if (
     top &&
     top.bookId === entry.bookId &&

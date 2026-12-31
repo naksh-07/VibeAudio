@@ -174,7 +174,7 @@ export function ChaptersDocsSheet() {
               </button>
             </div>
           )}
-          <div className="va-search-pill mb-2 flex h-10 w-full items-center rounded-full bg-[var(--surface-sunken)] px-4">
+          <div className="va-search-pill mb-2 flex h-11 w-full items-center rounded-full bg-[var(--surface-sunken)] px-4">
             <input
               type="search"
               aria-label="Find chapter"
@@ -209,7 +209,7 @@ export function ChaptersDocsSheet() {
                       className="flex min-h-[44px] min-w-0 flex-1 items-center gap-3 px-1 text-left"
                     >
                       <span className="font-mono-num w-6 shrink-0 text-[11px] font-semibold text-[var(--ink-tertiary)]">
-                        {active ? <WaveformBars active={isPlaying} /> : String(c.index + 1).padStart(2, '0')}
+                        {active && isPlaying ? <WaveformBars active /> : String(c.index + 1).padStart(2, '0')}
                       </span>
                       <div className="min-w-0 flex-1">
                         <p className={`truncate text-[14px] ${active ? 'font-semibold text-[var(--accent)]' : 'font-medium text-[var(--ink-primary)]'}`}>
@@ -279,7 +279,7 @@ export function ChaptersDocsSheet() {
                   <span className={`truncate ${done ? 'text-[var(--ink-tertiary)] line-through' : 'text-[var(--ink-primary)]'}`}>
                     {cleanDisplayFileName(c.sourceUri, c.name)}
                   </span>
-                  <span className="font-mono-num ml-2 shrink-0 text-[10.5px] text-[var(--ink-tertiary)]">
+                  <span className="font-mono-num ml-2 shrink-0 text-[11px] text-[var(--ink-tertiary)]">
                     {done ? 'Done' : c.index === currentChapterIndex ? 'Playing' : 'Queued'}
                   </span>
                 </div>

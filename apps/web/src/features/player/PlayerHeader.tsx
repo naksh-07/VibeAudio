@@ -1,28 +1,34 @@
 import { motion, useReducedMotion, type DragControls } from 'framer-motion';
-import { ChevronDown, Lock, MoreHorizontal } from 'lucide-react';
+import { ChevronDown, Languages, Lock, MoreHorizontal } from 'lucide-react';
 import { EFFECT_CALM_DIM, EFFECT_WAKE, pickMotion } from './playerMotion.ts';
 
 interface PlayerHeaderProps {
   controlsLocked: boolean;
   isDimmed: boolean;
+  hasBilingualAudio?: boolean;
+  isAudioEn?: boolean;
   dragControls: DragControls;
   scrubbing: boolean;
   onMinimize: () => void;
   onUnlock: () => void;
+  onSwitchLanguage?: () => void;
   onOpenDetails: () => void;
 }
 
 /**
- * Keeps VibeAudio's signature round ceramic `.liquid-glass` top controls (v / conditional Lock / ...).
+ * Keeps VibeAudio's signature round ceramic `.liquid-glass` top controls (v / conditional Lock / HI|EN / ...).
  * Removes the duplicate `NOW LISTENING` pill and hides Lock until actually locked (also toggleable inside ToolsTray).
  */
 export function PlayerHeader({
   controlsLocked,
   isDimmed,
+  hasBilingualAudio = false,
+  isAudioEn = false,
   dragControls,
   scrubbing,
   onMinimize,
   onUnlock,
+  onSwitchLanguage,
   onOpenDetails
 }: PlayerHeaderProps) {
   const reducedMotion = useReducedMotion();
@@ -61,6 +67,19 @@ export function PlayerHeader({
             >
               <Lock className="h-4 w-4 shrink-0" /> Locked
             </button>
+          )}
+          {hasBilingualAudio && onSwitchLanguage && (
+            <motion.button
+              type="button"
+              onClick={onSwitchLanguage}
+              animate={{ opacity: isDimmed ? 0.5 : 1 }}
+              transition={opacityTransition}
+              aria-label={isAudioEn ? 'Switch audio to Hindi' : 'Switch audio to English'}
+              className="liquid-glass inline-flex h-12 items-center gap-1 rounded-full px-3.5 text-[12px] font-semibold text-[var(--ink-primary)] transition active:scale-95"
+            >
+              <Languages className="h-4 w-4 shrink-0 text-[var(--accent)]" />
+              <span>{isAudioEn ? 'EN' : 'हि'}</span>
+            </motion.button>
           )}
           <motion.button
             type="button"

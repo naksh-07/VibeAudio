@@ -182,37 +182,31 @@ export function App() {
             </div>
           )}
 
-          <AnimatePresence>
-            {playerOpen && (
-              <Suspense fallback={null}>
-                <div
+          <Suspense fallback={null}>
+            <AnimatePresence>
+              {playerOpen && (
+                <NowPlayingView
+                  key="now-playing"
                   inert={Boolean(activeSheet || driveModeOpen || readerOpen)}
-                  aria-hidden={Boolean(activeSheet || driveModeOpen || readerOpen) || undefined}
-                >
-                  <NowPlayingView />
-                </div>
-              </Suspense>
-            )}
-          </AnimatePresence>
-          <AnimatePresence>
-            {activeSheet && (
-              <Suspense fallback={null}>
-                <div
+                />
+              )}
+            </AnimatePresence>
+          </Suspense>
+          <Suspense fallback={null}>
+            <AnimatePresence>
+              {activeSheet && (
+                <PlayerSheets
+                  key="player-sheets"
                   inert={Boolean(driveModeOpen || readerOpen)}
-                  aria-hidden={Boolean(driveModeOpen || readerOpen) || undefined}
-                >
-                  <PlayerSheets />
-                </div>
-              </Suspense>
-            )}
-          </AnimatePresence>
-          <AnimatePresence>
-            {driveModeOpen && (
-              <Suspense fallback={null}>
-                <DriveModeView />
-              </Suspense>
-            )}
-          </AnimatePresence>
+                />
+              )}
+            </AnimatePresence>
+          </Suspense>
+          <Suspense fallback={null}>
+            <AnimatePresence>
+              {driveModeOpen && <DriveModeView key="drive-mode" />}
+            </AnimatePresence>
+          </Suspense>
           {readerOpen && (
             <Suspense fallback={null}>
               <ImmersionReaderView />

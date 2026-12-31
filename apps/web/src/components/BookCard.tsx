@@ -52,10 +52,10 @@ export function BookCard({ book, progress, isDownloaded, onClick, onMenu, compac
       </button>
       <div className="flex items-start gap-0.5 pl-0.5">
         <button type="button" onClick={onClick} className="min-w-0 flex-1 text-left">
-          <h3 className="font-display line-clamp-2 text-[13px] leading-[1.24] font-semibold text-[var(--ink-primary)]">
+          <h3 className="font-display line-clamp-2 py-0.5 text-[13px] leading-[1.32] font-semibold text-[var(--ink-primary)]">
             {book.title}
           </h3>
-          <p className="mt-0.5 line-clamp-1 text-[11px] leading-[1.24] font-medium text-[var(--ink-secondary)]">
+          <p className="mt-0.5 line-clamp-1 py-0.5 text-[11px] leading-[1.32] font-medium text-[var(--ink-secondary)]">
             {book.author}
           </p>
         </button>
@@ -64,7 +64,7 @@ export function BookCard({ book, progress, isDownloaded, onClick, onMenu, compac
             type="button"
             onClick={onMenu}
             aria-label={`Options for ${book.title}`}
-            className="-mr-1.5 -mt-1 flex h-10 w-9 shrink-0 items-center justify-center rounded-full text-[var(--ink-tertiary)] transition active:bg-[var(--surface-sunken)]"
+            className="-mr-1.5 -mt-1 flex h-11 w-10 shrink-0 items-center justify-center rounded-full text-[var(--ink-tertiary)] transition active:bg-[var(--surface-sunken)]"
           >
             <MoreVertical className="h-3.5 w-3.5 shrink-0" />
           </button>

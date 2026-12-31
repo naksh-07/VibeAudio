@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { findActiveCueIndex, formatShortChapterLabel, formatTimecode, parseSrt, searchSpoilerFreeCues, stripQuestionWords } from '@vibeaudio/core';
-import { Cpu, ShieldCheck, Sparkles, Square, Upload, X } from 'lucide-react';
+import { Cpu, ShieldCheck, Sparkles, Square, Trash2, Upload, X } from 'lucide-react';
 import { vibeAiAdapter, vibeToolsAdapter } from '../../adapters/capacitor-native-adapter.ts';
 import { askByokSpoilerFreeAi, DEFAULT_BYOK_CONFIG, type ByokAiConfig, type ByokProvider } from '../../adapters/byok-ai.ts';
 import type { RagSearchHit } from '../../adapters/contracts.ts';
 import { getSetting, setSetting } from '../../adapters/local-db.ts';
-import { useVibeStore } from '../../stores/useVibeStore.ts';
+import { useVibeStore, type AsrLangPref, type AsrModelId } from '../../stores/useVibeStore.ts';
 
 export function SubtitlesAiSheet() {
   const {
@@ -15,10 +15,13 @@ export function SubtitlesAiSheet() {
     currentChapterIndex,
     positionMs,
     subtitleMap,
+    asrPrefsMap,
     offlineMap,
     aiRunning,
     aiStatusText,
     setLiveAiState,
+    setBookAsrPref,
+    clearChapterSubtitles,
     importSrtText,
     openBook,
     seekTo,
@@ -32,10 +35,13 @@ export function SubtitlesAiSheet() {
       currentChapterIndex: s.currentChapterIndex,
       positionMs: s.positionMs,
       subtitleMap: s.subtitleMap,
+      asrPrefsMap: s.asrPrefsMap,
       offlineMap: s.offlineMap,
       aiRunning: s.aiRunning,
       aiStatusText: s.aiStatusText,
       setLiveAiState: s.setLiveAiState,
+      setBookAsrPref: s.setBookAsrPref,
+      clearChapterSubtitles: s.clearChapterSubtitles,
       importSrtText: s.importSrtText,
       openBook: s.openBook,
       seekTo: s.seekTo,
@@ -52,7 +58,13 @@ export function SubtitlesAiSheet() {
   const [search, setSearch] = useState('');
   const [prompt, setPrompt] = useState('');
   const [showAllCues, setShowAllCues] = useState(false);
-  const [aiModel, setAiModel] = useState<'whisper-base-en-hi' | 'indic-conformer-hi' | 'whisper-small-en-hi' | 'whisper-hinglish-int8'>('whisper-base-en-hi');
+  const [aiModel, setAiModel] = useState<AsrModelId>('whisper-base-en-hi');
+  const [asrLang, setAsrLang] = useState<AsrLangPref>('auto');
+  const [confirmClear, setConfirmClear] = useState(false);
+  const clearTimerRef = useRef<number | null>(null);
+  useEffect(() => () => {
+    if (clearTimerRef.current !== null) window.clearTimeout(clearTimerRef.current);
+  }, []);
   const [ragAnswer, setRagAnswer] = useState<string>('');
   const [ragHits, setRagHits] = useState<RagSearchHit[]>([]);
   const [ragLoading, setRagLoading] = useState(false);
@@ -107,6 +119,16 @@ export function SubtitlesAiSheet() {
     const id = window.setInterval(poll, 4000);
     return () => { alive = false; window.clearInterval(id); };
   }, [currentBook?.bookId, currentChapterIndex, tab]);
+
+  // Hydrate per-book ASR model & spoken-language lock (prevents resetting to Whisper auto!)
+  useEffect(() => {
+    if (!currentBook) return;
+    const saved = asrPrefsMap[currentBook.bookId];
+    const hasDevanagari = /[\u0900-\u097F]/.test(`${currentBook.title} ${currentBook.chapters[currentChapterIndex]?.name ?? ''}`);
+    setAiModel(saved?.modelId ?? (hasDevanagari ? 'indic-conformer-hi' : 'whisper-base-en-hi'));
+    setAsrLang(saved?.lang ?? (hasDevanagari ? 'hi' : 'auto'));
+    setConfirmClear(false);
+  }, [currentBook?.bookId, currentChapterIndex, asrPrefsMap]);
 
   // Reset search & spoiler-guarded RAG state on book or chapter switch
   useEffect(() => {
@@ -164,16 +186,25 @@ export function SubtitlesAiSheet() {
     const ch = currentBook.chapters[currentChapterIndex];
     const off = offlineMap[`${currentBook.bookId}:${currentChapterIndex}`];
     const chStartOffsetMs = off?.status === 'downloaded' ? 0 : (ch?.startMs ?? 0);
-    setLiveAiState({ liveAiCues: [...cues], aiRunning: true, aiStatusText: 'Starting on-device sherpa-onnx...' });
+    const effectiveLang: AsrLangPref = aiModel === 'indic-conformer-hi' ? 'hi' : asrLang;
+    const replaceExisting = cues.length > 0 && Boolean(track?.lang && track.lang !== effectiveLang);
+    setLiveAiState({
+      liveAiCues: replaceExisting ? [] : [...cues],
+      aiRunning: true,
+      aiStatusText: replaceExisting
+        ? `Replacing old (${track?.lang}) cues with ${effectiveLang.toUpperCase()}…`
+        : 'Starting on-device sherpa-onnx...'
+    });
     const res = await vibeAiAdapter.startLookaheadSubtitles({
       bookId: currentBook.bookId,
       chapterIndex: currentChapterIndex,
       fileUri: localUri,
-      lang: aiModel === 'indic-conformer-hi' ? 'hi' : 'auto',
+      lang: effectiveLang,
       modelId: aiModel,
-      startMs: positionMs,
+      startMs: replaceExisting ? 0 : positionMs,
       chapterOffsetMs: chStartOffsetMs,
-      lookaheadSec: 90
+      lookaheadSec: 90,
+      replaceExisting
     });
     if (!res.ok) {
       setLiveAiState({ aiRunning: false, aiStatusText: res.reason || '' });
@@ -315,9 +346,39 @@ export function SubtitlesAiSheet() {
       {tab === 'transcript' && (
         <div className="flex flex-col gap-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="font-mono-num rounded-full bg-[var(--surface-sunken)] px-3 py-1 text-[11px] font-semibold text-[var(--ink-secondary)]">
-              {cues.length > 0 ? `${cues.length} cues · ${track?.lang || 'auto'}` : 'No .srt loaded'}
-            </span>
+            <div className="flex items-center gap-1.5">
+              <span className="font-mono-num rounded-full bg-[var(--surface-sunken)] px-3 py-1 text-[11px] font-semibold text-[var(--ink-secondary)]">
+                {cues.length > 0 ? `${cues.length} cues · ${track?.lang || 'auto'}` : 'No .srt loaded'}
+              </span>
+              {cues.length > 0 && currentBook && (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    if (!confirmClear) {
+                      setConfirmClear(true);
+                      if (clearTimerRef.current !== null) window.clearTimeout(clearTimerRef.current);
+                      clearTimerRef.current = window.setTimeout(() => setConfirmClear(false), 4000);
+                      return;
+                    }
+                    setConfirmClear(false);
+                    if (clearTimerRef.current !== null) {
+                      window.clearTimeout(clearTimerRef.current);
+                      clearTimerRef.current = null;
+                    }
+                    await clearChapterSubtitles(currentBook.bookId, currentChapterIndex);
+                  }}
+                  aria-label={confirmClear ? 'Confirm clear saved captions' : 'Clear saved captions'}
+                  className={`inline-flex min-h-[44px] items-center gap-1 rounded-full px-3 text-[11px] font-semibold transition active:scale-95 ${
+                    confirmClear
+                      ? 'bg-[var(--danger)] text-[var(--danger-ink)]'
+                      : 'bg-[var(--danger-soft)] text-[var(--danger)]'
+                  }`}
+                >
+                  <Trash2 className="h-3.5 w-3.5 shrink-0" />
+                  {confirmClear ? 'Confirm' : 'Clear'}
+                </button>
+              )}
+            </div>
             <div className="flex gap-1.5">
               <button
                 type="button"
@@ -378,8 +439,16 @@ export function SubtitlesAiSheet() {
                 <button
                   key={m.id}
                   type="button"
-                  onClick={() => setAiModel(m.id)}
-                  className={`min-h-[42px] rounded-full px-2 text-[11.5px] font-semibold transition ${
+                  onClick={() => {
+                    setAiModel(m.id);
+                    if (m.id === 'indic-conformer-hi') {
+                      setAsrLang('hi');
+                      if (currentBook) void setBookAsrPref(currentBook.bookId, { modelId: m.id, lang: 'hi' });
+                    } else if (currentBook) {
+                      void setBookAsrPref(currentBook.bookId, { modelId: m.id });
+                    }
+                  }}
+                  className={`min-h-[44px] rounded-full px-2 text-[11.5px] font-semibold transition ${
                     aiModel === m.id
                       ? 'bg-[var(--accent)] text-[var(--accent-ink)]'
                       : 'bg-[var(--surface-sunken)] text-[var(--ink-secondary)]'
@@ -389,6 +458,39 @@ export function SubtitlesAiSheet() {
                 </button>
               ))}
             </div>
+            {/* Explicit Spoken Audio Language Lock (stops Whisper auto-detecting Urdu/Cyrillic for Hindi!) */}
+            {aiModel !== 'indic-conformer-hi' && (
+              <div className="flex items-center justify-between gap-2">
+                <span className="pl-1 text-[11px] font-semibold text-[var(--ink-secondary)]">Spoken Audio</span>
+                <div className="flex rounded-full bg-[var(--surface-sunken)] p-0.5" role="tablist" aria-label="Spoken audio language">
+                  {(
+                    [
+                      { id: 'hi', label: 'हिंदी' },
+                      { id: 'en', label: 'EN' },
+                      { id: 'auto', label: 'Auto' }
+                    ] as const
+                  ).map((l) => (
+                    <button
+                      key={l.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={asrLang === l.id}
+                      onClick={() => {
+                        setAsrLang(l.id);
+                        if (currentBook) void setBookAsrPref(currentBook.bookId, { lang: l.id });
+                      }}
+                      className={`min-h-[36px] rounded-full px-3 text-[11px] font-semibold transition ${
+                        asrLang === l.id
+                          ? 'bg-[var(--surface-elevated)] text-[var(--ink-primary)] shadow-sm'
+                          : 'text-[var(--ink-secondary)]'
+                      }`}
+                    >
+                      {l.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
             <div className={`grid gap-2 ${vibeToolsAdapter.supported && currentBook ? 'grid-cols-2' : 'grid-cols-1'}`}>
               <button
                 type="button"
@@ -426,7 +528,7 @@ export function SubtitlesAiSheet() {
                       chapterIndex: currentChapterIndex,
                       fileUri: localUri,
                       modelId: aiModel,
-                      lang: aiModel === 'indic-conformer-hi' ? 'hi' : 'auto',
+                      lang: aiModel === 'indic-conformer-hi' ? 'hi' : asrLang,
                       maxSec: 900,
                       startOffsetMs: off?.status === 'downloaded' ? 0 : (ch?.startMs ?? 0)
                     });

@@ -164,6 +164,7 @@ interface VibeAiPluginInterface {
   deleteModelPack(opts: { id: string }): Promise<{ ok: boolean }>;
   setDenoiseMode(opts: { mode: string }): Promise<{ ok: boolean; mode: string; reason?: string }>;
   getCachedSrt(opts: { bookId: string; chapterIndex: number }): Promise<{ found: boolean; srt?: string }>;
+  clearCachedSrt(opts: { bookId: string; chapterIndex: number }): Promise<{ cleared: boolean }>;
   startLookaheadSubtitles(opts: {
     bookId: string;
     chapterIndex: number;
@@ -173,6 +174,7 @@ interface VibeAiPluginInterface {
     startMs: number;
     chapterOffsetMs?: number;
     lookaheadSec: number;
+    replaceExisting?: boolean;
   }): Promise<{ ok: boolean; reason?: string }>;
   stopLookaheadSubtitles(): Promise<{ ok: boolean }>;
   indexBookCues(opts: {
@@ -727,6 +729,11 @@ export const vibeAiAdapter: VibeAiAdapter = {
   async getCachedSrt(bookId, chapterIndex) {
     if (!isAndroidNative()) return { found: false };
     return VibeAi.getCachedSrt({ bookId, chapterIndex }).catch(() => ({ found: false }));
+  },
+  async clearCachedSrt(bookId, chapterIndex) {
+    if (!isAndroidNative()) return false;
+    const res = await VibeAi.clearCachedSrt({ bookId, chapterIndex }).catch(() => ({ cleared: false }));
+    return Boolean(res?.cleared);
   },
   async startLookaheadSubtitles(opts) {
     if (!isAndroidNative()) {

@@ -82,7 +82,7 @@ VibeAudio v4 uses a **4-tab floating navigation shell** ([`FloatingTabBar.tsx`](
   - **Read** corner pill launches the **Immersion Ebook Reader** (`ImmersionReaderView.tsx`).
   - **Live Subtitle Glass Band:** When toggled, displays the active `.srt` / AI cue in real time (tap to open the full transcript).
   - **Auto-Rewind Undo Pill:** Appears after a pause-triggered rewind (`Rewound Xs after pause · Undo`).
-- **Bilingual Audio Switch (`EN` / `हिंदी`):** Automatically appears when a book provides both `chaptersHi` and `chaptersEn`, preserving chapter/timestamp alignment when toggling audio language.
+- **Bilingual Audio Switch (`EN` / `हि`):** Appears automatically as a subtle ceramic pill in the player header (beside `⋯`) plus inside `Tools ▲`, `Chapters`, and `Book Details` (`HI + EN Audio` badge) whenever a book provides both `chaptersHi` and `chaptersEn`, preserving chapter/timestamp alignment when toggling audio language.
 - **48-Tick Precision Ruler Scrubber ([`RulerScrubber.tsx`](../../apps/web/src/components/RulerScrubber.tsx)):**
   - Drag horizontally to scrub; drag **down/up** while holding to engage precision gears: **Normal (`1×`)**, **Fine (`0.25×` at >38px vertical offset)**, and **Micro (`0.1×` at >90px vertical offset)** with tactile haptics.
   - Renders per-book **Skip Intro / Skip Outro** warning tint zones and **amber bookmark pins** along the track.
@@ -199,7 +199,7 @@ Read along live with synchronized audiobooks across English and Hindi editions:
   - Automatically downloads the current **cloud chapter** if it is not yet cached locally, then streams live lookahead captions directly inside `LiveCaptionBand` with inline `[ −0.25s | 0s | +0.25s | ✓ ]` sync nudge controls and chapter-switch auto-resume.
 - **Live Transcript (`.srt`) Tab:**
   - Import external `.srt` / `.vtt` subtitle files (up to 5 MB), or restore natively cached `.srt` tracks automatically.
-  - **On-Device Lookahead ASR (`Generate +90s`):** Runs `sherpa-onnx` `v2.0.4` + Silero VAD locally on Android (`EN+HI`, `हिंदी`, `Small`, `Hinglish`), caching generated `.srt` files permanently on device.
+  - **On-Device Lookahead ASR (`Generate +90s`):** Runs `sherpa-onnx` `v2.0.4` + Silero VAD locally on Android (`EN+HI`, `हिंदी`, `Small`, `Hinglish`), caching generated `.srt` files permanently on device. Includes a per-book **`Spoken Audio: हिंदी | EN | Auto`** language lock (prevents Whisper from auto-detecting Urdu/Cyrillic on Hindi audio), a cross-script hallucination filter, automatic `replaceExisting` when switching languages, and a 2-step **`Clear`** button to wipe cached cues cleanly.
   - **Chapter Batch (`15m · Charging`):** Enqueues a WorkManager job (`OvernightSrtWorker`) to pre-generate up to 15 minutes of chapter subtitles while charging.
   - Search subtitles across English, Devanagari Hindi, and Hinglish, tap any cue to seek, or tap **Save** to turn a cue into a quoted bookmark.
 - **Ask Book (No Spoilers) Tab ([`RagIndexManager.kt`](../../apps/android/app/src/main/java/com/vibeaudio/app/ai/RagIndexManager.kt)):**

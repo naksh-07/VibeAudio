@@ -203,7 +203,7 @@ export function LibraryView() {
               role="tab"
               aria-selected={sourceTab === tab.id}
               onClick={() => setSourceTab(tab.id)}
-              className={`min-h-[42px] flex-1 rounded-full text-[12px] font-semibold transition ${
+              className={`min-h-[44px] flex-1 rounded-full text-[12px] font-semibold transition ${
                 sourceTab === tab.id
                   ? 'bg-[var(--surface-elevated)] text-[var(--ink-primary)] shadow-sm'
                   : 'text-[var(--ink-secondary)]'
@@ -249,7 +249,7 @@ export function LibraryView() {
                 role="tab"
                 aria-selected={active}
                 onClick={() => setStatusFilter(f.id)}
-                className={`min-h-[42px] flex-1 rounded-full text-[12px] font-semibold transition ${
+                className={`min-h-[44px] flex-1 rounded-full text-[12px] font-semibold transition ${
                   active
                     ? 'bg-[var(--accent)] text-[var(--accent-ink)]'
                     : 'bg-[var(--surface-sunken)] text-[var(--ink-secondary)]'
@@ -301,7 +301,7 @@ export function LibraryView() {
               {isAndroidNative() ? 'Add Local Folder' : 'Import Local Audio'}
             </p>
             <p className="text-[11.5px] text-[var(--ink-secondary)]">
-              {isAndroidNative() ? '.m4b, .mp3, .opus, .flac & .srt in-place' : 'Import .m4b, .mp3 & .opus in browser.'}
+              {isAndroidNative() ? '.m4b, .mp3, .opus, .flac & .srt locally' : 'Import .m4b, .mp3 & .opus in browser.'}
             </p>
           </div>
         </button>
@@ -442,12 +442,13 @@ export function LibraryView() {
                   />
                   <div className="min-w-0 flex-1">
                     <p className="font-display truncate text-[16px] font-semibold text-[var(--ink-primary)]">{b.title}</p>
-                    <p className="truncate text-[12px] text-[var(--ink-secondary)]">
-                      {b.author} · {b.totalChapters || b.chapters.length} ch
+                    <p className="flex min-w-0 items-center gap-1 text-[12px] text-[var(--ink-secondary)]">
+                      <span className="min-w-0 truncate">{b.author}</span>
+                      <span className="shrink-0">· {b.totalChapters || b.chapters.length} ch</span>
                     </p>
                   </div>
                   {prog && (
-                    <span className="font-mono-num shrink-0 rounded-full bg-[var(--surface-sunken)] px-2 py-0.5 text-[10px] font-semibold text-[var(--ink-secondary)] uppercase">
+                    <span className="font-mono-num shrink-0 rounded-full bg-[var(--surface-sunken)] px-2 py-0.5 text-[11px] font-semibold text-[var(--ink-secondary)] uppercase">
                       {prog.status === 'finished' ? 'Done' : formatShortChapterLabel(b.chapters[prog.chapterIndex]?.name, prog.chapterIndex)}
                     </span>
                   )}

@@ -257,7 +257,13 @@ export function LiveCaptionBand({
                   transition={pickMotion(CUE_CROSSFADE, reducedMotion)}
                   className="font-display w-full shrink-0 pb-0.5 text-[clamp(16px,4.6vw,19.5px)] leading-[1.42] font-semibold break-words text-[var(--ink-primary)]"
                 >
-                  {activeCue ? activeCue.text : isPlaying ? 'Listening between cues…' : 'Paused between captions'}
+                  {activeCue
+                    ? activeCue.text
+                    : isPlaying
+                      ? 'Listening between cues…'
+                      : cues.length > 0 && syncPosMs < cues[0].startMs
+                        ? 'Ready — press Play for captions'
+                        : 'Paused between captions'}
                 </motion.p>
               </AnimatePresence>
               <p

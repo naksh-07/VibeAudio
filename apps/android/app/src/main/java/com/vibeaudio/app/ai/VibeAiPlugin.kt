@@ -164,6 +164,17 @@ class VibeAiPlugin : Plugin() {
     }
 
     @PluginMethod
+    fun clearCachedSrt(call: PluginCall) {
+        val bookId = call.getString("bookId") ?: return call.resolve(JSObject().put("cleared", false))
+        val chIdx = call.optIntSafe("chapterIndex", 0)
+        val cleared = asrWorker.clearCache(bookId, chIdx)
+        scope.launch {
+            runCatching { ragIndex.indexChapterCues(bookId, chIdx, emptyList()) }
+        }
+        call.resolve(JSObject().put("cleared", cleared))
+    }
+
+    @PluginMethod
     fun startLookaheadSubtitles(call: PluginCall) {
         val bookId = call.getString("bookId") ?: return call.resolve(JSObject().put("ok", false).put("reason", "Missing bookId"))
         val chapterIndex = call.optIntSafe("chapterIndex", 0)
@@ -173,6 +184,7 @@ class VibeAiPlugin : Plugin() {
         val startMs = call.optLongSafe("startMs", 0L)
         val chapterOffsetMs = call.optLongSafe("chapterOffsetMs", 0L).coerceAtLeast(0L)
         val lookaheadSec = call.optIntSafe("lookaheadSec", 60)
+        val replaceExisting = call.getBoolean("replaceExisting", false) ?: false
 
         if (fileUri.startsWith("file://")) {
             if (com.vibeaudio.app.SafeUriResolver.resolveAllowedLocalFile(context, fileUri) == null) {
@@ -206,6 +218,7 @@ class VibeAiPlugin : Plugin() {
             startMs = startMs,
             lookaheadSec = lookaheadSec,
             chapterOffsetMs = chapterOffsetMs,
+            replaceExisting = replaceExisting,
             onCue = { index, cueStart, cueEnd, text ->
                 val obj = JSObject().apply {
                     put("bookId", bookId)

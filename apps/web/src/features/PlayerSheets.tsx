@@ -53,7 +53,7 @@ const SHEET_META: Record<Exclude<SheetKind, null>, { eyebrow: string; title: str
   backup: { eyebrow: 'Data Ownership', title: 'Backup & XML' }
 };
 
-export function PlayerSheets() {
+export function PlayerSheets({ inert = false }: { inert?: boolean }) {
   const activeSheet = useVibeStore((s) => s.activeSheet);
   const closeSheet = useVibeStore((s) => s.closeSheet);
   const dragControls = useDragControls();
@@ -108,7 +108,15 @@ export function PlayerSheets() {
   const meta = SHEET_META[activeSheet];
 
   return (
-    <div className="fixed inset-0 z-[60] flex flex-col justify-end">
+    <motion.div
+      initial={{ opacity: 1 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0 }}
+      transition={{ duration: 0.2 }}
+      inert={inert || undefined}
+      aria-hidden={inert || undefined}
+      className="fixed inset-0 z-[60] flex flex-col justify-end"
+    >
       <motion.div
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
@@ -191,6 +199,6 @@ export function PlayerSheets() {
           />
         </div>
       </motion.div>
-    </div>
+    </motion.div>
   );
 }

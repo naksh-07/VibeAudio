@@ -9,6 +9,26 @@ export interface EnrichedBookPreview {
 }
 
 /**
+ * Strips OpenLibrary raw markdown/punctuation artifacts such as trailing `--`
+ * and unbalanced outer quotes around descriptions (VA-Q09).
+ */
+export function cleanOpenLibraryDescription(raw?: string): string | undefined {
+  if (!raw) return undefined;
+  let text = raw.replace(/\r\n/g, '\n').trim();
+  // Strip trailing "--" or "---" attribution dashes often appended by OpenLibrary records
+  text = text.replace(/\s*-{2,}\s*$/, '').trim();
+  // Unwrap matching outer quotes when the description itself is wrapped in quotes
+  if (
+    text.length >= 2 &&
+    ((text.startsWith('"') && text.endsWith('"')) ||
+      (text.startsWith('“') && text.endsWith('”')))
+  ) {
+    text = text.slice(1, -1).trim();
+  }
+  return text || undefined;
+}
+
+/**
  * Live OpenLibrary metadata enrichment lookup (zero API key, graceful offline fallback).
  * Phase 2 extends this chain with Audnexus + Hardcover GraphQL via optional CF Worker edge cache.
  */
@@ -61,7 +81,7 @@ export async function lookupOpenLibraryMetadata(title: string, author?: string):
     source: 'openlibrary',
     title: doc.title,
     author: doc.author_name?.[0],
-    description: description?.trim(),
+    description: cleanOpenLibraryDescription(description),
     coverUrl: doc.cover_i ? `https://covers.openlibrary.org/b/id/${doc.cover_i}-L.jpg` : undefined,
     publishYear: doc.first_publish_year,
     subjects: doc.subject?.slice(0, 6)

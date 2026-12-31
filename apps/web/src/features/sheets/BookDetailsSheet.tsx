@@ -179,7 +179,7 @@ export function BookDetailsSheet() {
           isLocal={book.sourceKind === 'local'}
         />
         <div className="min-w-0 flex-1">
-          <p className="text-[10px] font-bold tracking-[0.14em] text-[var(--accent)] uppercase">
+          <p className="text-[11px] font-bold tracking-[0.14em] text-[var(--accent)] uppercase">
             {book.sourceKind === 'local' ? 'Local SAF' : 'Cloud'} · {book.totalChapters || book.chapters.length} ch
           </p>
           <h3 className="font-display mt-0.5 text-[22px] leading-tight font-semibold text-[var(--ink-primary)]">
@@ -187,11 +187,18 @@ export function BookDetailsSheet() {
           </h3>
           <p className="font-display text-[14px] italic text-[var(--ink-secondary)]">{book.author}</p>
           {book.narrator && <p className="mt-1 text-[11.5px] text-[var(--ink-tertiary)]">Narrated by {book.narrator}</p>}
-          {book.series && (
-            <span className="mt-1.5 inline-block rounded-full bg-[var(--accent-soft)] px-2.5 py-0.5 text-[10.5px] font-bold text-[var(--accent)]">
-              {book.series}
-            </span>
-          )}
+          <div className="mt-1.5 flex flex-wrap gap-1.5">
+            {book.series && (
+              <span className="inline-block rounded-full bg-[var(--accent-soft)] px-2.5 py-0.5 text-[11px] font-bold text-[var(--accent)]">
+                {book.series}
+              </span>
+            )}
+            {Boolean(book.chaptersHi?.length && book.chaptersEn?.length) && (
+              <span className="inline-block rounded-full bg-[var(--success-soft)] px-2.5 py-0.5 text-[11px] font-bold text-[var(--success)]">
+                HI + EN Audio
+              </span>
+            )}
+          </div>
           {book.fileFingerprint && (
             <p className="font-mono-num mt-2 truncate text-[9.5px] text-[var(--ink-tertiary)]">
               ID: {book.fileFingerprint.slice(0, 14)}… (rename-proof)

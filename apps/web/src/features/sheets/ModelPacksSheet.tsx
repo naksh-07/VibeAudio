@@ -267,7 +267,7 @@ export function ModelPacksSheet() {
                         setConfirmDownloadId(null);
                         handleDownload(m.id);
                       }}
-                      className="inline-flex min-h-[40px] items-center gap-1 rounded-full bg-[var(--accent)] px-3.5 text-[11.5px] font-semibold text-[var(--accent-ink)] disabled:opacity-40"
+                      className="inline-flex min-h-[44px] items-center gap-1 rounded-full bg-[var(--accent)] px-3.5 text-[11.5px] font-semibold text-[var(--accent-ink)] disabled:bg-[var(--surface-sunken)] disabled:text-[var(--ink-tertiary)]"
                     >
                       <Download className="h-3.5 w-3.5 shrink-0" /> Download {m.sizeMb} MB
                     </button>
@@ -278,7 +278,7 @@ export function ModelPacksSheet() {
                   type="button"
                   disabled={!nativeSupported}
                   onClick={() => (m.sizeMb > 200 ? setConfirmDownloadId(m.id) : handleDownload(m.id))}
-                  className="inline-flex min-h-[40px] items-center gap-1 rounded-full bg-[var(--accent)] px-3.5 text-[11.5px] font-semibold text-[var(--accent-ink)] disabled:opacity-40"
+                  className="inline-flex min-h-[44px] items-center gap-1 rounded-full bg-[var(--accent)] px-3.5 text-[11.5px] font-semibold text-[var(--accent-ink)] disabled:bg-[var(--surface-sunken)] disabled:text-[var(--ink-tertiary)]"
                 >
                   <Download className="h-3.5 w-3.5 shrink-0" /> Download
                 </button>

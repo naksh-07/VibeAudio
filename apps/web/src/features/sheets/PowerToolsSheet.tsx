@@ -338,7 +338,7 @@ export function PowerToolsSheet({ mode }: { mode: 'opus' | 'integrations' | 'bac
                   showToast(res.reason || 'Conversion could not start');
                 }
               }}
-              className="inline-flex h-11 flex-1 items-center justify-center gap-2 rounded-full bg-[var(--accent)] text-[13px] font-semibold text-[var(--accent-ink)] disabled:opacity-40"
+              className="inline-flex h-11 flex-1 items-center justify-center gap-2 rounded-full bg-[var(--accent)] text-[13px] font-semibold text-[var(--accent-ink)] disabled:bg-[var(--surface-sunken)] disabled:text-[var(--ink-tertiary)]"
             >
               {opusRunning && <Loader2 className="h-4 w-4 animate-spin" />}
               {opusRunning ? 'Converting…' : 'Start Batch Convert'}

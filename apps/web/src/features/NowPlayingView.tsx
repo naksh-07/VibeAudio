@@ -28,7 +28,7 @@ function formatSubLangBadge(rawLang?: string): string {
  * - Zero root `useSyncClock` (isolated inside `LiveCaptionBand`)
  * - 3 states (`PAUSED` / `PLAYING_CALM` / `CC_IMMERSION`) with `0px` vertical shift
  */
-export function NowPlayingView() {
+export function NowPlayingView({ inert = false }: { inert?: boolean }) {
   const {
     currentBook,
     currentChapterIndex,
@@ -209,6 +209,8 @@ export function NowPlayingView() {
       role="dialog"
       aria-modal="true"
       aria-label="Now Playing"
+      inert={inert || undefined}
+      aria-hidden={inert || undefined}
       initial={{ opacity: 1, y: '100%' }}
       animate={{ opacity: 1, y: 0 }}
       exit={{ opacity: 1, y: '100%' }}
@@ -249,10 +251,13 @@ export function NowPlayingView() {
         <PlayerHeader
           controlsLocked={controlsLocked}
           isDimmed={choreo.isDimmed}
+          hasBilingualAudio={hasBilingualAudio}
+          isAudioEn={isAudioEn}
           dragControls={dragControls}
           scrubbing={scrubbing}
           onMinimize={() => setPlayerOpen(false)}
           onUnlock={() => setControlsLocked(false)}
+          onSwitchLanguage={() => switchAudioLanguage(isAudioEn ? 'hi' : 'en')}
           onOpenDetails={() => openBookDetails(currentBook.bookId)}
         />
 

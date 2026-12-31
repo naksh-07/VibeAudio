@@ -105,6 +105,13 @@ interface AutoRewindFeedback {
   expiresAtMs: number;
 }
 
+export type AsrModelId = 'whisper-base-en-hi' | 'indic-conformer-hi' | 'whisper-small-en-hi' | 'whisper-hinglish-int8';
+export type AsrLangPref = 'auto' | 'hi' | 'en';
+export interface AsrBookPref {
+  modelId?: AsrModelId;
+  lang?: AsrLangPref;
+}
+
 interface VibeStoreState {
   initialized: boolean;
   activeTab: AppTab;
@@ -151,6 +158,7 @@ interface VibeStoreState {
   charactersMap: Record<string, CharacterEntry[]>;
   bookRulesMap: Record<string, PerBookRules>;
   subtitleMap: Record<string, SubtitleTrackRecord>;
+  asrPrefsMap: Record<string, AsrBookPref>;
   historyStack: HistoryJumpEntry[];
   sessions: ListeningSession[];
   offlineMap: Record<string, OfflineChapterState>;
@@ -234,6 +242,8 @@ interface VibeStoreState {
   importSrtText(bookId: string, chapterIndex: number, rawSrt: string, lang?: string, silent?: boolean): Promise<number>;
   getActiveCues(bookId: string, chapterIndex: number): SubtitleCue[];
   setLiveAiState(partial: { liveAiCues?: SubtitleCue[]; aiRunning?: boolean; aiStatusText?: string }): void;
+  setBookAsrPref(bookId: string, partial: AsrBookPref): Promise<void>;
+  clearChapterSubtitles(bookId: string, chapterIndex: number): Promise<void>;
   ensureLiveCaptionsForCurrentChapter(): Promise<void>;
   cancelAutoCc(): Promise<void>;
   quickDownloadModelPack(packId: string): Promise<void>;
@@ -249,7 +259,7 @@ interface VibeStoreState {
   pickAndScanSafFolder(): Promise<void>;
   rescanSafFolders(): Promise<void>;
   createNoMediaInRoots(): Promise<void>;
-  downloadChapter(book: AudiobookItem, chapterIndex: number): Promise<void>;
+  downloadChapter(book: AudiobookItem, chapterIndex: number, opts?: { silent?: boolean }): Promise<void>;
   cancelOfflineChapter(bookId: string, chapterIndex: number): Promise<void>;
   deleteOfflineBook(bookId: string): Promise<void>;
 
@@ -590,6 +600,7 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
   charactersMap: {},
   bookRulesMap: {},
   subtitleMap: {},
+  asrPrefsMap: {},
   historyStack: [],
   sessions: [],
   offlineMap: {},
@@ -639,7 +650,8 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
       savedHistory,
       savedSessions,
       savedOffline,
-      lastBookId
+      lastBookId,
+      savedAsrPrefs
     ] = await Promise.all([
       getSetting<ThemePreference>('themePreference', 'system'),
       getSetting<boolean>('blurEnabled', true),
@@ -663,7 +675,8 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
       db.history.orderBy('timestamp').reverse().limit(50).toArray(),
       db.sessions.toArray(),
       db.offlineChapters.toArray(),
-      getSetting<string>('lastBookId', '')
+      getSetting<string>('lastBookId', ''),
+      getSetting<Record<string, AsrBookPref>>('asrPrefsMap', {})
     ]);
     userEditedMetaMap = savedEditedMeta || {};
     const savedLocalBooks = await rehydrateLocalBookBlobs(savedLocalBooksRaw);
@@ -757,6 +770,7 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
       charactersMap,
       bookRulesMap,
       subtitleMap,
+      asrPrefsMap: savedAsrPrefs || {},
       historyStack: savedHistory,
       sessions: savedSessions,
       offlineMap,
@@ -1194,7 +1208,7 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
             set({
               autoCcPhase: 'downloading_audio',
               autoCcDownloadPct: ev.progressPercent ?? 0,
-              autoCcMessage: `Downloading chapter for captions… ${ev.progressPercent ?? 0}%`
+              autoCcMessage: `${ev.progressPercent ?? 0}% · Caching offline`
             });
           } else if (ev.status === 'downloaded') {
             autoCcWaitingDownloadKey = '';
@@ -1485,6 +1499,7 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
       sessions: savedSessions,
       bookRulesMap,
       subtitleMap,
+      asrPrefsMap: await getSetting<Record<string, AsrBookPref>>('asrPrefsMap', {}),
       historyStack: savedHistory,
       offlineMap,
       ...(preservePlayback
@@ -2552,6 +2567,46 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
     set(partial);
   },
 
+  async setBookAsrPref(bookId, partial) {
+    const prev = get().asrPrefsMap[bookId] ?? {};
+    const next: Record<string, AsrBookPref> = {
+      ...get().asrPrefsMap,
+      [bookId]: { ...prev, ...partial }
+    };
+    set({ asrPrefsMap: next });
+    await setSetting('asrPrefsMap', next).catch(() => {});
+  },
+
+  async clearChapterSubtitles(bookId, chapterIndex) {
+    const key = `${bookId}:${chapterIndex}`;
+    if (get().aiRunning) {
+      await vibeAiAdapter.stopLookaheadSubtitles().catch(() => {});
+    }
+    aiCuesBuffer.delete(key);
+    aiLastFlushMs.delete(key);
+    if (autoCcTargetKey === key) {
+      autoCcSeq += 1;
+      autoCcTargetKey = '';
+      autoCcWaitingDownloadKey = '';
+    }
+    await db.subtitles.delete(key).catch(() => {});
+    await vibeAiAdapter.clearCachedSrt(bookId, chapterIndex).catch(() => false);
+    set((s) => {
+      const next = { ...s.subtitleMap };
+      delete next[key];
+      return {
+        subtitleMap: next,
+        liveAiCues: [],
+        aiRunning: false,
+        aiStatusText: 'Cleared saved captions.',
+        autoCcPhase: 'idle',
+        autoCcMessage: '',
+        autoCcDownloadPct: 0
+      };
+    });
+    get().showToast('Cleared captions for this chapter');
+  },
+
   async ensureLiveCaptionsForCurrentChapter() {
     const s = get();
     const book = s.currentBook;
@@ -2595,19 +2650,23 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
     }
     if (!stillActive()) return;
 
-    // 2. Pick best ready offline ASR model pack (language-aware)
+    // 2. Pick best ready offline ASR model pack (honors saved per-book ASR preference first!)
+    const bookPref = get().asrPrefsMap[book.bookId];
     const savedLang = get().progressMap[book.bookId]?.activeAudioLang;
     const isHindi =
-      savedLang === 'hi' ||
-      (savedLang !== 'en' && /[\u0900-\u097F]/.test(`${book.title} ${book.chapters[chIdx]?.name ?? ''}`));
+      bookPref?.lang === 'hi' ||
+      (bookPref?.lang !== 'en' &&
+        (savedLang === 'hi' ||
+          (savedLang !== 'en' && /[\u0900-\u097F]/.test(`${book.title} ${book.chapters[chIdx]?.name ?? ''}`))));
     const preferredOrder = isHindi
       ? ['indic-conformer-hi', 'whisper-hinglish-int8', 'whisper-small-en-hi', 'whisper-base-en-hi']
       : ['whisper-small-en-hi', 'whisper-base-en-hi', 'whisper-hinglish-int8', 'indic-conformer-hi'];
-    const recommendedId = isHindi ? 'indic-conformer-hi' : 'whisper-base-en-hi';
+    const recommendedId = bookPref?.modelId ?? (isHindi ? 'indic-conformer-hi' : 'whisper-base-en-hi');
 
     const packs = await vibeAiAdapter.listModelPacks().catch(() => null);
     if (!stillActive()) return;
-    const readyPackId = preferredOrder.find((id) => packs?.states[id]?.status === 'ready') ?? null;
+    const preferredReady = bookPref?.modelId && packs?.states[bookPref.modelId]?.status === 'ready' ? bookPref.modelId : null;
+    const readyPackId = preferredReady ?? preferredOrder.find((id) => packs?.states[id]?.status === 'ready') ?? null;
 
     // 3. Ensure local or offline chapter audio exists (auto-download current cloud chapter!)
     const ch = book.chapters[chIdx];
@@ -2635,7 +2694,7 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
         set({
           autoCcPhase: 'downloading_audio',
           autoCcDownloadPct: off.progressPercent ?? 0,
-          autoCcMessage: `Downloading chapter for captions… ${off.progressPercent ?? 0}%`
+          autoCcMessage: `${off.progressPercent ?? 0}% · Caching offline`
         });
         return;
       }
@@ -2643,17 +2702,26 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
       set({
         autoCcPhase: 'downloading_audio',
         autoCcDownloadPct: 0,
-        autoCcMessage: 'Downloading chapter for offline captions…'
+        autoCcMessage: '0% · Caching offline'
       });
-      await get().downloadChapter(book, chIdx);
+      await get().downloadChapter(book, chIdx, { silent: true });
       return;
     }
 
     // 4. Both model pack and local audio are ready -> launch live lookahead ASR immediately!
     const chStartOffsetMs = off?.status === 'downloaded' ? 0 : (ch?.startMs ?? 0);
+    const resolvedLang: AsrLangPref =
+      readyPackId === 'indic-conformer-hi'
+        ? 'hi'
+        : bookPref?.lang === 'hi' || bookPref?.lang === 'en'
+          ? bookPref.lang
+          : isHindi
+            ? 'hi'
+            : 'auto';
+    const langTag = readyPackId === 'indic-conformer-hi' ? 'Devanagari INT8' : `${resolvedLang.toUpperCase()} · INT8`;
     set({
       autoCcPhase: 'generating',
-      autoCcMessage: 'Generating live captions…',
+      autoCcMessage: `Local ${langTag} · Silero VAD`,
       autoCcDownloadPct: 0,
       aiRunning: true,
       aiStatusText: 'Starting on-device captions...'
@@ -2662,8 +2730,8 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
       bookId: book.bookId,
       chapterIndex: chIdx,
       fileUri: localUri,
-      lang: readyPackId === 'indic-conformer-hi' ? 'hi' : 'auto',
-      modelId: readyPackId as 'whisper-base-en-hi' | 'indic-conformer-hi' | 'whisper-small-en-hi' | 'whisper-hinglish-int8',
+      lang: resolvedLang,
+      modelId: readyPackId as AsrModelId,
       startMs: get().positionMs,
       chapterOffsetMs: chStartOffsetMs,
       lookaheadSec: 90
@@ -3189,7 +3257,7 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
     get().showToast(`Created .nomedia in ${created} folder(s)`);
   },
 
-  async downloadChapter(book, chapterIndex) {
+  async downloadChapter(book, chapterIndex, opts) {
     let resolvedBook = book;
     if ((!resolvedBook.chapters || resolvedBook.chapters.length === 0) && resolvedBook.sourceKind === 'cloud') {
       if (resolvedBook.dataPath) {
@@ -3262,7 +3330,9 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
       };
       const fileName = `${resolvedBook.bookId}_${chapterIndex}${inferExt()}`.replace(/[^a-zA-Z0-9._-]/g, '_');
       await VibeDownloader.enqueueChapter({ bookId: resolvedBook.bookId, chapterIndex, url: downloadUrl, fileName });
-      get().showToast(`Downloading "${ch.name}"`);
+      if (!opts?.silent) {
+        get().showToast(`Downloading "${ch.name}"`);
+      }
     } else {
       get().showToast('Background offline download runs natively in the Android APK');
     }

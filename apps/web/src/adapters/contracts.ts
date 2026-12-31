@@ -122,6 +122,7 @@ export interface VibeAiAdapter {
   deleteModelPack(id: string): Promise<{ ok: boolean }>;
   setDenoiseMode(mode: 'off' | 'light' | 'studio'): Promise<{ ok: boolean; mode: string; reason?: string }>;
   getCachedSrt(bookId: string, chapterIndex: number): Promise<{ found: boolean; srt?: string }>;
+  clearCachedSrt(bookId: string, chapterIndex: number): Promise<boolean>;
   startLookaheadSubtitles(opts: {
     bookId: string;
     chapterIndex: number;
@@ -131,6 +132,7 @@ export interface VibeAiAdapter {
     startMs: number;
     chapterOffsetMs?: number;
     lookaheadSec: number;
+    replaceExisting?: boolean;
   }): Promise<{ ok: boolean; reason?: string }>;
   stopLookaheadSubtitles(): Promise<void>;
   indexBookCues(bookId: string, chapterIndex: number, cues: Array<{ startMs: number; endMs: number; text: string }>): Promise<number>;

@@ -51,6 +51,19 @@ class LookaheadAsrWorker(
         return File(dir, "${safeId}_ch${chapterIndex}.srt")
     }
 
+    fun clearCache(bookId: String, chapterIndex: Int): Boolean {
+        val target = cacheFile(bookId, chapterIndex)
+        val words = File(target.parentFile, "${target.nameWithoutExtension}.words.json")
+        val tmpSrt = File(target.parentFile, "${target.name}.tmp")
+        val tmpWords = File(target.parentFile, "${target.nameWithoutExtension}.words.json.tmp")
+        var removed = false
+        if (target.exists()) removed = target.delete() || removed
+        if (words.exists()) removed = words.delete() || removed
+        if (tmpSrt.exists()) tmpSrt.delete()
+        if (tmpWords.exists()) tmpWords.delete()
+        return removed
+    }
+
     private fun ensureRecognizer(modelId: String, lang: String): OfflineRecognizer? {
         val cacheKey = "$modelId:$lang"
         if (recognizer != null && loadedModelKey == cacheKey) return recognizer
@@ -97,7 +110,7 @@ class LookaheadAsrWorker(
                 whisper = OfflineWhisperModelConfig(
                     encoder = File(dir, "encoder.int8.onnx").absolutePath,
                     decoder = File(dir, "decoder.int8.onnx").absolutePath,
-                    language = "",
+                    language = if (lang == "hi" || lang == "en") lang else "",
                     task = "transcribe"
                 ),
                 tokens = File(dir, "tokens.txt").absolutePath,
@@ -235,6 +248,7 @@ class LookaheadAsrWorker(
         lookaheadSec: Int,
         keepRecognizerLoaded: Boolean = false,
         chapterOffsetMs: Long = 0L,
+        replaceExisting: Boolean = false,
         onCue: (index: Int, startMs: Long, endMs: Long, text: String) -> Unit,
         onStatus: (status: String, message: String) -> Unit
     ) {
@@ -295,7 +309,8 @@ class LookaheadAsrWorker(
                         rec.decode(stream)
                         val result = rec.getResult(stream)
                         val text = result.text.trim()
-                        if (text.isNotEmpty() && !hasRepetitionLoop(text)) {
+                        val effectiveLang = if (modelId == "indic-conformer-hi") "hi" else lang
+                        if (text.isNotEmpty() && !hasRepetitionLoop(text) && !isHallucinatedScript(text, effectiveLang)) {
                             val relStart = (segStartMs - safeOffsetMs).coerceAtLeast(0L)
                             val relEnd = (segEndMs - safeOffsetMs).coerceAtLeast(relStart + 500L)
                             val row = RagCueRow(chapterIndex, relStart, relEnd, text)
@@ -409,7 +424,11 @@ class LookaheadAsrWorker(
                     if (collected.isNotEmpty() && (outcome == PcmLookaheadDecoder.DecodeOutcome.OK || outcome == PcmLookaheadDecoder.DecodeOutcome.BATTERY_LOW)) {
                         val targetFile = cacheFile(bookId, chapterIndex)
                         val tmpFile = File(targetFile.parentFile, "${targetFile.name}.tmp")
-                        val merged = mergeCues(readExistingCues(targetFile, chapterIndex), collected)
+                        val merged = if (replaceExisting) {
+                            collected.sortedBy { it.startMs }
+                        } else {
+                            mergeCues(readExistingCues(targetFile, chapterIndex), collected)
+                        }
                         val srt = buildString {
                             merged.forEachIndexed { idx, row ->
                                 append(idx + 1).append('\n')
@@ -461,7 +480,8 @@ class LookaheadAsrWorker(
                         when (outcome) {
                             PcmLookaheadDecoder.DecodeOutcome.OK -> {
                                 if (isActive && isRunning) {
-                                    onStatus("done", "Generated ${collected.size} new subtitle cues (merged offline).")
+                                    val modeNote = if (replaceExisting) "replaced" else "merged offline"
+                                    onStatus("done", "Generated ${collected.size} subtitle cues ($modeNote · $modelId).")
                                 }
                             }
                             PcmLookaheadDecoder.DecodeOutcome.BATTERY_LOW -> {
@@ -546,5 +566,31 @@ class LookaheadAsrWorker(
     companion object {
         val asrMutex = Mutex()
         private val SRT_TIME_LINE_REGEX = Regex("^\\d{2,}:\\d{2}:\\d{2}[,.]\\d{1,3}\\s*-->\\s*\\d{2,}:\\d{2}:\\d{2}[,.]\\d{1,3}.*$")
+
+        /**
+         * Rejects common Whisper cross-script hallucinations (e.g., Arabic/Urdu for Hindi audio,
+         * Cyrillic/CJK/Hangul/Thai on quiet/music frames) while preserving valid Devanagari & Latin text.
+         */
+        internal fun isHallucinatedScript(text: String, expectedLang: String): Boolean {
+            var letterCount = 0
+            var arabicCount = 0
+            var cyrillicCount = 0
+            var foreignCjkCount = 0
+            for (ch in text) {
+                if (!ch.isLetter()) continue
+                letterCount++
+                val code = ch.code
+                when {
+                    code in 0x0600..0x06FF || code in 0x0750..0x077F || code in 0xFB50..0xFDFF || code in 0xFE70..0xFEFF -> arabicCount++
+                    code in 0x0400..0x04FF -> cyrillicCount++
+                    code in 0x0E00..0x0E7F || code in 0x1100..0x11FF || code in 0x3040..0x30FF || code in 0x4E00..0x9FFF || code in 0xAC00..0xD7AF -> foreignCjkCount++
+                }
+            }
+            if (letterCount == 0) return false
+            val ratio = { n: Int -> n.toFloat() / letterCount.toFloat() }
+            if (ratio(cyrillicCount) > 0.25f || ratio(foreignCjkCount) > 0.25f) return true
+            if ((expectedLang == "hi" || expectedLang == "en") && ratio(arabicCount) > 0.25f) return true
+            return false
+        }
     }
 }

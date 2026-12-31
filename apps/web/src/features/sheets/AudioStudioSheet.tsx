@@ -93,7 +93,7 @@ export function AudioStudioSheet() {
               role="tab"
               aria-selected={tab === t.id}
               onClick={() => setTab(t.id)}
-              className={`min-h-[40px] flex-1 rounded-full text-[12px] font-semibold transition ${
+              className={`min-h-[44px] flex-1 rounded-full text-[12px] font-semibold transition ${
                 tab === t.id
                   ? 'bg-[var(--surface-elevated)] text-[var(--ink-primary)] shadow-sm'
                   : 'text-[var(--ink-secondary)]'

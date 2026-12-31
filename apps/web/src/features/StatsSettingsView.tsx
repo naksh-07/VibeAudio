@@ -236,19 +236,19 @@ export function StatsSettingsView() {
           <p className="font-mono-num text-[20px] font-semibold text-[var(--ink-primary)]">
             {formatDurationCompact(totalListenedMs)}
           </p>
-          <p className="text-[10.5px] font-medium text-[var(--ink-secondary)]">Listened</p>
+          <p className="text-[11px] font-medium text-[var(--ink-secondary)]">Listened</p>
         </div>
         <div>
           <p className="font-mono-num text-[20px] font-semibold text-[var(--accent)]">
             {formatDurationCompact(totalSavedMs)}
           </p>
-          <p className="text-[10.5px] font-medium text-[var(--ink-secondary)]">Time Saved</p>
+          <p className="text-[11px] font-medium text-[var(--ink-secondary)]">Time Saved</p>
         </div>
         <div>
           <p className="font-mono-num text-[20px] font-semibold text-[var(--success)]">
             {finishedCount}/{startedCount + finishedCount}
           </p>
-          <p className="text-[10.5px] font-medium text-[var(--ink-secondary)]">Finished</p>
+          <p className="text-[11px] font-medium text-[var(--ink-secondary)]">Finished</p>
         </div>
       </section>
 
@@ -270,14 +270,14 @@ export function StatsSettingsView() {
                 aria-label={`${b.iso}: ${b.minutes} minutes listened`}
                 className="flex min-h-[44px] flex-1 flex-col items-center justify-end gap-1 rounded-[8px] pb-0.5 transition active:scale-95"
               >
-                <span className="font-mono-num text-[10px] font-semibold text-[var(--ink-tertiary)]">
+                <span className="font-mono-num text-[11px] font-semibold text-[var(--ink-tertiary)]">
                   {b.minutes > 0 ? `${b.minutes}m` : ''}
                 </span>
                 <div className="flex h-[60px] w-full items-end">
                   <div
                     className={`w-full transition-[height] ${
                       b.minutes === 0
-                        ? 'h-[2px] rounded-full bg-[var(--surface-sunken)]'
+                        ? 'h-[2px] rounded-full bg-[var(--rule-strong)]'
                         : `rounded-t-[6px] ${isSel ? 'bg-[var(--accent)]' : 'bg-[var(--accent)]/80'}`
                     }`}
                     style={
