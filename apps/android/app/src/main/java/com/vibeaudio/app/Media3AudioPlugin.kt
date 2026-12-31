@@ -240,6 +240,8 @@ class Media3AudioPlugin : Plugin() {
     }
 
     private fun detectAudioRoute(): String {
+        // Reuse Media3AudioService's AudioDeviceCallback-cached route to avoid per-tick main-thread IPC
+        Media3AudioService.instance?.let { return it.currentAudioRoute }
         return try {
             val am = context.getSystemService(Context.AUDIO_SERVICE) as? android.media.AudioManager ?: return "speaker"
             val outs = am.getDevices(android.media.AudioManager.GET_DEVICES_OUTPUTS)

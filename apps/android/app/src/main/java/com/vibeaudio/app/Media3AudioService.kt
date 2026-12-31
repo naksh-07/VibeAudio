@@ -130,6 +130,8 @@ class Media3AudioService : MediaLibraryService() {
     private var isForegroundStarted = false
     private var lastOutroSkippedPos = -1L
 
+    @Volatile var currentAudioRoute: String = "speaker"
+        private set
     private var cachedBooksJsonRaw: String? = null
     private var cachedBooksList: List<JSONObject> = emptyList()
     private val audioDeviceCallback = object : AudioDeviceCallback() {
@@ -219,12 +221,28 @@ class Media3AudioService : MediaLibraryService() {
         try {
             val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
             val outputs = am.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
-            val bt = outputs.any {
-                it.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
-                    it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO ||
-                    (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && it.type == AudioDeviceInfo.TYPE_BLE_HEADSET)
+            var route = "speaker"
+            var bt = false
+            for (it in outputs) {
+                val type = it.type
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                    (type == AudioDeviceInfo.TYPE_BLE_HEADSET || type == AudioDeviceInfo.TYPE_BLE_SPEAKER)
+                ) {
+                    bt = true
+                    route = "bt_le"
+                } else if (type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP || type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO) {
+                    bt = true
+                    if (route != "bt_le") route = "bt_a2dp"
+                } else if (
+                    type == AudioDeviceInfo.TYPE_WIRED_HEADSET ||
+                    type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES ||
+                    (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && type == AudioDeviceInfo.TYPE_USB_HEADSET)
+                ) {
+                    if (!bt) route = "wired"
+                }
             }
             audioProcessor.isBluetoothActive = bt
+            currentAudioRoute = route
         } catch (_: Throwable) {}
     }
 
@@ -737,6 +755,7 @@ class Media3AudioService : MediaLibraryService() {
         try {
             val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
             am.registerAudioDeviceCallback(audioDeviceCallback, mainHandler)
+            refreshBluetoothRouting()
         } catch (_: Throwable) {}
         startOutroMonitor()
     }
