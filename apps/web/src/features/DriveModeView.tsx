@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState, type CSSProperties } from 'react';
-import { motion } from 'framer-motion';
+import { useEffect, useRef, useState } from 'react';
+import { motion, type MotionStyle } from 'framer-motion';
 import { computeBookElapsedTotal, formatProgressReadout, formatShortChapterLabel } from '@vibeaudio/core';
 import { Bookmark, Pause, Play, RotateCcw, RotateCw, Undo2, X } from 'lucide-react';
 import { isAndroidNative } from '../adapters/capacitor-native-adapter.ts';
@@ -144,7 +144,7 @@ export function DriveModeView() {
           '--accent-ink': adaptiveAccent?.accentInk ?? '#171310',
           '--accent-soft': adaptiveAccent?.accentSoft ?? 'rgba(232,155,84,0.16)',
           '--accent-glow': adaptiveAccent?.accentGlow ?? 'rgba(232,155,84,0.34)'
-        } as CSSProperties
+        } as MotionStyle
       }
     >
       <AuroraBackdrop
