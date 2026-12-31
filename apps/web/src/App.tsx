@@ -331,7 +331,9 @@ export function App() {
                         : { bottom: miniDockVisible ? 'calc(162px + var(--safe-bottom))' : 'calc(88px + var(--safe-bottom))' }
               }
             >
-              <span>{toastMessage}</span>
+              <span className={toastAction && toastMessage.length <= 28 ? 'whitespace-nowrap' : undefined}>
+                {toastMessage}
+              </span>
               {toastAction && (
                 <button
                   type="button"

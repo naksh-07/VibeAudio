@@ -511,7 +511,7 @@ export function PowerToolsSheet({ mode }: { mode: 'opus' | 'integrations' | 'bac
         const tokens = await getSetting<Record<string, string>>('serverTokens', {});
         const liveState = useVibeStore.getState();
         const chs = currentBook.chapters;
-        const { bookTotalMs, bookElapsedMs } = computeBookElapsedTotal(chs, currentChapterIndex, liveState.positionMs);
+        const { bookTotalMs, bookElapsedMs } = computeBookElapsedTotal(chs, currentChapterIndex, liveState.positionMs, liveState.durationMs);
         const totalMs = bookTotalMs !== undefined && bookTotalMs > 0
           ? bookTotalMs
           : Math.max(liveState.durationMs || 1, (chs[currentChapterIndex]?.durationMs ?? 0));

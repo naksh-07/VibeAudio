@@ -39,8 +39,11 @@ export function LibraryView() {
   const libraryIntent = useVibeStore((s) => s.libraryIntent);
   const consumeLibraryIntent = useVibeStore((s) => s.consumeLibraryIntent);
 
-  // Local-first default per user decision
-  const [sourceTab, setSourceTab] = useState<SourceTab>('local');
+  // Prefer On Phone when local books exist; otherwise avoid dropping users on an empty tab
+  const [sourceTab, setSourceTab] = useState<SourceTab>(() =>
+    localBooks.length === 0 && catalog.length > 0 ? 'all' : 'local'
+  );
+  const userPickedSourceRef = useRef(false);
   const [query, setQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
   const [layout, setLayout] = useState<LayoutMode>('grid');
@@ -53,7 +56,10 @@ export function LibraryView() {
 
   useEffect(() => {
     if (!libraryIntent) return;
-    if (libraryIntent.source) setSourceTab(libraryIntent.source);
+    if (libraryIntent.source) {
+      userPickedSourceRef.current = true;
+      setSourceTab(libraryIntent.source);
+    }
     if (libraryIntent.status) setStatusFilter(libraryIntent.status);
     if (libraryIntent.focusSearch) {
       window.requestAnimationFrame(() => {
@@ -62,6 +68,13 @@ export function LibraryView() {
     }
     consumeLibraryIntent();
   }, [libraryIntent, consumeLibraryIntent]);
+
+  useEffect(() => {
+    if (userPickedSourceRef.current) return;
+    if (localBooks.length === 0 && catalog.length > 0 && sourceTab === 'local') {
+      setSourceTab('all');
+    }
+  }, [localBooks.length, catalog.length, sourceTab]);
 
   useEffect(() => {
     if (!menuBook) return;
@@ -149,16 +162,15 @@ export function LibraryView() {
       style={{ paddingBottom: 'calc(196px + var(--safe-bottom))' }}
     >
       <header className="flex flex-col gap-3 pt-[var(--safe-top)]">
-        <div className="flex items-end justify-between gap-2">
-          <div>
-            <p className="text-[11px] font-bold tracking-[0.16em] text-[var(--ink-tertiary)] uppercase">
-              Your Collection
-            </p>
-            <h1 className="font-display mt-0.5 text-[32px] leading-none font-semibold text-[var(--ink-primary)]">
+        <div className="flex flex-col gap-0.5">
+          <p className="whitespace-nowrap text-[11px] font-bold tracking-[0.16em] text-[var(--ink-tertiary)] uppercase">
+            Your Collection
+          </p>
+          <div className="flex items-end justify-between gap-2">
+            <h1 className="font-display text-[32px] leading-none font-semibold text-[var(--ink-primary)]">
               Library<span className="text-[var(--accent)]">.</span>
             </h1>
-          </div>
-          <div className="flex items-center gap-1.5">
+            <div className="flex shrink-0 items-center gap-1.5">
             <VibeSelect
               label="Sort books"
               value={sortBy}
@@ -202,6 +214,7 @@ export function LibraryView() {
                 <FolderTree className="h-4 w-4 shrink-0" />
               )}
             </button>
+            </div>
           </div>
         </div>
 
@@ -219,7 +232,10 @@ export function LibraryView() {
               type="button"
               role="tab"
               aria-selected={sourceTab === tab.id}
-              onClick={() => setSourceTab(tab.id)}
+              onClick={() => {
+                userPickedSourceRef.current = true;
+                setSourceTab(tab.id);
+              }}
               className={`min-h-[44px] flex-1 rounded-full text-[12px] font-semibold transition ${
                 sourceTab === tab.id
                   ? 'bg-[var(--surface-elevated)] text-[var(--ink-primary)] shadow-sm'

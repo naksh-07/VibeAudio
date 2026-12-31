@@ -87,11 +87,14 @@ export function DriveModeView() {
   const ch = currentBook.chapters[currentChapterIndex];
   const chLabel = formatShortChapterLabel(ch?.name, currentChapterIndex);
   const totalCh = Math.max(currentBook.chapters.length, currentBook.totalChapters || 1);
-  const { bookTotalMs, bookElapsedMs } = computeBookElapsedTotal(
+  const elapsedRes = computeBookElapsedTotal(
     currentBook.chapters,
     currentChapterIndex,
-    positionMs
+    positionMs,
+    durationMs
   );
+  const bookTotalMs = elapsedRes.bookTotalMs > 0 ? elapsedRes.bookTotalMs : undefined;
+  const bookElapsedMs = elapsedRes.bookTotalMs > 0 ? elapsedRes.bookElapsedMs : undefined;
   const readout = formatProgressReadout({
     mode: readoutMode,
     positionMs,

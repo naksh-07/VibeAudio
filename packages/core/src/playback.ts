@@ -223,12 +223,13 @@ export function formatProgressReadout(params: {
   }
 
   const chLeftMs = Math.max(0, durationMs - positionMs) / speed;
-  const total = params.bookTotalMs !== undefined && Number.isFinite(params.bookTotalMs) && params.bookTotalMs > 0
-    ? params.bookTotalMs
-    : durationMs * safeTotalCh;
-  const rawElapsed = params.bookElapsedMs !== undefined && Number.isFinite(params.bookElapsedMs)
-    ? Math.max(0, params.bookElapsedMs)
-    : durationMs * safeChapter + positionMs;
+  const hasBookTotal =
+    params.bookTotalMs !== undefined && Number.isFinite(params.bookTotalMs) && params.bookTotalMs > 0;
+  const total = hasBookTotal ? params.bookTotalMs! : durationMs * safeTotalCh;
+  const rawElapsed =
+    hasBookTotal && params.bookElapsedMs !== undefined && Number.isFinite(params.bookElapsedMs)
+      ? Math.max(0, params.bookElapsedMs)
+      : durationMs * safeChapter + positionMs;
   const elapsed = Math.min(total, rawElapsed);
 
   if (mode === 'book_left') {

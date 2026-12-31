@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   computeAutoRewindMs,
+  computeBookElapsedTotal,
   deriveBookStatus,
   encodeSafeUrl,
   formatProgressReadout,
@@ -131,6 +132,42 @@ describe('@vibeaudio/core', () => {
         playbackSpeed: 1
       })
     ).toBe('File 1 of 17');
+  });
+
+  it('uses fallbackDurationMs for current chapter without double-counting or freezing (DF-01)', () => {
+    const chapters = [
+      { index: 0, name: 'Ch 1', url: 'https://example.com/1.m4a', durationMs: undefined },
+      { index: 1, name: 'Ch 2', url: 'https://example.com/2.m4a', durationMs: 3_600_000 },
+      { index: 2, name: 'Ch 3', url: 'https://example.com/3.m4a', durationMs: 3_600_000 }
+    ];
+    const withFallback = computeBookElapsedTotal(chapters, 0, 120_000, 1_800_000);
+    expect(withFallback.bookTotalMs).toBe(9_000_000);
+    expect(withFallback.bookElapsedMs).toBe(120_000);
+    expect(
+      formatProgressReadout({
+        mode: 'book_left',
+        positionMs: 120_000,
+        durationMs: 1_800_000,
+        chapterIndex: 0,
+        totalChapters: 3,
+        playbackSpeed: 1,
+        ...withFallback
+      })
+    ).toBe('2:28:00 book left');
+
+    // Even if a caller passes bookTotalMs: 0 / bookElapsedMs: 0, elapsed must not freeze at 0
+    expect(
+      formatProgressReadout({
+        mode: 'book_left',
+        positionMs: 149_000,
+        durationMs: 1_906_986,
+        chapterIndex: 0,
+        totalChapters: 19,
+        playbackSpeed: 1,
+        bookTotalMs: 0,
+        bookElapsedMs: 0
+      })
+    ).toBe('10:01:23 book left');
   });
 
   it('converts Kruti Dev #, :, }, | glyphs cleanly', () => {

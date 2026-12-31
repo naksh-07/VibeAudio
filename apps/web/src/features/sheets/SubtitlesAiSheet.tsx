@@ -449,10 +449,10 @@ export function SubtitlesAiSheet() {
             <div className="grid grid-cols-4 gap-1.5">
               {(
                 [
-                  { id: 'whisper-base-en-hi', label: 'EN+HI' },
-                  { id: 'indic-conformer-hi', label: 'हिंदी' },
-                  { id: 'whisper-small-en-hi', label: 'Small' },
-                  { id: 'whisper-hinglish-int8', label: 'Hinglish' }
+                  { id: 'whisper-base-en-hi', label: 'EN+HI', sub: 'Base' },
+                  { id: 'indic-conformer-hi', label: 'हिंदी', sub: 'Indic' },
+                  { id: 'whisper-small-en-hi', label: 'EN+HI', sub: 'Small' },
+                  { id: 'whisper-hinglish-int8', label: 'Hinglish', sub: 'Int8' }
                 ] as const
               ).map((m) => (
                 <button
@@ -467,13 +467,14 @@ export function SubtitlesAiSheet() {
                       void setBookAsrPref(currentBook.bookId, { modelId: m.id });
                     }
                   }}
-                  className={`min-h-[44px] rounded-full px-2 text-[11.5px] font-semibold transition ${
+                  className={`flex min-h-[44px] flex-col items-center justify-center rounded-full px-1.5 py-1 leading-tight transition ${
                     aiModel === m.id
                       ? 'bg-[var(--accent)] text-[var(--accent-ink)]'
                       : 'bg-[var(--surface-sunken)] text-[var(--ink-secondary)]'
                   }`}
                 >
-                  {m.label}
+                  <span className="text-[11px] font-semibold">{m.label}</span>
+                  <span className="text-[9.5px] font-medium opacity-75">{m.sub}</span>
                 </button>
               ))}
             </div>

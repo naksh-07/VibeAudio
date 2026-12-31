@@ -61,6 +61,8 @@ export function LiveCaptionBand({
   const activeCue = activeIdx >= 0 ? cues[activeIdx] : null;
   const prevCue = activeIdx > 0 ? cues[activeIdx - 1] : null;
   const nextCue = activeIdx >= 0 && activeIdx + 1 < cues.length ? cues[activeIdx + 1] : null;
+  const beforeFirstCue = cues.length > 0 && syncPosMs < cues[0].startMs;
+  const pastLastCue = cues.length > 0 && syncPosMs > cues[cues.length - 1].endMs;
   const formattedOffset =
     syncNudgeMs === 0
       ? 'Sync'
@@ -254,7 +256,15 @@ export function LiveCaptionBand({
               </p>
               <AnimatePresence mode="wait" initial={false}>
                 <motion.p
-                  key={activeCue ? `${activeCue.index}-${activeCue.startMs}` : 'between'}
+                  key={
+                    activeCue
+                      ? `${activeCue.index}-${activeCue.startMs}`
+                      : pastLastCue
+                        ? 'past-end'
+                        : beforeFirstCue
+                          ? 'before-start'
+                          : 'between'
+                  }
                   initial={reducedMotion ? { opacity: 0 } : { opacity: 0, y: 6 }}
                   animate={{ opacity: 1, y: 0 }}
                   exit={reducedMotion ? { opacity: 0 } : { opacity: 0, y: -6 }}
@@ -264,10 +274,16 @@ export function LiveCaptionBand({
                   {activeCue
                     ? activeCue.text
                     : isPlaying
-                      ? 'Listening between cues…'
-                      : cues.length > 0 && syncPosMs < cues[0].startMs
-                        ? 'Ready — press Play for captions'
-                        : 'Paused between captions'}
+                      ? pastLastCue
+                        ? `End of captions (${cues.length} cues) · Tap to generate more`
+                        : beforeFirstCue
+                          ? 'Captions start shortly…'
+                          : 'Listening between cues…'
+                      : pastLastCue
+                        ? `End of generated captions (${cues.length} cues)`
+                        : beforeFirstCue
+                          ? 'Ready — press Play for captions'
+                          : 'Paused between captions'}
                 </motion.p>
               </AnimatePresence>
               <p

@@ -35,8 +35,12 @@ export function MiniPlayerDock({ visible = true, onDismiss }: MiniPlayerDockProp
 
   const { bookTotalMs, bookElapsedMs } = useMemo(() => {
     if (!currentBook) return { bookTotalMs: undefined as number | undefined, bookElapsedMs: undefined as number | undefined };
-    return computeBookElapsedTotal(currentBook.chapters, currentChapterIndex, positionMs);
-  }, [currentBook, currentChapterIndex, positionMs]);
+    const res = computeBookElapsedTotal(currentBook.chapters, currentChapterIndex, positionMs, durationMs);
+    return {
+      bookTotalMs: res.bookTotalMs > 0 ? res.bookTotalMs : undefined,
+      bookElapsedMs: res.bookTotalMs > 0 ? res.bookElapsedMs : undefined
+    };
+  }, [currentBook, currentChapterIndex, positionMs, durationMs]);
 
   if (!currentBook) return null;
 

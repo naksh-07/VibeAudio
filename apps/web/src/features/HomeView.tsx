@@ -4,8 +4,10 @@ import {
   ArrowDown,
   ArrowUp,
   Bookmark,
+  Contrast,
   History,
   Moon,
+  Pause,
   Play,
   Search,
   Sparkles,
@@ -48,6 +50,7 @@ export function HomeView() {
   const setTab = useVibeStore((s) => s.setTab);
   const openLibrary = useVibeStore((s) => s.openLibrary);
   const openBook = useVibeStore((s) => s.openBook);
+  const togglePlayPause = useVibeStore((s) => s.togglePlayPause);
   const openSheet = useVibeStore((s) => s.openSheet);
   const addBookmark = useVibeStore((s) => s.addBookmark);
   const moveQueueItem = useVibeStore((s) => s.moveQueueItem);
@@ -82,6 +85,15 @@ export function HomeView() {
     : Math.max(heroProg?.totalChapters ?? 1, heroBook?.chapters.length ?? 0, 1);
   const heroRatio = heroDurMs > 0 ? Math.min(1, heroPosMs / heroDurMs) : 0;
   const heroSpeed = isHeroCurrent ? playbackSpeed : (heroProg?.playbackSpeed ?? 1);
+  const isHeroPlaying = isHeroCurrent && isPlaying;
+  const heroBookTotals = useMemo(() => {
+    if (!heroBook) return { bookElapsedMs: undefined as number | undefined, bookTotalMs: undefined as number | undefined };
+    const res = computeBookElapsedTotal(heroBook.chapters, heroChIdx, heroPosMs, heroDurMs);
+    return {
+      bookElapsedMs: res.bookTotalMs > 0 ? res.bookElapsedMs : undefined,
+      bookTotalMs: res.bookTotalMs > 0 ? res.bookTotalMs : undefined
+    };
+  }, [heroBook, heroChIdx, heroPosMs, heroDurMs]);
 
   const totalSavedMs = useMemo(
     () =>
@@ -135,9 +147,16 @@ export function HomeView() {
               type="button"
               onClick={() => cycleTheme()}
               className="liquid-glass flex h-11 w-11 items-center justify-center rounded-full text-[var(--ink-primary)] transition active:scale-90"
-              aria-label="Cycle theme (Light, Dark, AMOLED)"
+              aria-label={`Theme: ${resolvedTheme}. Tap to cycle (Light, Dark, AMOLED)`}
+              title={`Theme: ${resolvedTheme}`}
             >
-              {resolvedTheme === 'light' ? <Moon className="h-4.5 w-4.5" /> : <Sun className="h-4.5 w-4.5" />}
+              {resolvedTheme === 'light' ? (
+                <Sun className="h-4.5 w-4.5" />
+              ) : resolvedTheme === 'amoled' ? (
+                <Contrast className="h-4.5 w-4.5" />
+              ) : (
+                <Moon className="h-4.5 w-4.5" />
+              )}
             </button>
           </div>
         </header>
@@ -207,7 +226,8 @@ export function HomeView() {
                       mode: readoutMode,
                       positionMs: heroPosMs,
                       durationMs: heroDurMs,
-                      ...computeBookElapsedTotal(heroBook.chapters, heroChIdx, heroPosMs),
+                      bookElapsedMs: heroBookTotals.bookElapsedMs,
+                      bookTotalMs: heroBookTotals.bookTotalMs,
                       chapterIndex: heroChIdx,
                       totalChapters: heroTotalCh,
                       playbackSpeed: heroSpeed
@@ -225,11 +245,20 @@ export function HomeView() {
               <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
                 <button
                   type="button"
-                  onClick={() => openBook(heroBook, undefined, true)}
+                  onClick={() => (isHeroPlaying ? togglePlayPause() : openBook(heroBook, undefined, true))}
                   className="inline-flex h-11 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full bg-[var(--accent)] px-4 text-[13px] font-semibold text-[var(--accent-ink)] shadow-[0_8px_20px_var(--accent-glow)] transition active:scale-95"
                 >
-                  <Play className="h-3.5 w-3.5 shrink-0 fill-current" />
-                  <span>{heroProg ? 'Continue' : 'Begin'}</span>
+                  {isHeroPlaying ? (
+                    <>
+                      <Pause className="h-3.5 w-3.5 shrink-0 fill-current" />
+                      <span>Pause</span>
+                    </>
+                  ) : (
+                    <>
+                      <Play className="h-3.5 w-3.5 shrink-0 fill-current" />
+                      <span>{heroProg ? 'Continue' : 'Begin'}</span>
+                    </>
+                  )}
                 </button>
                 {currentBook && (
                   <button
