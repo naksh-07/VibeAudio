@@ -288,8 +288,8 @@ export function PlayerTransportDock({
               : 'text-[var(--ink-primary)]'
           }`}
         >
-          <Captions aria-hidden="true" className="h-4 w-4 shrink-0" />
-          <span aria-hidden="true" className="max-w-full truncate leading-none">{subLangLabel}</span>
+          <Captions className="h-4 w-4 shrink-0" />
+          <span className="max-w-full truncate leading-none">{subLangLabel}</span>
         </button>
 
         <button

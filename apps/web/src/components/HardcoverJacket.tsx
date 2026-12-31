@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { motion } from 'framer-motion';
 import { Check, Download, FolderOpen } from 'lucide-react';
 import { buildFallbackCoverSvg } from '../domain/cover-palette.ts';
@@ -36,9 +36,6 @@ export function HardcoverJacket({
 }: HardcoverJacketProps) {
   const coverSrc = src || buildFallbackCoverSvg(title, author);
   const [fitContain, setFitContain] = useState(false);
-  useEffect(() => {
-    setFitContain(false);
-  }, [coverSrc]);
   const clamped = Math.min(1, Math.max(0, progressRatio));
   const showRibbon = clamped > 0.02 && clamped < 0.99 && size !== 'thumb';
   const isLarge = size === 'hero' || size === 'player';
@@ -48,8 +45,8 @@ export function HardcoverJacket({
       ? 'h-11 w-8 rounded-[3px_6px_6px_3px]'
       : size === 'player'
         ? fitContain
-          ? 'aspect-square h-full max-h-[min(27dvh,252px)] w-auto max-w-full'
-          : 'aspect-[2/3] h-full max-h-[min(29dvh,284px)] w-auto max-w-full'
+          ? 'aspect-square h-full max-h-[min(23dvh,210px)] w-auto max-w-full'
+          : 'aspect-[2/3] h-full max-h-[min(24dvh,244px)] w-auto max-w-full'
         : size === 'hero'
           ? 'aspect-[2/3] w-[108px] shrink-0'
           : 'aspect-[2/3] w-full';

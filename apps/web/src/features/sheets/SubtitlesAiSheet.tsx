@@ -595,7 +595,7 @@ export function SubtitlesAiSheet() {
                     type="button"
                     onClick={() => setSearch('')}
                     aria-label="Clear subtitle search"
-                    className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-[var(--ink-tertiary)] transition active:bg-[var(--surface-elevated)]"
+                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-[var(--ink-tertiary)] transition active:bg-[var(--surface-elevated)]"
                   >
                     <X className="h-4 w-4 shrink-0" />
                   </button>
@@ -630,7 +630,7 @@ export function SubtitlesAiSheet() {
                       <button
                         type="button"
                         onClick={() => addBookmark(`Cue ${formatTimecode(cue.startMs)}`, '', cue.text, cue.startMs)}
-                        className="mt-0.5 min-h-[44px] shrink-0 rounded-full border border-[var(--hairline)] bg-[var(--surface-sunken)]/60 px-3 text-[11px] font-semibold text-[var(--ink-secondary)] transition active:scale-95"
+                        className="mt-0.5 min-h-[40px] shrink-0 rounded-full border border-[var(--hairline)] bg-[var(--surface-sunken)]/60 px-3 text-[11px] font-semibold text-[var(--ink-secondary)] transition active:scale-95"
                       >
                         Save
                       </button>
@@ -641,7 +641,7 @@ export function SubtitlesAiSheet() {
                   <button
                     type="button"
                     onClick={() => setShowAllCues((v) => !v)}
-                    className="mt-1 min-h-[44px] rounded-full bg-[var(--surface-sunken)] text-[12px] font-semibold text-[var(--ink-primary)]"
+                    className="mt-1 min-h-[40px] rounded-full bg-[var(--surface-sunken)] text-[12px] font-semibold text-[var(--ink-primary)]"
                   >
                     {showAllCues ? 'Show first 120' : `Show all ${filteredCues.length} cues`}
                   </button>
@@ -659,7 +659,7 @@ export function SubtitlesAiSheet() {
               <button
                 type="button"
                 onClick={() => openSheet('models')}
-                className="mt-1 min-h-[44px] rounded-full bg-[var(--surface-sunken)] px-4 text-[12px] font-semibold text-[var(--ink-primary)]"
+                className="mt-1 min-h-[40px] rounded-full bg-[var(--surface-sunken)] px-4 text-[12px] font-semibold text-[var(--ink-primary)]"
               >
                 Manage AI Model Packs
               </button>
@@ -678,7 +678,7 @@ export function SubtitlesAiSheet() {
             <button
               type="button"
               onClick={() => setShowByok((v) => !v)}
-              className="min-h-[44px] rounded-full bg-[var(--surface-sunken)] px-3.5 text-[11px] font-semibold text-[var(--ink-secondary)]"
+              className="min-h-[40px] rounded-full bg-[var(--surface-sunken)] px-3.5 text-[11px] font-semibold text-[var(--ink-secondary)]"
             >
               {byok.provider !== 'none' && byok.apiKey ? `AI: ${byok.provider === 'gemini' ? 'Gemini' : 'OpenAI'}` : 'BYOK AI Key'}
             </button>
@@ -695,7 +695,7 @@ export function SubtitlesAiSheet() {
                     key={p}
                     type="button"
                     onClick={() => setByok((prev) => ({ ...prev, provider: p }))}
-                    className={`min-h-[44px] flex-1 rounded-full text-[11px] font-semibold ${
+                    className={`min-h-[40px] flex-1 rounded-full text-[11px] font-semibold ${
                       byok.provider === p ? 'bg-[var(--accent)] text-[var(--accent-ink)]' : 'bg-[var(--surface-sunken)] text-[var(--ink-secondary)]'
                     }`}
                   >
@@ -707,28 +707,25 @@ export function SubtitlesAiSheet() {
                 <>
                   <input
                     type="password"
-                    aria-label={byok.provider === 'gemini' ? 'Gemini API Key' : 'OpenAI-compatible API Key'}
                     value={byok.apiKey}
                     onChange={(e) => setByok((prev) => ({ ...prev, apiKey: e.target.value }))}
                     placeholder={byok.provider === 'gemini' ? 'Gemini API Key' : 'OpenAI-compatible API Key'}
-                    className="h-11 rounded-full bg-[var(--surface-sunken)] px-3.5 text-[12px] text-[var(--ink-primary)]"
+                    className="h-10 rounded-full bg-[var(--surface-sunken)] px-3.5 text-[12px] text-[var(--ink-primary)]"
                   />
                   <input
                     type="text"
-                    aria-label="BYOK AI model name"
                     value={byok.model}
                     onChange={(e) => setByok((prev) => ({ ...prev, model: e.target.value }))}
                     placeholder={byok.provider === 'gemini' ? 'Model (default: gemini-2.5-flash)' : 'Model (default: gpt-4o-mini)'}
-                    className="h-11 rounded-full bg-[var(--surface-sunken)] px-3.5 text-[12px] text-[var(--ink-primary)]"
+                    className="h-10 rounded-full bg-[var(--surface-sunken)] px-3.5 text-[12px] text-[var(--ink-primary)]"
                   />
                   {byok.provider === 'openai' && (
                     <input
                       type="url"
-                      aria-label="OpenAI-compatible HTTPS base URL"
                       value={byok.baseUrl || ''}
                       onChange={(e) => setByok((prev) => ({ ...prev, baseUrl: e.target.value }))}
                       placeholder="HTTPS Base URL (default: api.openai.com/v1)"
-                      className="h-11 rounded-full bg-[var(--surface-sunken)] px-3.5 text-[12px] text-[var(--ink-primary)]"
+                      className="h-10 rounded-full bg-[var(--surface-sunken)] px-3.5 text-[12px] text-[var(--ink-primary)]"
                     />
                   )}
                 </>
@@ -752,7 +749,7 @@ export function SubtitlesAiSheet() {
                   setShowByok(false);
                   showToast(isOffline ? 'Switched to offline-only search (API key wiped)' : 'BYOK AI key saved locally');
                 }}
-                className="h-11 rounded-full bg-[var(--accent)] text-[12px] font-semibold text-[var(--accent-ink)]"
+                className="h-10 rounded-full bg-[var(--accent)] text-[12px] font-semibold text-[var(--accent-ink)]"
               >
                 Save AI Settings
               </button>
@@ -766,7 +763,7 @@ export function SubtitlesAiSheet() {
                 setPrompt('Recap last 6 cues');
                 runAskBook('Recap last 6 cues');
               }}
-              className="min-h-[44px] rounded-full bg-[var(--surface-sunken)] px-3.5 text-[11.5px] font-semibold text-[var(--ink-primary)]"
+              className="min-h-[40px] rounded-full bg-[var(--surface-sunken)] px-3.5 text-[11.5px] font-semibold text-[var(--ink-primary)]"
             >
               Recap last cues
             </button>
@@ -776,7 +773,7 @@ export function SubtitlesAiSheet() {
                 setPrompt('Who is ');
                 promptInputRef.current?.focus();
               }}
-              className="min-h-[44px] rounded-full bg-[var(--surface-sunken)] px-3.5 text-[11.5px] font-semibold text-[var(--ink-primary)]"
+              className="min-h-[40px] rounded-full bg-[var(--surface-sunken)] px-3.5 text-[11.5px] font-semibold text-[var(--ink-primary)]"
             >
               Who is …?
             </button>

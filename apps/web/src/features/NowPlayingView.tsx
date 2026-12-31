@@ -202,6 +202,7 @@ export function NowPlayingView({ inert = false }: { inert?: boolean }) {
       aria-modal="true"
       aria-label="Now Playing"
       inert={inert || undefined}
+      aria-hidden={inert || undefined}
       initial={{ opacity: 1, y: '100%' }}
       animate={{ opacity: 1, y: 0 }}
       exit={{ opacity: 1, y: '100%' }}
@@ -237,6 +238,7 @@ export function NowPlayingView({ inert = false }: { inert?: boolean }) {
       <div
         className="flex min-h-0 flex-1 flex-col"
         inert={playerTrayOpen}
+        aria-hidden={playerTrayOpen || undefined}
       >
         <PlayerHeader
           controlsLocked={controlsLocked}

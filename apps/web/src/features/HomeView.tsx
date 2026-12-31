@@ -164,7 +164,7 @@ export function HomeView() {
 
         {/* Continue Listening Hero Card */}
         {heroBook && (
-          <div className="relative z-10 mt-4 flex items-center gap-3.5">
+          <div className="relative z-10 mt-4 flex items-end gap-3.5">
             <button
               type="button"
               onClick={() => openBook(heroBook, undefined, true)}
@@ -204,7 +204,7 @@ export function HomeView() {
                   <button
                     type="button"
                     onClick={cycleReadoutMode}
-                    className="font-mono-num -my-1.5 inline-flex min-h-[44px] w-fit items-center text-left text-[11.5px] font-medium text-[var(--ink-secondary)] transition active:text-[var(--accent)]"
+                    className="font-mono-num inline-flex min-h-[44px] w-fit items-center text-left text-[11.5px] font-medium text-[var(--ink-secondary)] transition active:text-[var(--accent)]"
                     title="Tap to toggle chapter / book time left"
                   >
                     {formatProgressReadout({

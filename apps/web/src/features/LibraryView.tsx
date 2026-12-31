@@ -45,7 +45,6 @@ export function LibraryView() {
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
   const [layout, setLayout] = useState<LayoutMode>('grid');
   const [sortBy, setSortBy] = useState<SortMode>('recent');
-  const [visibleLimit, setVisibleLimit] = useState(36);
   const [menuBook, setMenuBook] = useState<AudiobookItem | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
@@ -122,24 +121,6 @@ export function LibraryView() {
     });
   }, [books, query, statusFilter, sortBy, progressMap]);
 
-  const downloadedBookIds = useMemo(() => {
-    const ids = new Set<string>();
-    for (const [k, v] of Object.entries(offlineMap)) {
-      if (v.status === 'downloaded') {
-        const sep = k.indexOf(':');
-        ids.add(sep > 0 ? k.slice(0, sep) : k);
-      }
-    }
-    return ids;
-  }, [offlineMap]);
-
-  useEffect(() => {
-    setVisibleLimit(36);
-  }, [sourceTab, query, statusFilter, sortBy, layout]);
-
-  const visibleBooks = useMemo(() => filtered.slice(0, visibleLimit), [filtered, visibleLimit]);
-  const hasMoreBooks = filtered.length > visibleLimit;
-
   const safFolders = useVibeStore((s) => s.safFolders);
   const groupedFolders = useMemo(() => {
     const map = new Map<string, AudiobookItem[]>();
@@ -163,6 +144,7 @@ export function LibraryView() {
     <>
     <div
       inert={Boolean(menuBook) || undefined}
+      aria-hidden={Boolean(menuBook) || undefined}
       className="mx-auto flex w-full max-w-[520px] flex-col gap-4 px-5 pt-3"
       style={{ paddingBottom: 'calc(196px + var(--safe-bottom))' }}
     >
@@ -249,7 +231,7 @@ export function LibraryView() {
               type="button"
               onClick={() => setQuery('')}
               aria-label="Clear search"
-              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-[var(--ink-tertiary)] transition active:bg-[var(--surface-elevated)]"
+              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-[var(--ink-tertiary)] transition active:bg-[var(--surface-elevated)]"
             >
               <X className="h-4 w-4 shrink-0" />
             </button>
@@ -386,28 +368,19 @@ export function LibraryView() {
           </div>
         </div>
       ) : layout === 'grid' ? (
-        <div className="flex flex-col gap-4">
-          <div className="grid grid-cols-3 gap-x-3 gap-y-5">
-            {visibleBooks.map((b) => (
-              <BookCard
-                key={b.bookId}
-                book={b}
-                progress={progressMap[b.bookId]}
-                isDownloaded={downloadedBookIds.has(b.bookId)}
-                onClick={() => openBook(b)}
-                onMenu={() => setMenuBook(b)}
-              />
-            ))}
-          </div>
-          {hasMoreBooks && (
-            <button
-              type="button"
-              onClick={() => setVisibleLimit((n) => n + 36)}
-              className="min-h-[44px] w-full rounded-full bg-[var(--surface-sunken)] text-[12.5px] font-semibold text-[var(--ink-primary)] transition active:scale-[0.98]"
-            >
-              Show more ({filtered.length - visibleLimit} remaining)
-            </button>
-          )}
+        <div className="grid grid-cols-3 gap-x-3.5 gap-y-5">
+          {filtered.map((b) => (
+            <BookCard
+              key={b.bookId}
+              book={b}
+              progress={progressMap[b.bookId]}
+              isDownloaded={Object.keys(offlineMap).some(
+                (k) => k.startsWith(`${b.bookId}:`) && offlineMap[k].status === 'downloaded'
+              )}
+              onClick={() => openBook(b)}
+              onMenu={() => setMenuBook(b)}
+            />
+          ))}
         </div>
       ) : layout === 'folder' ? (
         <div className="flex flex-col gap-5">
@@ -453,7 +426,7 @@ export function LibraryView() {
         </div>
       ) : (
         <div className="flex flex-col gap-2">
-          {visibleBooks.map((b) => {
+          {filtered.map((b) => {
             const prog = progressMap[b.bookId];
             return (
               <div key={b.bookId} className="paper-card flex items-center gap-3 rounded-[16px] p-2.5">
@@ -483,7 +456,7 @@ export function LibraryView() {
                 <button
                   type="button"
                   onClick={() => setMenuBook(b)}
-                  className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-[var(--ink-secondary)]"
+                  className="flex h-10 w-10 items-center justify-center rounded-full text-[var(--ink-secondary)]"
                   aria-label={`Options for ${b.title}`}
                 >
                   <MoreVertical className="h-4 w-4" />
@@ -491,15 +464,6 @@ export function LibraryView() {
               </div>
             );
           })}
-          {hasMoreBooks && (
-            <button
-              type="button"
-              onClick={() => setVisibleLimit((n) => n + 36)}
-              className="mt-2 min-h-[44px] w-full rounded-full bg-[var(--surface-sunken)] text-[12.5px] font-semibold text-[var(--ink-primary)] transition active:scale-[0.98]"
-            >
-              Show more ({filtered.length - visibleLimit} remaining)
-            </button>
-          )}
         </div>
       )}
     </div>

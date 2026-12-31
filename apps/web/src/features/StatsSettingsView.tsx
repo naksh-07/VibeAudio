@@ -61,7 +61,6 @@ export function StatsSettingsView() {
   const sessions = useVibeStore((s) => s.sessions);
   const safFolders = useVibeStore((s) => s.safFolders);
   const localBooks = useVibeStore((s) => s.localBooks);
-  const offlineMap = useVibeStore((s) => s.offlineMap);
   const themePreference = useVibeStore((s) => s.themePreference);
   const lockPortrait = useVibeStore((s) => s.lockPortrait);
   const blurEnabled = useVibeStore((s) => s.blurEnabled);
@@ -92,11 +91,6 @@ export function StatsSettingsView() {
   const importRef = useRef<HTMLInputElement>(null);
   const syncFormDirtyRef = useRef(false);
 
-  const downloadedOfflineCount = useMemo(
-    () => Object.values(offlineMap).filter((v) => v.status === 'downloaded').length,
-    [offlineMap]
-  );
-
   useEffect(() => {
     if (!isAndroidNative()) return;
     let alive = true;
@@ -104,7 +98,7 @@ export function StatsSettingsView() {
       .then((res) => { if (alive && typeof res?.usedBytes === 'number') setOfflineStats(res); })
       .catch(() => {});
     return () => { alive = false; };
-  }, [localBooks.length, downloadedOfflineCount]);
+  }, [localBooks.length]);
 
   useEffect(() => {
     let mounted = true;
@@ -127,14 +121,6 @@ export function StatsSettingsView() {
   const totalListenedMs = sessions.reduce((acc, s) => acc + s.listenedMs, 0);
   const totalSavedMs = sessions.reduce((acc, s) => acc + (s.savedBySpeedMs ?? 0) + (s.savedBySilenceMs ?? 0), 0);
 
-  const sessionMinutesByDay = useMemo(() => {
-    const map = new Map<string, number>();
-    for (const s of sessions) {
-      map.set(s.dayIso, (map.get(s.dayIso) ?? 0) + s.listenedMs);
-    }
-    return map;
-  }, [sessions]);
-
   const weeklyBars = useMemo(() => {
     const out: Array<{ iso: string; label: string; minutes: number }> = [];
     for (let i = 6; i >= 0; i -= 1) {
@@ -142,10 +128,11 @@ export function StatsSettingsView() {
       d.setDate(d.getDate() - i);
       const iso = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
       const label = d.toLocaleDateString(undefined, { weekday: 'short' }).slice(0, 3);
-      out.push({ iso, label, minutes: Math.round((sessionMinutesByDay.get(iso) ?? 0) / 60000) });
+      const totalMs = sessions.filter((s) => s.dayIso === iso).reduce((acc, s) => acc + s.listenedMs, 0);
+      out.push({ iso, label, minutes: Math.round(totalMs / 60000) });
     }
     return out;
-  }, [sessionMinutesByDay]);
+  }, [sessions]);
 
   // 35-day tactile listening heatmap
   const heatmapDays = useMemo(() => {
@@ -154,10 +141,11 @@ export function StatsSettingsView() {
       const d = new Date();
       d.setDate(d.getDate() - i);
       const iso = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-      out.push({ iso, minutes: Math.round((sessionMinutesByDay.get(iso) ?? 0) / 60000) });
+      const min = Math.round(sessions.filter((s) => s.dayIso === iso).reduce((acc, s) => acc + s.listenedMs, 0) / 60000);
+      out.push({ iso, minutes: min });
     }
     return out;
-  }, [sessionMinutesByDay]);
+  }, [sessions]);
 
   const maxMin = Math.max(15, ...weeklyBars.map((b) => b.minutes));
 
@@ -244,20 +232,20 @@ export function StatsSettingsView() {
 
       {/* Hero Metrics Row */}
       <section className="paper-card grid grid-cols-3 gap-2 rounded-[22px] p-4 text-center">
-        <div className="min-w-0">
-          <p className="font-mono-num whitespace-nowrap text-[clamp(16px,5vw,20px)] font-semibold text-[var(--ink-primary)]">
+        <div>
+          <p className="font-mono-num text-[20px] font-semibold text-[var(--ink-primary)]">
             {formatDurationCompact(totalListenedMs)}
           </p>
           <p className="text-[11px] font-medium text-[var(--ink-secondary)]">Listened</p>
         </div>
-        <div className="min-w-0">
-          <p className="font-mono-num whitespace-nowrap text-[clamp(16px,5vw,20px)] font-semibold text-[var(--accent)]">
+        <div>
+          <p className="font-mono-num text-[20px] font-semibold text-[var(--accent)]">
             {formatDurationCompact(totalSavedMs)}
           </p>
           <p className="text-[11px] font-medium text-[var(--ink-secondary)]">Time Saved</p>
         </div>
-        <div className="min-w-0">
-          <p className="font-mono-num whitespace-nowrap text-[clamp(16px,5vw,20px)] font-semibold text-[var(--success)]">
+        <div>
+          <p className="font-mono-num text-[20px] font-semibold text-[var(--success)]">
             {finishedCount}/{startedCount + finishedCount}
           </p>
           <p className="text-[11px] font-medium text-[var(--ink-secondary)]">Finished</p>
@@ -282,12 +270,10 @@ export function StatsSettingsView() {
                 aria-label={`${b.iso}: ${b.minutes} minutes listened`}
                 className="flex min-h-[44px] flex-1 flex-col items-center justify-end gap-1 rounded-[8px] pb-0.5 transition active:scale-95"
               >
-                <div className="flex h-[78px] w-full flex-col items-center justify-end gap-1">
-                  {b.minutes > 0 && (
-                    <span className="font-mono-num text-[11px] leading-none font-semibold text-[var(--ink-tertiary)]">
-                      {b.minutes}m
-                    </span>
-                  )}
+                <span className="font-mono-num text-[11px] font-semibold text-[var(--ink-tertiary)]">
+                  {b.minutes > 0 ? `${b.minutes}m` : ''}
+                </span>
+                <div className="flex h-[60px] w-full items-end">
                   <div
                     className={`w-full transition-[height] ${
                       b.minutes === 0
@@ -297,7 +283,7 @@ export function StatsSettingsView() {
                     style={
                       b.minutes === 0
                         ? undefined
-                        : { height: `${Math.max(8, Math.round((b.minutes / maxMin) * 60))}px` }
+                        : { height: `${Math.max(12, Math.round((b.minutes / maxMin) * 100))}%` }
                     }
                   />
                 </div>
@@ -326,17 +312,12 @@ export function StatsSettingsView() {
                   type="button"
                   onClick={() => setSelectedDay(d)}
                   aria-label={`${d.iso}: ${d.minutes} minutes listened`}
-                  className={`relative h-9 overflow-hidden rounded-[8px] transition ${isSelected ? 'ring-2 ring-[var(--accent)] ring-offset-1 ring-offset-[var(--surface-elevated)]' : ''}`}
-                >
-                  <span
-                    aria-hidden="true"
-                    className="block h-full w-full"
-                    style={{
-                      backgroundColor: d.minutes === 0 ? 'var(--surface-sunken)' : 'var(--accent)',
-                      opacity: alpha
-                    }}
-                  />
-                </button>
+                  className={`h-7 rounded-[7px] transition ${isSelected ? 'ring-2 ring-[var(--accent)] ring-offset-1 ring-offset-[var(--surface-elevated)]' : ''}`}
+                  style={{
+                    backgroundColor: d.minutes === 0 ? 'var(--surface-sunken)' : 'var(--accent)',
+                    opacity: alpha
+                  }}
+                />
               );
             })}
           </div>
@@ -373,7 +354,7 @@ export function StatsSettingsView() {
               role="tab"
               aria-selected={themePreference === opt.id}
               onClick={() => setTheme(opt.id)}
-              className={`min-h-[44px] flex-1 rounded-full text-[12px] font-semibold transition ${
+              className={`min-h-[38px] flex-1 rounded-full text-[12px] font-semibold transition ${
                 themePreference === opt.id
                   ? 'bg-[var(--surface-elevated)] text-[var(--ink-primary)] shadow-sm'
                   : 'text-[var(--ink-secondary)]'
@@ -410,7 +391,7 @@ export function StatsSettingsView() {
               <button
                 type="button"
                 onClick={() => rescanSafFolders()}
-                className="flex h-11 w-11 items-center justify-center rounded-full bg-[var(--surface-sunken)] text-[var(--ink-secondary)]"
+                className="flex h-10 w-10 items-center justify-center rounded-full bg-[var(--surface-sunken)] text-[var(--ink-secondary)]"
                 aria-label="Rescan local folders"
               >
                 <RefreshCw className="h-4 w-4 shrink-0" />
@@ -419,7 +400,7 @@ export function StatsSettingsView() {
             <button
               type="button"
               onClick={() => (isAndroidNative() ? pickAndScanSafFolder() : showToast('Open Library tab to import audio files on web'))}
-              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full bg-[var(--accent)] px-3.5 text-[12px] font-semibold text-[var(--accent-ink)]"
+              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-full bg-[var(--accent)] px-3.5 text-[12px] font-semibold text-[var(--accent-ink)]"
             >
               <FolderPlus className="h-4 w-4 shrink-0" /> Add
             </button>
@@ -449,7 +430,7 @@ export function StatsSettingsView() {
                 role="tab"
                 aria-selected={cacheCapGb === gb}
                 onClick={() => setStoragePrefs({ cacheCapGb: gb })}
-                className={`font-mono-num min-h-[44px] min-w-[44px] rounded-full px-3 text-[11px] font-semibold ${
+                className={`font-mono-num min-h-[40px] min-w-[44px] rounded-full px-3 text-[11px] font-semibold ${
                   cacheCapGb === gb
                     ? 'bg-[var(--accent)] text-[var(--accent-ink)]'
                     : 'bg-[var(--surface-sunken)] text-[var(--ink-secondary)]'
@@ -599,7 +580,7 @@ export function StatsSettingsView() {
                   setSyncingNow(false);
                 }
               }}
-              className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-full bg-[var(--accent-soft)] px-3 text-[12px] font-semibold text-[var(--accent)] disabled:opacity-40"
+              className="inline-flex min-h-[40px] flex-1 items-center justify-center gap-1.5 rounded-full bg-[var(--accent-soft)] px-3 text-[12px] font-semibold text-[var(--accent)] disabled:opacity-40"
             >
               <RefreshCw className={`h-3.5 w-3.5 shrink-0 ${syncingNow ? 'animate-spin' : ''}`} />
               {syncingNow ? 'Syncing…' : 'Sync Now'}
@@ -609,14 +590,14 @@ export function StatsSettingsView() {
                 <button
                   type="button"
                   onClick={() => setConfirmDisconnect(false)}
-                  className="min-h-[44px] rounded-full bg-[var(--surface-sunken)] px-3 text-[12px] font-semibold text-[var(--ink-primary)]"
+                  className="min-h-[40px] rounded-full bg-[var(--surface-sunken)] px-3 text-[12px] font-semibold text-[var(--ink-primary)]"
                 >
                   Cancel
                 </button>
                 <button
                   type="button"
                   onClick={handleDisconnect}
-                  className="min-h-[44px] rounded-full bg-[var(--danger)] px-3 text-[12px] font-semibold text-[var(--danger-ink)]"
+                  className="min-h-[40px] rounded-full bg-[var(--danger)] px-3 text-[12px] font-semibold text-[var(--danger-ink)]"
                 >
                   Confirm Disconnect
                 </button>
@@ -625,7 +606,7 @@ export function StatsSettingsView() {
               <button
                 type="button"
                 onClick={() => setConfirmDisconnect(true)}
-                className="min-h-[44px] rounded-full bg-[var(--danger-soft)] px-3.5 text-[12px] font-semibold text-[var(--danger)]"
+                className="min-h-[40px] rounded-full bg-[var(--danger-soft)] px-3.5 text-[12px] font-semibold text-[var(--danger)]"
               >
                 Disconnect
               </button>

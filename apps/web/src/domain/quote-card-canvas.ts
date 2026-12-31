@@ -120,7 +120,7 @@ export async function renderQuoteCardPng(opts: QuoteCardOptions): Promise<Blob> 
   // Auto-shrink until quote fits comfortably inside bounds with zero top/bottom clipping
   while (true) {
     ctx.font = `500 ${fontSize}px "Newsreader Variable", "Noto Serif Devanagari", Georgia, serif`;
-    lineHeight = Math.round(fontSize * 1.48);
+    lineHeight = Math.round(fontSize * 1.36);
     lines = wrapLines(ctx, quoteText, maxW);
     if (lines.length * lineHeight <= availH || fontSize <= 26) break;
     fontSize -= 4;

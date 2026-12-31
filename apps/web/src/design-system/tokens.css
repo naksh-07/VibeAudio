@@ -57,12 +57,8 @@
 
   --android-safe-top: 0px;
   --android-safe-bottom: 0px;
-  --android-safe-left: 0px;
-  --android-safe-right: 0px;
   --safe-top: max(env(safe-area-inset-top, 0px), var(--android-safe-top));
   --safe-bottom: max(env(safe-area-inset-bottom, 0px), var(--android-safe-bottom));
-  --safe-left: max(env(safe-area-inset-left, 0px), var(--android-safe-left));
-  --safe-right: max(env(safe-area-inset-right, 0px), var(--android-safe-right));
 }
 
 [data-theme='dark'] {

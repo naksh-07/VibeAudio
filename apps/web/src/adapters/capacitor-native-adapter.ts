@@ -77,7 +77,6 @@ interface Media3PluginInterface {
   setFastSyncPolling(opts: { enabled: boolean }): Promise<void>;
   previewSeek(opts: { deltaMs: number }): Promise<void>;
   setKeepScreenOn(opts: { enabled: boolean }): Promise<void>;
-  setSystemBarsTheme(opts: { isLight: boolean }): Promise<void>;
   setSleepTimer(opts: { minutes: number; endOfChapter: boolean }): Promise<void>;
   extendSleepTimer(opts: { extraMinutes: number }): Promise<void>;
   cancelSleepTimer(): Promise<void>;
@@ -430,10 +429,6 @@ export class NativeMedia3AudioEngine implements AudioEngineAdapter {
 
   async setKeepScreenOn(enabled: boolean) {
     await Media3Audio.setKeepScreenOn({ enabled }).catch(() => {});
-  }
-
-  async setSystemBarsTheme(isLight: boolean) {
-    await Media3Audio.setSystemBarsTheme({ isLight }).catch(() => {});
   }
 
   async syncLibrarySnapshot(books: Array<{ bookId: string; title: string; author: string; status: string; cover: string; url: string; chapterName: string }>) {

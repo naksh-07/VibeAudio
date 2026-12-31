@@ -107,8 +107,8 @@ export function usePlayerChoreography({
     stageState,
     hudAwake,
     isDimmed,
-    secondaryOpacity: isDimmed ? 0.58 : 1,
-    dockOpacity: isDimmed ? 0.72 : 1,
+    secondaryOpacity: isDimmed ? 0.45 : 1,
+    dockOpacity: isDimmed ? 0.5 : 1,
     wakeHud,
     onFocusCapture,
     onBlurCapture

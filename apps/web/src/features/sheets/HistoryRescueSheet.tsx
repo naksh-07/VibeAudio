@@ -63,7 +63,7 @@ export function HistoryRescueSheet() {
                   closeSheet();
                 }
               }}
-              className="h-11 shrink-0 rounded-full bg-[var(--accent)] px-3.5 text-[12px] font-semibold text-[var(--accent-ink)] disabled:opacity-40"
+              className="h-10 shrink-0 rounded-full bg-[var(--accent)] px-3.5 text-[12px] font-semibold text-[var(--accent-ink)] disabled:opacity-40"
             >
               {book ? 'Jump' : 'Removed'}
             </button>

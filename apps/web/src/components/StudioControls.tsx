@@ -108,7 +108,7 @@ export function StudioEqualizer({
           <button
             type="button"
             onClick={onSavePreset}
-            className="min-h-[44px] shrink-0 rounded-full bg-[var(--accent-soft)] px-3.5 py-1 text-[11px] font-bold text-[var(--accent)]"
+            className="min-h-[40px] shrink-0 rounded-full bg-[var(--accent-soft)] px-3.5 py-1 text-[11px] font-bold text-[var(--accent)]"
           >
             + Save Current
           </button>
@@ -129,7 +129,7 @@ export function StudioEqualizer({
                   Haptics.impact({ style: ImpactStyle.Light }).catch(() => {});
                   onSelectPreset(p.id);
                 }}
-                className={`min-h-[44px] shrink-0 rounded-full px-3.5 text-[12px] font-semibold transition ${
+                className={`min-h-[40px] shrink-0 rounded-full px-3.5 text-[12px] font-semibold transition ${
                   active
                     ? 'bg-[var(--accent)] text-[var(--accent-ink)] shadow-[0_4px_12px_var(--accent-glow)]'
                     : 'bg-[var(--surface-sunken)] text-[var(--ink-secondary)]'
@@ -364,7 +364,7 @@ export function SpeedRuler({
           <button
             type="button"
             onClick={onSwap}
-            className="font-mono-num inline-flex min-h-[44px] shrink-0 items-center gap-1 rounded-full bg-[var(--accent-soft)] px-3 text-[11.5px] font-bold text-[var(--accent)]"
+            className="font-mono-num inline-flex min-h-[40px] shrink-0 items-center gap-1 rounded-full bg-[var(--accent-soft)] px-3 text-[11.5px] font-bold text-[var(--accent)]"
           >
             <ArrowLeftRight className="h-3.5 w-3.5 shrink-0" /> {savedAltSpeed.toFixed(2).replace(/\.?0+$/, '')}×
           </button>
@@ -375,7 +375,7 @@ export function SpeedRuler({
         <button
           type="button"
           onClick={() => onChange(Math.max(0.5, Number((speed - 0.05).toFixed(2))))}
-          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[var(--surface-sunken)] text-[var(--ink-primary)]"
+          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[var(--surface-sunken)] text-[var(--ink-primary)]"
           aria-label="Decrease speed"
         >
           <Minus className="h-4 w-4 shrink-0" />
@@ -411,7 +411,7 @@ export function SpeedRuler({
         <button
           type="button"
           onClick={() => onChange(Math.min(3.0, Number((speed + 0.05).toFixed(2))))}
-          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[var(--surface-sunken)] text-[var(--ink-primary)]"
+          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[var(--surface-sunken)] text-[var(--ink-primary)]"
           aria-label="Increase speed"
         >
           <Plus className="h-4 w-4 shrink-0" />
@@ -430,7 +430,7 @@ export function SpeedRuler({
                 Haptics.impact({ style: ImpactStyle.Light }).catch(() => {});
                 onChange(p);
               }}
-              className={`font-mono-num min-h-[44px] rounded-full px-0.5 text-[11px] font-semibold transition ${
+              className={`font-mono-num min-h-[40px] rounded-full px-1 text-[11px] font-semibold transition ${
                 active
                   ? 'bg-[var(--accent)] text-[var(--accent-ink)]'
                   : 'bg-[var(--surface-sunken)] text-[var(--ink-secondary)]'

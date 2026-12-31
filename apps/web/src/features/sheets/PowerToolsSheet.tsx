@@ -127,7 +127,7 @@ export function PowerToolsSheet({ mode }: { mode: 'opus' | 'integrations' | 'bac
   const [opusRunning, setOpusRunning] = useState(false);
   const [opusProg, setOpusProg] = useState<OpusProgressEvent | null>(null);
   const [taskerHasToken, setTaskerHasToken] = useState(false);
-  const [taskerRequireAll, setTaskerRequireAll] = useState(true);
+  const [taskerRequireAll, setTaskerRequireAll] = useState(false);
   const [taskerTokenInput, setTaskerTokenInput] = useState('');
 
   useEffect(() => {
@@ -244,7 +244,7 @@ export function PowerToolsSheet({ mode }: { mode: 'opus' | 'integrations' | 'bac
               const p = await pickSafDir();
               if (p?.uri) setOpusFolderUri(p.uri);
             }}
-            className="flex min-h-[44px] items-center justify-between gap-2 rounded-[14px] bg-[var(--surface-sunken)] px-3.5 text-left"
+            className="flex min-h-[42px] items-center justify-between gap-2 rounded-[14px] bg-[var(--surface-sunken)] px-3.5 text-left"
           >
             <span className="inline-flex min-w-0 items-center gap-2 text-[12.5px] font-medium text-[var(--ink-primary)]">
               <FolderOpen className="h-4 w-4 shrink-0 text-[var(--accent)]" />
@@ -633,7 +633,7 @@ export function PowerToolsSheet({ mode }: { mode: 'opus' | 'integrations' | 'bac
             <button
               type="button"
               onClick={() => setAddingServer((v) => !v)}
-              className="inline-flex min-h-[44px] items-center gap-1 rounded-full bg-[var(--accent-soft)] px-3.5 text-[11.5px] font-semibold text-[var(--accent)]"
+              className="inline-flex min-h-[42px] items-center gap-1 rounded-full bg-[var(--accent-soft)] px-3.5 text-[11.5px] font-semibold text-[var(--accent)]"
             >
               <Plus className="h-3.5 w-3.5" /> Add
             </button>
@@ -731,7 +731,7 @@ export function PowerToolsSheet({ mode }: { mode: 'opus' | 'integrations' | 'bac
                         type="button"
                         disabled={testingId === srv.id}
                         onClick={() => browseServer(srv)}
-                        className="min-h-[44px] shrink-0 rounded-full bg-[var(--surface-elevated)] px-3 text-[11px] font-semibold text-[var(--ink-primary)]"
+                        className="min-h-[34px] shrink-0 rounded-full bg-[var(--surface-elevated)] px-3 text-[11px] font-semibold text-[var(--ink-primary)]"
                       >
                         {testingId === srv.id ? '…' : 'Browse'}
                       </button>
@@ -772,7 +772,7 @@ export function PowerToolsSheet({ mode }: { mode: 'opus' | 'integrations' | 'bac
                               key={lib.id}
                               type="button"
                               onClick={() => loadAbsLibraryItems(srv, lib.id)}
-                              className="min-h-[44px] rounded-full bg-[var(--surface-elevated)] px-3 text-[11px] font-semibold text-[var(--ink-primary)]"
+                              className="min-h-[30px] rounded-full bg-[var(--surface-elevated)] px-2.5 text-[11px] font-semibold text-[var(--ink-primary)]"
                             >
                               {lib.name}
                             </button>
@@ -780,7 +780,7 @@ export function PowerToolsSheet({ mode }: { mode: 'opus' | 'integrations' | 'bac
                           <button
                             type="button"
                             onClick={() => pushAbsActiveProgress(srv)}
-                            className="min-h-[44px] rounded-full bg-[var(--accent-soft)] px-3 text-[11px] font-semibold text-[var(--accent)]"
+                            className="min-h-[30px] rounded-full bg-[var(--accent-soft)] px-2.5 text-[11px] font-semibold text-[var(--accent)]"
                           >
                             Push Progress
                           </button>
@@ -832,7 +832,7 @@ export function PowerToolsSheet({ mode }: { mode: 'opus' | 'integrations' | 'bac
                           type="button"
                           disabled={testingId === srv.id}
                           onClick={() => pushWebDavBackup(srv)}
-                          className="h-11 rounded-full bg-[var(--accent)] text-[11.5px] font-semibold text-[var(--accent-ink)] disabled:opacity-40"
+                          className="h-9 rounded-full bg-[var(--accent)] text-[11.5px] font-semibold text-[var(--accent-ink)] disabled:opacity-40"
                         >
                           Push Backup &amp; Bookmarks XML
                         </button>
@@ -882,7 +882,7 @@ export function PowerToolsSheet({ mode }: { mode: 'opus' | 'integrations' | 'bac
                     showToast('Clipboard unavailable');
                   }
                 }}
-                className="flex min-h-[44px] items-center justify-between gap-2 rounded-[12px] bg-[var(--surface-sunken)] px-3 text-left"
+                className="flex min-h-[38px] items-center justify-between gap-2 rounded-[12px] bg-[var(--surface-sunken)] px-3 text-left"
               >
                 <span className="font-mono-num truncate text-[11px] text-[var(--ink-primary)]">{castUrl}</span>
                 <Copy className="h-3.5 w-3.5 shrink-0 text-[var(--ink-tertiary)]" />
@@ -1012,11 +1012,10 @@ export function PowerToolsSheet({ mode }: { mode: 'opus' | 'integrations' | 'bac
               <div className="flex gap-1.5">
                 <input
                   type="password"
-                  aria-label="Tasker security token"
                   value={taskerTokenInput}
                   onChange={(e) => setTaskerTokenInput(e.target.value)}
                   placeholder={taskerHasToken ? 'Enter new token to rotate' : 'Set Tasker token extra'}
-                  className="h-11 min-w-0 flex-1 rounded-full bg-[var(--surface-elevated)] px-3.5 text-[12px] text-[var(--ink-primary)] focus:outline-none"
+                  className="h-9 min-w-0 flex-1 rounded-full bg-[var(--surface-elevated)] px-3 text-[11.5px] text-[var(--ink-primary)] focus:outline-none"
                 />
                 <button
                   type="button"
@@ -1036,7 +1035,7 @@ export function PowerToolsSheet({ mode }: { mode: 'opus' | 'integrations' | 'bac
                       showToast('Could not save Tasker token');
                     }
                   }}
-                  className="h-11 rounded-full bg-[var(--accent)] px-3.5 text-[11.5px] font-semibold text-[var(--accent-ink)]"
+                  className="h-9 rounded-full bg-[var(--accent)] px-3 text-[11px] font-semibold text-[var(--accent-ink)]"
                 >
                   Save
                 </button>
@@ -1059,7 +1058,7 @@ export function PowerToolsSheet({ mode }: { mode: 'opus' | 'integrations' | 'bac
                     showToast('Clipboard unavailable');
                   }
                 }}
-                className="flex min-h-[44px] items-center justify-between rounded-[12px] bg-[var(--surface-sunken)] px-3 py-1.5 text-left"
+                className="flex min-h-[38px] items-center justify-between rounded-[12px] bg-[var(--surface-sunken)] px-3 py-1.5 text-left"
               >
                 <span className="font-mono-num truncate text-[11px] text-[var(--ink-primary)]">{act}</span>
                 <Copy className="ml-2 h-3.5 w-3.5 shrink-0 text-[var(--ink-tertiary)]" />
@@ -1172,7 +1171,7 @@ export function PowerToolsSheet({ mode }: { mode: 'opus' | 'integrations' | 'bac
               const p = await pickSafDir();
               if (p?.uri) setUsbSrcUri(p.uri);
             }}
-            className="flex min-h-[44px] items-center justify-between rounded-[12px] bg-[var(--surface-sunken)] px-3 text-[12px]"
+            className="flex min-h-[38px] items-center justify-between rounded-[12px] bg-[var(--surface-sunken)] px-3 text-[12px]"
           >
             <span className="truncate text-[var(--ink-primary)]">
               Source: {safFolders.find((f) => f.uri === usbSrcUri)?.label || (usbSrcUri ? 'Selected folder' : 'Pick library folder')}
@@ -1188,7 +1187,7 @@ export function PowerToolsSheet({ mode }: { mode: 'opus' | 'integrations' | 'bac
                 setUsbDstLabel(p.label || 'Backup Drive');
               }
             }}
-            className="flex min-h-[44px] items-center justify-between rounded-[12px] bg-[var(--surface-sunken)] px-3 text-[12px]"
+            className="flex min-h-[38px] items-center justify-between rounded-[12px] bg-[var(--surface-sunken)] px-3 text-[12px]"
           >
             <span className="truncate text-[var(--ink-primary)]">
               Destination: {usbDstLabel || 'Pick USB / target folder'}
@@ -1238,7 +1237,7 @@ export function PowerToolsSheet({ mode }: { mode: 'opus' | 'integrations' | 'bac
             <button
               type="button"
               onClick={() => vibeToolsAdapter.cancelUsbBackup()}
-              className="h-11 rounded-full bg-[var(--danger-soft)] px-4 text-[12px] font-semibold text-[var(--danger)]"
+              className="h-10 rounded-full bg-[var(--danger-soft)] px-4 text-[12px] font-semibold text-[var(--danger)]"
             >
               Stop
             </button>
@@ -1275,7 +1274,7 @@ export function PowerToolsSheet({ mode }: { mode: 'opus' | 'integrations' | 'bac
             type="button"
             disabled={!currentBook}
             onClick={() => handleExportXml('bookmarks')}
-            className="inline-flex h-11 items-center justify-center gap-1 rounded-full bg-[var(--surface-sunken)] text-[12px] font-semibold text-[var(--ink-primary)] disabled:opacity-40"
+            className="inline-flex h-10 items-center justify-center gap-1 rounded-full bg-[var(--surface-sunken)] text-[12px] font-semibold text-[var(--ink-primary)] disabled:opacity-40"
           >
             <FileDown className="h-3.5 w-3.5 shrink-0" /> Bookmarks XML
           </button>
@@ -1283,7 +1282,7 @@ export function PowerToolsSheet({ mode }: { mode: 'opus' | 'integrations' | 'bac
             type="button"
             disabled={!currentBook}
             onClick={() => handleExportXml('characters')}
-            className="inline-flex h-11 items-center justify-center gap-1 rounded-full bg-[var(--surface-sunken)] text-[12px] font-semibold text-[var(--ink-primary)] disabled:opacity-40"
+            className="inline-flex h-10 items-center justify-center gap-1 rounded-full bg-[var(--surface-sunken)] text-[12px] font-semibold text-[var(--ink-primary)] disabled:opacity-40"
           >
             <FileDown className="h-3.5 w-3.5 shrink-0" /> Characters XML
           </button>
@@ -1292,7 +1291,7 @@ export function PowerToolsSheet({ mode }: { mode: 'opus' | 'integrations' | 'bac
           type="button"
           disabled={!currentBook}
           onClick={() => xmlRef.current?.click()}
-          className="inline-flex h-11 items-center justify-center gap-1.5 rounded-full bg-[var(--accent-soft)] text-[12px] font-semibold text-[var(--accent)] disabled:opacity-40"
+          className="inline-flex h-10 items-center justify-center gap-1.5 rounded-full bg-[var(--accent-soft)] text-[12px] font-semibold text-[var(--accent)] disabled:opacity-40"
         >
           <Upload className="h-3.5 w-3.5 shrink-0" /> Import *.sabp.xml
         </button>
