@@ -77,6 +77,17 @@ object SafeUriResolver {
         }
     }
 
+    private fun isNormalizedDocId(id: String): Boolean {
+        if (id.isEmpty() || id.contains('\u0000') || id.contains('\\')) return false
+        val colonParts = id.split(':')
+        for (part in colonParts) {
+            for (seg in part.split('/')) {
+                if (seg == "." || seg == "..") return false
+            }
+        }
+        return true
+    }
+
     /** Returns true iff `docUri` belongs to one of the app's persisted SAF tree URI grants. */
     fun isUnderPersistedSafTree(context: Context, docUri: Uri, requireWrite: Boolean = false): Boolean {
         val docId = try {
@@ -84,6 +95,7 @@ object SafeUriResolver {
         } catch (_: Throwable) {
             return false
         }
+        if (!isNormalizedDocId(docId)) return false
         val authority = docUri.authority ?: return false
         return context.contentResolver.persistedUriPermissions.any { perm ->
             if (requireWrite && !perm.isWritePermission) return@any false
@@ -94,6 +106,7 @@ object SafeUriResolver {
             } catch (_: Throwable) {
                 return@any false
             }
+            if (!isNormalizedDocId(treeId)) return@any false
             val prefix = if (treeId.endsWith(":")) treeId else "$treeId/"
             docId == treeId || docId.startsWith(prefix)
         }
@@ -112,6 +125,7 @@ object SafeUriResolver {
         } catch (_: Throwable) {
             return srcTreeUri == dstTreeUri
         }
+        if (!isNormalizedDocId(srcId) || !isNormalizedDocId(dstId)) return true
         val prefix = if (srcId.endsWith(":")) srcId else "$srcId/"
         return dstId == srcId || dstId.startsWith(prefix)
     }

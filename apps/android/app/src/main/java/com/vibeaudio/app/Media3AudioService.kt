@@ -787,12 +787,14 @@ class Media3AudioService : MediaLibraryService() {
         val action = intent?.action
         val isTaskerAction = action != null && action.startsWith("com.vibeaudio.app.ACTION_")
         if (isTaskerAction && intent != null && !isAuthorizedServiceAction(intent, action!!)) {
-            if (player?.isPlaying != true) {
-                try {
-                    ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
-                } catch (_: Throwable) {}
-                isForegroundStarted = false
-                stopSelf(startId)
+            val sleepArmed = getSharedPreferences("vibeaudio_sleep", MODE_PRIVATE).getBoolean("active", false)
+            if (isForegroundStarted && !sleepArmed && player?.isPlaying != true && player?.playWhenReady != true) {
+                if (stopSelfResult(startId)) {
+                    try {
+                        ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+                    } catch (_: Throwable) {}
+                    isForegroundStarted = false
+                }
             }
             return START_NOT_STICKY
         }

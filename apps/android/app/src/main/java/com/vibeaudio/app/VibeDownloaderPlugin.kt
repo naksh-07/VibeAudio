@@ -162,10 +162,17 @@ class VibeDownloaderPlugin : Plugin() {
         val bookId = call.getString("bookId") ?: return call.reject("Missing bookId")
         val chapterIndex = call.optIntSafe("chapterIndex", 0)
         val url = call.getString("url") ?: return call.reject("Missing url")
-        val requestedName = call.getString("fileName") ?: "${bookId}_${chapterIndex}.mp3"
+        val rawRequested = call.getString("fileName") ?: "${bookId}_${chapterIndex}.mp3"
+        val normalizedName = if (CHAPTER_SUFFIX_REGEX.containsMatchIn(rawRequested)) {
+            rawRequested
+        } else {
+            val dot = rawRequested.lastIndexOf('.')
+            if (dot > 0) "${rawRequested.substring(0, dot)}_${chapterIndex}${rawRequested.substring(dot)}"
+            else "${rawRequested}_${chapterIndex}.mp3"
+        }
 
         val dir = resolveSafeBookDir(bookId) ?: return call.reject("Invalid bookId")
-        val targetFile = resolveSafeFile(dir, requestedName) ?: return call.reject("Invalid fileName")
+        val targetFile = resolveSafeFile(dir, normalizedName) ?: return call.reject("Invalid fileName")
         val partFile = File(dir, "${targetFile.name}.part")
         val metaFile = File(dir, "${targetFile.name}.etag")
         val dlKey = "${dir.name}:$chapterIndex"

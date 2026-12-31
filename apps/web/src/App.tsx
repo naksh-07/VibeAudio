@@ -176,7 +176,7 @@ export function App() {
 
   const hasOverlay = playerOpen || Boolean(activeSheet) || driveModeOpen || readerOpen;
   const needFastSync = (playerOpen && subtitleOverlayOpen) || readerOpen;
-  const hiddenForHomeHero = activeTab === 'listen' && !isPlaying && !scrolledPastHero;
+  const hiddenForHomeHero = activeTab === 'listen' && !scrolledPastHero;
   const isDismissed = Boolean(trackKey && dismissedTrackKey === trackKey);
   const miniDockVisible = Boolean(currentBook) && !isDismissed && !hiddenForHomeHero && !scrollCollapsed;
   const fallback = <div className="min-h-[24vh]" aria-busy="true" />;

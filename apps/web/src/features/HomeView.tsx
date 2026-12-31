@@ -117,13 +117,21 @@ export function HomeView() {
       className="relative z-10 mx-auto flex w-full max-w-[520px] flex-col gap-5"
       style={{ paddingBottom: 'calc(196px + var(--safe-bottom))' }}
     >
-      <section className="relative overflow-hidden px-5 pt-4 pb-4" style={{ paddingTop: 'calc(16px + var(--safe-top))' }}>
+      {/* Full-bleed feathered Aurora extending behind Hero and dissolving invisibly into canvas (zero hard seam!) */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-x-0 top-0 z-0 h-[440px]"
+      >
         <AuroraBackdrop
           coverUrl={heroBook?.cover}
           theme={resolvedTheme === 'light' ? 'light' : 'dark'}
           paused={!isPlaying}
-          className={resolvedTheme === 'amoled' ? 'opacity-25' : 'opacity-75'}
+          fadeBottom
+          className={resolvedTheme === 'amoled' ? 'opacity-60' : resolvedTheme === 'light' ? 'opacity-85' : 'opacity-80'}
         />
+      </div>
+
+      <section className="relative z-10 px-5 pt-4 pb-4" style={{ paddingTop: 'calc(16px + var(--safe-top))' }}>
 
         <header className="relative z-10 flex items-end justify-between">
           <div>

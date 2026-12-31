@@ -75,7 +75,7 @@ class UsbBackupWorker(private val context: Context) {
             for (child in srcChildren) {
                 if (cancelled.get()) return
                 val name = child.name ?: continue
-                if (name == "VibeAudioBackup" || name.endsWith(".va_part") || name.endsWith(".va_old")) continue
+                if (name == "VibeAudioBackup" || name.endsWith(".va_part") || name.endsWith(".va_old") || name.endsWith(".va_bak")) continue
 
                 if (child.isDirectory) {
                     val existingSub = dstIndex[name]?.takeIf { it.isDirectory }
@@ -171,6 +171,7 @@ class UsbBackupWorker(private val context: Context) {
                             } else {
                                 // Keep intact .va_part on failure; only delete after a verified write
                                 var fallbackCopyOk = false
+                                var restoreOk = false
                                 dst.findFile("$name.va_bak")?.delete()
                                 val origBackup = dst.createFile("application/octet-stream", "$name.va_bak")
                                     ?: throw IllegalStateException("Cannot create rollback backup for $name")
@@ -184,28 +185,37 @@ class UsbBackupWorker(private val context: Context) {
                                     if (existing.length() > 0L && bakBytes != existing.length()) {
                                         throw IllegalStateException("Incomplete rollback backup for $name")
                                     }
-                                    context.contentResolver.openInputStream(doc.uri)?.use { input ->
-                                        context.contentResolver.openOutputStream(existing.uri, "rwt")?.use { out ->
-                                            verified = input.copyTo(out)
-                                            out.flush()
-                                        } ?: throw IllegalStateException("Cannot overwrite existing backup for $name")
-                                    } ?: throw IllegalStateException("Cannot reopen temp backup stream")
-                                    if (verified != fileBytes) {
-                                        runCatching {
+                                    try {
+                                        context.contentResolver.openInputStream(doc.uri)?.use { input ->
+                                            context.contentResolver.openOutputStream(existing.uri, "rwt")?.use { out ->
+                                                verified = input.copyTo(out)
+                                                out.flush()
+                                            } ?: throw IllegalStateException("Cannot overwrite existing backup for $name")
+                                        } ?: throw IllegalStateException("Cannot reopen temp backup stream")
+                                        if (verified != fileBytes) {
+                                            throw IllegalStateException("Overwrite backup size mismatch for $name")
+                                        }
+                                        fallbackCopyOk = true
+                                    } catch (copyErr: Throwable) {
+                                        restoreOk = runCatching {
+                                            var restoredBytes = 0L
                                             context.contentResolver.openInputStream(origBackup.uri)?.use { input ->
                                                 context.contentResolver.openOutputStream(existing.uri, "rwt")?.use { out ->
-                                                    input.copyTo(out); out.flush()
-                                                }
-                                            }
-                                        }
-                                        throw IllegalStateException("Overwrite backup size mismatch for $name")
+                                                    restoredBytes = input.copyTo(out)
+                                                    out.flush()
+                                                } ?: throw IllegalStateException("Cannot open restore stream")
+                                            } ?: throw IllegalStateException("Cannot open rollback backup")
+                                            bakBytes == 0L || restoredBytes == bakBytes
+                                        }.getOrDefault(false)
+                                        throw copyErr
                                     }
-                                    fallbackCopyOk = true
                                 } finally {
                                     if (fallbackCopyOk) {
                                         runCatching { doc.delete() }
                                     }
-                                    runCatching { origBackup.delete() }
+                                    if (fallbackCopyOk || restoreOk) {
+                                        runCatching { origBackup.delete() }
+                                    }
                                 }
                             }
                         }

@@ -63,6 +63,11 @@ export function LiveCaptionBand({
   const nextCue = activeIdx >= 0 && activeIdx + 1 < cues.length ? cues[activeIdx + 1] : null;
   const beforeFirstCue = cues.length > 0 && syncPosMs < cues[0].startMs;
   const pastLastCue = cues.length > 0 && syncPosMs > cues[cues.length - 1].endMs;
+  const isAutoExtending =
+    autoCcPhase === 'checking' ||
+    autoCcPhase === 'downloading_audio' ||
+    autoCcPhase === 'downloading_model' ||
+    autoCcPhase === 'generating';
   const formattedOffset =
     syncNudgeMs === 0
       ? 'Sync'
@@ -263,19 +268,42 @@ export function LiveCaptionBand({
                 >
                   {activeCue
                     ? activeCue.text
-                    : isPlaying
-                      ? pastLastCue
-                        ? `End of captions (${cues.length} cues) · Tap to generate more`
-                        : beforeFirstCue
+                    : pastLastCue
+                      ? isAutoExtending
+                        ? autoCcPhase === 'downloading_model' && autoCcDownloadPct > 0
+                          ? `Downloading speech model… ${Math.round(autoCcDownloadPct)}%`
+                          : 'Extending captions…'
+                        : `End of captions (${cues.length} cues)`
+                      : isPlaying
+                        ? beforeFirstCue
                           ? 'Captions start shortly…'
                           : 'Listening between cues…'
-                      : pastLastCue
-                        ? `End of generated captions (${cues.length} cues)`
                         : beforeFirstCue
                           ? 'Ready — press Play for captions'
                           : 'Paused between captions'}
                 </motion.p>
               </AnimatePresence>
+              {pastLastCue && !isAutoExtending && onRetryAutoCc && (
+                <button
+                  type="button"
+                  onPointerDown={(e) => e.stopPropagation()}
+                  onPointerUp={(e) => e.stopPropagation()}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onRetryAutoCc();
+                  }}
+                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full bg-[var(--accent-soft)] px-4 text-[12.5px] font-semibold text-[var(--accent)] transition active:scale-95"
+                >
+                  <Sparkles className="h-3.5 w-3.5 shrink-0" />
+                  Generate more
+                </button>
+              )}
+              {pastLastCue && isAutoExtending && (
+                <span className="inline-flex items-center gap-1.5 text-[12px] font-medium text-[var(--ink-secondary)]">
+                  <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-[var(--accent)]" />
+                  {autoCcMessage || 'Auto-captions running ahead…'}
+                </span>
+              )}
               <p
                 aria-hidden={!nextCue || undefined}
                 className="font-display line-clamp-2 w-full shrink-0 text-[14px] leading-[1.45] text-[var(--ink-tertiary)]/55"
@@ -336,10 +364,10 @@ export function LiveCaptionBand({
                 className="-my-1 inline-flex min-h-[44px] items-center justify-center px-2 transition active:scale-95"
               >
                 <span
-                  className={`font-mono-num inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-[11px] leading-none font-semibold backdrop-blur-md ${
+                  className={`font-mono-num inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-[11px] leading-none font-semibold ${
                     syncNudgeMs !== 0
-                      ? 'border-[var(--accent)]/30 bg-[var(--accent-soft)] text-[var(--accent)]'
-                      : 'border-[var(--hairline)] bg-[color-mix(in_srgb,var(--surface-elevated)_52%,transparent)] text-[var(--ink-secondary)]'
+                      ? 'border-[var(--accent)]/35 bg-[var(--accent-soft)] text-[var(--accent)]'
+                      : 'border-[var(--hairline)] bg-[var(--surface-elevated)] text-[var(--ink-secondary)]'
                   }`}
                 >
                   <SlidersHorizontal className="h-3 w-3 shrink-0" />

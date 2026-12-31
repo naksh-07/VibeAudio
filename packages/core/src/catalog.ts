@@ -52,7 +52,7 @@ export function encodeSafeUrl(rawUrl: string | undefined | null): string {
     }
     return '';
   } catch {
-    return trimmed.replace(/ /g, '%20');
+    return trimmed.startsWith('/') ? trimmed.replace(/ /g, '%20') : '';
   }
 }
 

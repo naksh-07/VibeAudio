@@ -209,10 +209,15 @@ async function readJsonLimited(c: {
   }
 }
 
-async function runBatchChunked(db: D1Database, stmts: D1PreparedStatement[]): Promise<void> {
+async function runBatchChunked(db: D1Database, stmts: D1PreparedStatement[]): Promise<number> {
+  let applied = 0;
   for (let i = 0; i < stmts.length; i += MAX_BATCH_STMTS) {
-    await db.batch(stmts.slice(i, i + MAX_BATCH_STMTS));
+    const res = await db.batch(stmts.slice(i, i + MAX_BATCH_STMTS));
+    for (const r of res) {
+      if (typeof r?.meta?.changes === 'number') applied += r.meta.changes;
+    }
   }
+  return applied;
 }
 
 /** Constant-time byte comparison to prevent timing side-channels on passkey checks. */
@@ -588,10 +593,11 @@ app.put('/v1/annotations/:bookId', async (c) => {
     return c.json({ error: 'Invalid payload', issues: parsed.error.issues }, 400);
   }
 
-  const stmts: D1PreparedStatement[] = [];
+  const bmStmts: D1PreparedStatement[] = [];
+  const chStmts: D1PreparedStatement[] = [];
   for (const b of parsed.data.bookmarks) {
     const bmUpdatedAt = maxIsoTimestamp(b.updatedAt, b.deletedAt, b.createdAt);
-    stmts.push(
+    bmStmts.push(
       c.env.DB.prepare(
         `INSERT INTO bookmarks (id, user_id, book_id, chapter_index, file_name, position_ms, label, note, quote_text, created_at, updated_at, deleted_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -631,7 +637,7 @@ app.put('/v1/annotations/:bookId', async (c) => {
   }
   for (const ch of parsed.data.characters) {
     const chUpdatedAt = maxIsoTimestamp(ch.updatedAt, ch.deletedAt);
-    stmts.push(
+    chStmts.push(
       c.env.DB.prepare(
         `INSERT INTO characters (id, user_id, book_id, name, role_note, first_heard_chapter_index, first_heard_ms, series_tag, updated_at, deleted_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -666,10 +672,11 @@ app.put('/v1/annotations/:bookId', async (c) => {
       )
     );
   }
-  if (stmts.length) {
-    await runBatchChunked(c.env.DB, stmts);
-  }
-  return c.json({ ok: true, savedBookmarks: parsed.data.bookmarks.length, savedCharacters: parsed.data.characters.length });
+  let savedBookmarks = 0;
+  let savedCharacters = 0;
+  if (bmStmts.length) savedBookmarks = await runBatchChunked(c.env.DB, bmStmts);
+  if (chStmts.length) savedCharacters = await runBatchChunked(c.env.DB, chStmts);
+  return c.json({ ok: true, savedBookmarks, savedCharacters });
 });
 
 app.get('/v1/sessions', async (c) => {
@@ -702,7 +709,7 @@ app.put('/v1/sessions', async (c) => {
          saved_by_speed_ms = MAX(listening_sessions.saved_by_speed_ms, excluded.saved_by_speed_ms),
          saved_by_silence_ms = MAX(listening_sessions.saved_by_silence_ms, excluded.saved_by_silence_ms),
          updated_at = excluded.updated_at
-       WHERE listening_sessions.user_id = excluded.user_id AND listening_sessions.updated_at <= excluded.updated_at`
+       WHERE listening_sessions.user_id = excluded.user_id AND listening_sessions.book_id = excluded.book_id AND listening_sessions.updated_at <= excluded.updated_at`
     ).bind(s.id, userId, s.bookId, s.dayIso, s.listenedMs, s.savedBySpeedMs, s.savedBySilenceMs, clampServerTimestamp(s.updatedAt))
   );
   if (stmts.length) await runBatchChunked(c.env.DB, stmts);
@@ -726,7 +733,7 @@ app.get('/v1/backup', async (c) => {
       `SELECT id, book_id AS bookId, chapter_index AS chapterIndex, file_name AS fileName,
               position_ms AS positionMs, label, note, quote_text AS quoteText,
               created_at AS createdAt, updated_at AS updatedAt, deleted_at AS deletedAt
-       FROM bookmarks WHERE user_id = ? ORDER BY created_at DESC LIMIT ${limitPlusOne}`
+       FROM bookmarks WHERE user_id = ? ORDER BY COALESCE(updated_at, created_at) DESC LIMIT ${limitPlusOne}`
     )
       .bind(userId)
       .all(),
@@ -790,6 +797,8 @@ function isAllowedAudioMime(rawMime: string | null): boolean {
 }
 
 app.get('/v1/proxy', async (c) => {
+  const rl = checkRateLimit(`proxy:${clientIp(c)}`, 120, 60_000);
+  if (!rl.ok) return c.json({ error: 'Rate limit exceeded' }, 429, { 'Retry-After': String(rl.retryAfterSec) });
   const targetRaw = c.req.query('url');
   if (!targetRaw) return c.json({ error: 'Missing url parameter' }, 400);
 

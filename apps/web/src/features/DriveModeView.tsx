@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { motion } from 'framer-motion';
 import { computeBookElapsedTotal, formatProgressReadout, formatShortChapterLabel } from '@vibeaudio/core';
 import { Bookmark, Pause, Play, RotateCcw, RotateCw, Undo2, X } from 'lucide-react';
 import { isAndroidNative } from '../adapters/capacitor-native-adapter.ts';
 import { AuroraBackdrop } from '../components/AuroraBackdrop.tsx';
+import { extractCoverAccent, type CoverAccentTheme } from '../domain/cover-palette.ts';
 import { useDialogFocusTrap } from '../hooks/useDialogFocusTrap.ts';
 import { useVibeStore } from '../stores/useVibeStore.ts';
 
@@ -26,9 +27,22 @@ export function DriveModeView() {
   const addBookmark = useVibeStore((s) => s.addBookmark);
   const undoLastJump = useVibeStore((s) => s.undoLastJump);
   const [webWakeActive, setWebWakeActive] = useState(false);
+  const [adaptiveAccent, setAdaptiveAccent] = useState<CoverAccentTheme | null>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
   const exitBtnRef = useRef<HTMLButtonElement>(null);
   useDialogFocusTrap(Boolean(currentBook), dialogRef, exitBtnRef);
+
+  const activeCoverUrl = currentBook?.cover || '';
+  useEffect(() => {
+    let alive = true;
+    const targetTheme = resolvedTheme === 'amoled' ? 'amoled' : 'dark';
+    extractCoverAccent(activeCoverUrl, targetTheme).then((theme) => {
+      if (alive) setAdaptiveAccent(theme);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [activeCoverUrl, resolvedTheme]);
 
   // Request Screen Wake Lock on Web/PWA (Android uses FLAG_KEEP_SCREEN_ON natively)
   useEffect(() => {
@@ -120,19 +134,29 @@ export function DriveModeView() {
       exit={{ opacity: 0 }}
       transition={{ duration: 0.2 }}
       className="fixed inset-0 z-[75] flex flex-col justify-between gap-4 overflow-y-auto px-5 text-[#F5EFE6]"
-      style={{
-        backgroundColor: bg,
-        paddingTop: 'calc(16px + var(--safe-top))',
-        paddingBottom: 'calc(20px + var(--safe-bottom))'
-      }}
+      style={
+        {
+          backgroundColor: bg,
+          paddingTop: 'calc(16px + var(--safe-top))',
+          paddingBottom: 'calc(20px + var(--safe-bottom))',
+          '--accent': adaptiveAccent?.accent ?? '#E89B54',
+          '--accent-2': adaptiveAccent?.accent2 ?? '#D9863D',
+          '--accent-ink': adaptiveAccent?.accentInk ?? '#171310',
+          '--accent-soft': adaptiveAccent?.accentSoft ?? 'rgba(232,155,84,0.16)',
+          '--accent-glow': adaptiveAccent?.accentGlow ?? 'rgba(232,155,84,0.34)'
+        } as CSSProperties
+      }
     >
-      {resolvedTheme !== 'amoled' && (
-        <AuroraBackdrop coverUrl={currentBook.cover} theme="dark" paused={!isPlaying} className="opacity-45" />
-      )}
+      <AuroraBackdrop
+        coverUrl={currentBook.cover}
+        theme="dark"
+        paused={!isPlaying}
+        className={resolvedTheme === 'amoled' ? 'opacity-40' : 'opacity-45'}
+      />
 
       <header className="relative z-10 shrink-0 text-center">
-        <p className="inline-flex items-center gap-1.5 text-[11px] font-bold tracking-[0.16em] text-[#E89B54] uppercase">
-          <span className="h-2 w-2 rounded-full bg-[#E89B54]" /> Drive Mode{webWakeActive ? ' · Screen Awake' : ''}
+        <p className="inline-flex items-center gap-1.5 text-[11px] font-bold tracking-[0.16em] text-[var(--accent)] uppercase">
+          <span className="h-2 w-2 rounded-full bg-[var(--accent)]" /> Drive Mode{webWakeActive ? ' · Screen Awake' : ''}
         </p>
         <h1 className="font-display mt-1 line-clamp-2 px-2 py-0.5 text-[clamp(20px,5.2vw,25px)] leading-[1.35] font-semibold">{currentBook.title}</h1>
         <button
@@ -148,7 +172,7 @@ export function DriveModeView() {
         <button
           type="button"
           onClick={() => togglePlayPause()}
-          className="flex h-[clamp(98px,18vh,136px)] w-[clamp(98px,18vh,136px)] items-center justify-center rounded-full bg-[#E89B54] text-[#171310] shadow-[0_18px_48px_rgba(232,155,84,0.34)] transition active:scale-92"
+          className="flex h-[clamp(98px,18vh,136px)] w-[clamp(98px,18vh,136px)] items-center justify-center rounded-full bg-[var(--accent)] text-[var(--accent-ink)] shadow-[0_18px_48px_var(--accent-glow)] transition active:scale-92"
           aria-label={isPlaying ? 'Pause' : 'Play'}
         >
           {isPlaying ? <Pause className="h-12 w-12 shrink-0 fill-current" /> : <Play className="ml-1.5 h-12 w-12 shrink-0 fill-current" />}
@@ -160,7 +184,7 @@ export function DriveModeView() {
             onClick={() => skipBy(-effects.skipBackSec)}
             className="flex h-[clamp(80px,14vh,112px)] flex-col items-center justify-center gap-1 rounded-[24px] border border-white/12 bg-[#1C1917] active:scale-95"
           >
-            <RotateCcw className="h-8 w-8 shrink-0 text-[#E89B54]" />
+            <RotateCcw className="h-8 w-8 shrink-0 text-[var(--accent)]" />
             <span className="font-mono-num text-[17px] font-semibold">-{effects.skipBackSec}s</span>
           </button>
           <button
@@ -168,7 +192,7 @@ export function DriveModeView() {
             onClick={() => skipBy(effects.skipForwardSec)}
             className="flex h-[clamp(80px,14vh,112px)] flex-col items-center justify-center gap-1 rounded-[24px] border border-white/12 bg-[#1C1917] active:scale-95"
           >
-            <RotateCw className="h-8 w-8 shrink-0 text-[#E89B54]" />
+            <RotateCw className="h-8 w-8 shrink-0 text-[var(--accent)]" />
             <span className="font-mono-num text-[17px] font-semibold">+{effects.skipForwardSec}s</span>
           </button>
         </div>
@@ -179,7 +203,7 @@ export function DriveModeView() {
             onClick={() => addBookmark('Drive mark')}
             className="flex h-[clamp(54px,8vh,68px)] items-center justify-center gap-2 rounded-[20px] border border-white/12 bg-[#1C1917] text-[15px] font-semibold active:scale-95"
           >
-            <Bookmark className="h-5 w-5 shrink-0 text-[#E89B54]" /> Bookmark
+            <Bookmark className="h-5 w-5 shrink-0 text-[var(--accent)]" /> Bookmark
           </button>
           <button
             type="button"

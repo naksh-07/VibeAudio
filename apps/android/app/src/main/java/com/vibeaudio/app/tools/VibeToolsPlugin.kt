@@ -88,13 +88,27 @@ class VibeToolsPlugin : Plugin() {
                 val estLen = runCatching {
                     context.contentResolver.openAssetFileDescriptor(uri, "r")?.use { it.length } ?: 0L
                 }.getOrDefault(0L)
+                if (estLen > MAX_CLIP_COPY_BYTES) return null
                 if (estLen > 0L && !hasFreeSpace(dir, estLen + 8L * 1024 * 1024)) return null
                 val tmp = File(dir, "in_${UUID.randomUUID()}.audio")
                 val copied = try {
+                    var totalCopied = 0L
                     context.contentResolver.openInputStream(uri)?.use { input ->
-                        tmp.outputStream().use { out -> input.copyTo(out) }
+                        tmp.outputStream().use { out ->
+                            val buf = ByteArray(64 * 1024)
+                            while (true) {
+                                val read = input.read(buf)
+                                if (read <= 0) break
+                                totalCopied += read
+                                if (totalCopied > MAX_CLIP_COPY_BYTES) {
+                                    throw IllegalStateException("Source exceeds 1.5 GB safe clip cache limit.")
+                                }
+                                out.write(buf, 0, read)
+                            }
+                            out.flush()
+                        }
                     }
-                    tmp.exists() && tmp.length() > 0L
+                    tmp.exists() && totalCopied > 0L
                 } catch (_: Throwable) {
                     false
                 }
@@ -126,15 +140,6 @@ class VibeToolsPlugin : Plugin() {
                 JSObject().put("ok", false).put("reason", "Download this chapter offline or open a local file to export audio clips.")
             )
         }
-        val estSize = if (lowerUri.startsWith("content://")) {
-            runCatching { context.contentResolver.openAssetFileDescriptor(Uri.parse(fileUri), "r")?.use { it.length } ?: 0L }.getOrDefault(0L)
-        } else 0L
-        if (estSize > MAX_CLIP_COPY_BYTES) {
-            return call.resolve(
-                JSObject().put("ok", false).put("reason", "File exceeds 1.5 GB safe clip cache limit.")
-            )
-        }
-
         scope.launch {
             var tempInput: File? = null
             var outFile: File? = null

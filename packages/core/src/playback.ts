@@ -290,7 +290,9 @@ export function compareProgressFreshness(a: BookProgress, b: BookProgress): numb
   const tb = Date.parse(b.updatedAt || '') || 0;
   if (ta !== tb) return ta - tb;
   if (a.chapterIndex !== b.chapterIndex) return a.chapterIndex - b.chapterIndex;
-  return a.positionMs - b.positionMs;
+  const pa = Number.isFinite(a.positionMs) ? a.positionMs : 0;
+  const pb = Number.isFinite(b.positionMs) ? b.positionMs : 0;
+  return pa - pb;
 }
 
 export function mergeProgress(local: BookProgress, remote: BookProgress): BookProgress {

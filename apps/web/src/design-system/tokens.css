@@ -406,9 +406,6 @@ input[type='search']::-webkit-search-results-decoration {
 .aurora-paused .aurora-blob-1,
 .aurora-paused .aurora-blob-2,
 .aurora-paused .aurora-blob-3,
-[data-theme='amoled'] .aurora-blob-1,
-[data-theme='amoled'] .aurora-blob-2,
-[data-theme='amoled'] .aurora-blob-3,
 [data-blur='off'] .aurora-blob-1,
 [data-blur='off'] .aurora-blob-2,
 [data-blur='off'] .aurora-blob-3 {

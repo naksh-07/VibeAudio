@@ -13,7 +13,10 @@ function parseFlexibleTimeMs(raw: string): number {
   const parts = cleaned.split(':').map((p) => Number(p));
   if (parts.some((n) => !Number.isFinite(n))) return 0;
   let ms = 0;
-  if (parts.length === 3) {
+  if (parts.length === 4) {
+    // HH:MM:SS:FF (assume 30fps or 75fps fallback — clamp frame fraction cleanly)
+    ms = Math.round((parts[0] * 3600 + parts[1] * 60 + parts[2]) * 1000 + Math.min(999, parts[3] * 13));
+  } else if (parts.length === 3) {
     ms = Math.round((parts[0] * 3600 + parts[1] * 60 + parts[2]) * 1000);
   } else if (parts.length === 2) {
     ms = Math.round((parts[0] * 60 + parts[1]) * 1000);
@@ -271,7 +274,7 @@ export function serializeSabpBookmarksXml(bookmarks: BookmarkItem[]): string {
         `        <title>${escapeXml(b.label)}</title>\r\n` +
         `        <description>${escapeXml(b.note || b.quoteText || '')}</description>\r\n` +
         `        <fileName>${escapeXml(b.fileName || `chapter_${b.chapterIndex + 1}`)}</fileName>\r\n` +
-        `        <filePosition>${Math.round(b.positionMs)}</filePosition>\r\n` +
+        `        <filePosition>${Number.isFinite(b.positionMs) ? Math.max(0, Math.round(b.positionMs)) : 0}</filePosition>\r\n` +
         `    </bookmark>`
     )
     .join('\r\n');

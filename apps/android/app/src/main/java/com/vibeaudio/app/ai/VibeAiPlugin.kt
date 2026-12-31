@@ -168,9 +168,13 @@ class VibeAiPlugin : Plugin() {
     fun getCachedSrt(call: PluginCall) {
         val bookId = call.getString("bookId") ?: return call.resolve(JSObject().put("found", false))
         val chIdx = call.optIntSafe("chapterIndex", 0)
-        val file = asrWorker.cacheFile(bookId, chIdx)
-        if (!file.exists()) return call.resolve(JSObject().put("found", false))
-        call.resolve(JSObject().put("found", true).put("srt", file.readText()))
+        scope.launch(Dispatchers.IO) {
+            val file = asrWorker.cacheFile(bookId, chIdx)
+            if (!file.exists()) return@launch call.resolve(JSObject().put("found", false))
+            val text = runCatching { file.readText() }.getOrNull()
+            if (text == null) call.resolve(JSObject().put("found", false))
+            else call.resolve(JSObject().put("found", true).put("srt", text))
+        }
     }
 
     @PluginMethod

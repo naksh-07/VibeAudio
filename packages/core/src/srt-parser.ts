@@ -30,7 +30,7 @@ const ALLOWED_HTML_TAG_RE = /<\/?(?:i|b|u|em|strong|font|s|ruby|rt|v|c)(?:\s+[^>
  */
 export function parseSrt(raw: string, lang?: string): SubtitleCue[] {
   if (!raw) return [];
-  const normalized = raw.replace(/^\uFEFF/, '').replace(/^WEBVTT[^\n]*\n+/i, '').replace(/\r\n?/g, '\n');
+  const normalized = raw.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').replace(/^WEBVTT[^\n]*\n+/i, '');
   const blocks = normalized.split(/\n[ \t]*\n+/);
   const cues: SubtitleCue[] = [];
 

@@ -283,16 +283,19 @@ export function krutiDevToUnicode(raw: string): string {
   // High-frequency whole words before single-pass token replacement
   s = s.replace(/\bgSa\b/g, 'हैं').replace(/\bgS\b/g, 'है').replace(/\bvkSj\b/g, 'और').replace(/\bugha\b/g, 'नहीं');
 
-  // Mark chhoti-i `f` and reph `Z` temporarily (after protecting `Q+Z`)
+  // Mark chhoti-i `f` and reph `Z` temporarily (after protecting `Q+Z`, `bZ`, and `ZZ`)
   s = s.replace(/Q\+Z/g, '\uE003');
+  s = s.replace(/bZ/g, '\uE004');
+  s = s.replace(/ZZ/g, '\uE005');
   s = s.replace(/f/g, '\uE001');
   s = s.replace(/Z/g, '\uE002');
-  s = s.replace(/b\uE002/g, 'ई');
 
   // Single-pass token replacement (eliminates `% -> : -> रू` cascade!)
   s = s.replace(REPLACE_TOKEN_RE, (tok) => REPLACE_MAP.get(tok) ?? tok);
-  // Restore `Q+Z` using decomposed base consonant + nukta so chhoti-i/reph reorder accurately
+  // Restore protected sequences using decomposed forms so chhoti-i/reph reorder accurately
   s = s.replace(/\uE003/g, 'फ\u093C्र');
+  s = s.replace(/\uE004/g, 'ई');
+  s = s.replace(/\uE005/g, 'र्');
   // Normalize halant-before-nukta (e.g. half-consonant `D+` -> `क़्`) before chhoti-i/reph reordering
   s = s.replace(/([कखगजडढफ])\u094D\u093C/g, '$1\u093C\u094D');
 

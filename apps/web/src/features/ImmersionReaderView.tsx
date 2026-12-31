@@ -748,7 +748,7 @@ export default function ImmersionReaderView() {
               <button
                 type="button"
                 onClick={() => syncRef.current?.click()}
-                className="min-h-[40px] rounded-full bg-[var(--surface-sunken)] px-3 text-[11px] font-semibold text-[var(--ink-primary)]"
+                className="min-h-[44px] rounded-full bg-[var(--surface-sunken)] px-3 text-[11px] font-semibold text-[var(--ink-primary)]"
               >
                 + Sync
               </button>
@@ -757,11 +757,11 @@ export default function ImmersionReaderView() {
           <div className="flex items-center justify-between gap-2 text-[11px]">
             <span className="font-semibold text-[var(--ink-secondary)]">Live Sync Nudge</span>
             <div className="flex items-center gap-1.5">
-              <button type="button" onClick={() => setSyncNudgeMs(syncNudgeMs - 250)} className="min-h-[40px] rounded-full bg-[var(--surface-sunken)] px-3 py-1 font-semibold">−0.25s</button>
-              <button type="button" onClick={() => setSyncNudgeMs(0)} className="font-mono-num min-h-[40px] min-w-[46px] text-center font-bold text-[var(--accent)]">
+              <button type="button" onClick={() => setSyncNudgeMs(syncNudgeMs - 250)} className="min-h-[44px] rounded-full bg-[var(--surface-sunken)] px-3 py-1 font-semibold">−0.25s</button>
+              <button type="button" onClick={() => setSyncNudgeMs(0)} className="font-mono-num min-h-[44px] min-w-[46px] text-center font-bold text-[var(--accent)]">
                 {syncNudgeMs === 0 ? '0.0s' : `${syncNudgeMs > 0 ? '+' : ''}${(syncNudgeMs / 1000).toFixed(2).replace(/0$/, '')}s`}
               </button>
-              <button type="button" onClick={() => setSyncNudgeMs(syncNudgeMs + 250)} className="min-h-[40px] rounded-full bg-[var(--surface-sunken)] px-3 py-1 font-semibold">+0.25s</button>
+              <button type="button" onClick={() => setSyncNudgeMs(syncNudgeMs + 250)} className="min-h-[44px] rounded-full bg-[var(--surface-sunken)] px-3 py-1 font-semibold">+0.25s</button>
             </div>
           </div>
           {docs.en && docs.hi && (
@@ -774,7 +774,7 @@ export default function ImmersionReaderView() {
                   setSetting('readerLinkAudioLang', next).catch(() => {});
                   showToast(next ? 'Text & audio language linked' : 'Text language decoupled from audio');
                 }}
-                className={`min-h-[40px] rounded-full px-3 font-semibold ${
+                className={`min-h-[44px] rounded-full px-3 font-semibold ${
                   linkAudioLang
                     ? 'bg-[var(--accent)] text-[var(--accent-ink)]'
                     : 'bg-[var(--surface-sunken)] text-[var(--ink-secondary)]'

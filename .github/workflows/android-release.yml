@@ -7,6 +7,9 @@ on:
       - 'v2.*'
       - 'v4.*'
 
+permissions:
+  contents: read
+
 jobs:
   build-apk:
     runs-on: ubuntu-latest
@@ -33,27 +36,64 @@ jobs:
           npm run build
           npx cap sync android
 
-      - name: Build Android APK (Release if keystore configured, else Debug)
+      - name: Run Android Unit Tests & Lint
+        working-directory: apps/android
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon :app:testDebugUnitTest :app:lintDebug
+
+      - name: Build Android APK (Tag requires release keystore; manual dispatch falls back to Debug)
         working-directory: apps/android
         env:
           KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          VIBEAUDIO_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          VIBEAUDIO_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          VIBEAUDIO_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          GITHUB_REF: ${{ github.ref }}
         run: |
-          chmod +x gradlew
           if [ -n "$KEYSTORE_BASE64" ]; then
             echo "$KEYSTORE_BASE64" | base64 -d > app/release.keystore
-            ./gradlew assembleRelease \
-              -Pandroid.injected.signing.store.file="$(pwd)/app/release.keystore" \
-              -Pandroid.injected.signing.store.password="$KEYSTORE_PASSWORD" \
-              -Pandroid.injected.signing.key.alias="$KEY_ALIAS" \
-              -Pandroid.injected.signing.key.password="$KEY_PASSWORD"
+            chmod 600 app/release.keystore
+            export VIBEAUDIO_KEYSTORE_PATH="$(pwd)/app/release.keystore"
+            ./gradlew --no-daemon assembleRelease
             echo "APK_PATH=apps/android/app/build/outputs/apk/release/app-release.apk" >> "$GITHUB_ENV"
+          elif [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            echo "::error::ANDROID_KEYSTORE_BASE64 secret is required for tag release builds (refusing to publish app-debug.apk)"
+            exit 1
           else
-            ./gradlew assembleDebug
+            ./gradlew --no-daemon assembleDebug
             echo "APK_PATH=apps/android/app/build/outputs/apk/debug/app-debug.apk" >> "$GITHUB_ENV"
           fi
+
+      - name: Verify arm64-v8a ELF 16 KB Page Alignment
+        env:
+          APK_PATH: ${{ env.APK_PATH }}
+        run: |
+          python3 - <<'PY'
+          import os, struct, zipfile
+          apk_path = os.environ["APK_PATH"]
+          assert os.path.isfile(apk_path), f"APK not found: {apk_path}"
+          with zipfile.ZipFile(apk_path) as zf:
+              sos = sorted(n for n in zf.namelist() if n.startswith("lib/arm64-v8a/") and n.endswith(".so"))
+              print(f"Found {len(sos)} arm64-v8a .so files in {os.path.basename(apk_path)}")
+              for so in sos:
+                  data = zf.read(so)
+                  if data[:4] != b"\x7fELF" or data[4] != 2:
+                      continue
+                  e_phoff = struct.unpack_from("<Q", data, 32)[0]
+                  e_phentsize, e_phnum = struct.unpack_from("<HH", data, 54)
+                  for i in range(e_phnum):
+                      off = e_phoff + i * e_phentsize
+                      p_type = struct.unpack_from("<I", data, off)[0]
+                      if p_type == 1:
+                          p_align = struct.unpack_from("<Q", data, off + 48)[0]
+                          assert p_align >= 0x4000, f"{so} PT_LOAD p_align={hex(p_align)} < 0x4000"
+          print("16 KB alignment OK")
+          PY
+
+      - name: Remove Temporary Keystore
+        if: always()
+        run: rm -f apps/android/app/release.keystore
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4

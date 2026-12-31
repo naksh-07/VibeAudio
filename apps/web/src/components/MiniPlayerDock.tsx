@@ -30,8 +30,21 @@ export function MiniPlayerDock({ visible = true, onDismiss }: MiniPlayerDockProp
   const dragResetTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
+    const clearDrag = () => {
+      if (dragResetTimerRef.current !== null) {
+        window.clearTimeout(dragResetTimerRef.current);
+        dragResetTimerRef.current = null;
+      }
+      draggingRef.current = false;
+    };
+    window.addEventListener('pointercancel', clearDrag);
+    window.addEventListener('blur', clearDrag);
+    document.addEventListener('visibilitychange', clearDrag);
     return () => {
-      if (dragResetTimerRef.current !== null) window.clearTimeout(dragResetTimerRef.current);
+      clearDrag();
+      window.removeEventListener('pointercancel', clearDrag);
+      window.removeEventListener('blur', clearDrag);
+      document.removeEventListener('visibilitychange', clearDrag);
     };
   }, []);
 
@@ -39,6 +52,11 @@ export function MiniPlayerDock({ visible = true, onDismiss }: MiniPlayerDockProp
     if (visible) {
       dragX.set(0);
     }
+    if (dragResetTimerRef.current !== null) {
+      window.clearTimeout(dragResetTimerRef.current);
+      dragResetTimerRef.current = null;
+    }
+    draggingRef.current = false;
   }, [visible, dragX]);
 
   const { bookTotalMs, bookElapsedMs } = useMemo(() => {

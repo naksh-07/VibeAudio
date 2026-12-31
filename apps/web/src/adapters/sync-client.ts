@@ -485,7 +485,7 @@ export async function buildPortableBackup(): Promise<BackupPayload> {
   ]);
   const settings: Record<string, unknown> = {};
   for (const row of settingsRows) {
-    if (SENSITIVE_SETTINGS_KEYS.has(row.key)) continue;
+    if (!ALLOWED_BACKUP_SETTINGS_KEYS.has(row.key) || SENSITIVE_SETTINGS_KEYS.has(row.key)) continue;
     settings[row.key] = row.value;
   }
   return {
@@ -736,6 +736,7 @@ export async function restorePortableBackup(
             const validModels = new Set(['whisper-base-en-hi', 'indic-conformer-hi', 'whisper-small-en-hi', 'whisper-hinglish-int8']);
             const validLangs = new Set(['auto', 'hi', 'en']);
             for (const [bid, pref] of Object.entries(value)) {
+              if (bid === '__proto__' || bid === 'constructor' || bid === 'prototype') continue;
               if (!isRecord(pref)) continue;
               const entry: { modelId?: string; lang?: string } = {};
               if (typeof pref.modelId === 'string' && validModels.has(pref.modelId)) entry.modelId = pref.modelId;

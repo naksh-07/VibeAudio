@@ -1,5 +1,8 @@
 name: VibeAudio v2 CI
 
+permissions:
+  contents: read
+
 on:
   push:
     branches: [main, 'feat/**']

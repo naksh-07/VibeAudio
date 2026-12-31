@@ -252,13 +252,12 @@ export function NowPlayingView({ inert = false }: { inert?: boolean }) {
         } as MotionStyle
       }
     >
-      {resolvedTheme !== 'amoled' && (
-        <AuroraBackdrop
-          coverUrl={currentBook.cover}
-          theme={resolvedTheme === 'light' ? 'light' : 'dark'}
-          paused={!isPlaying}
-        />
-      )}
+      <AuroraBackdrop
+        coverUrl={currentBook.cover}
+        theme={resolvedTheme === 'light' ? 'light' : 'dark'}
+        paused={!isPlaying}
+        className={resolvedTheme === 'amoled' ? 'opacity-65' : ''}
+      />
 
       {/* Sibling inert isolation prevents Tab/TalkBack escaping behind open PlayerToolsTray */}
       <div

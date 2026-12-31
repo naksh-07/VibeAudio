@@ -39,7 +39,6 @@ export function LibraryView() {
   const libraryIntent = useVibeStore((s) => s.libraryIntent);
   const consumeLibraryIntent = useVibeStore((s) => s.consumeLibraryIntent);
   const storedSourceTab = useVibeStore((s) => s.librarySourceTab);
-  const librarySourceUserPicked = useVibeStore((s) => s.librarySourceUserPicked);
   const setLibrarySourceTab = useVibeStore((s) => s.setLibrarySourceTab);
 
   // Persist tab selection across unmounts; default to All when On Phone is empty and Cloud has books
@@ -71,26 +70,11 @@ export function LibraryView() {
   }, [libraryIntent, consumeLibraryIntent]);
 
   useEffect(() => {
-    if (librarySourceUserPicked) return;
-    if (localBooks.length === 0 && catalog.length > 0 && sourceTab === 'local') {
-      setSourceTab('all', false);
-    }
-  }, [librarySourceUserPicked, localBooks.length, catalog.length, sourceTab]);
-
-  useEffect(() => {
     if (!menuBook) return;
-    const removeBack = pushBackInterceptor(() => {
+    return pushBackInterceptor(() => {
       setMenuBook(null);
       return true;
     }, 'tab');
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setMenuBook(null);
-    };
-    window.addEventListener('keydown', onKey);
-    return () => {
-      removeBack();
-      window.removeEventListener('keydown', onKey);
-    };
   }, [menuBook]);
 
   const books = useMemo(() => {
@@ -480,7 +464,7 @@ export function LibraryView() {
                 <button
                   type="button"
                   onClick={() => setMenuBook(b)}
-                  className="flex h-10 w-10 items-center justify-center rounded-full text-[var(--ink-secondary)]"
+                  className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-[var(--ink-secondary)]"
                   aria-label={`Options for ${b.title}`}
                 >
                   <MoreVertical className="h-4 w-4" />

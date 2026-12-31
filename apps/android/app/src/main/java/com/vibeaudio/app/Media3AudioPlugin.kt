@@ -394,6 +394,8 @@ class Media3AudioPlugin : Plugin() {
                     )
                 }
 
+                p.stop()
+                p.clearMediaItems()
                 p.setMediaItem(itemBuilder.build(), seekTargetMs)
                 p.prepare()
                 p.playWhenReady = effectiveAutoPlay
