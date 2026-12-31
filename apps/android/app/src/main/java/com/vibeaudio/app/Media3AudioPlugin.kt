@@ -797,6 +797,11 @@ class Media3AudioPlugin : Plugin() {
     }
 
     companion object {
-        @Volatile var instance: Media3AudioPlugin? = null
+        @Volatile private var instanceRef: java.lang.ref.WeakReference<Media3AudioPlugin>? = null
+        var instance: Media3AudioPlugin?
+            get() = instanceRef?.get()
+            set(value) {
+                instanceRef = value?.let { java.lang.ref.WeakReference(it) }
+            }
     }
 }

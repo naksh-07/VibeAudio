@@ -52,6 +52,7 @@ export function App() {
   const activeTab = useVibeStore((s) => s.activeTab);
   const playerOpen = useVibeStore((s) => s.playerOpen);
   const playerTrayOpen = useVibeStore((s) => s.playerTrayOpen);
+  const subtitleOverlayOpen = useVibeStore((s) => s.subtitleOverlayOpen);
   const driveModeOpen = useVibeStore((s) => s.driveModeOpen);
   const readerOpen = useVibeStore((s) => s.readerOpen);
   const activeSheet = useVibeStore((s) => s.activeSheet);
@@ -60,6 +61,7 @@ export function App() {
   const toastAction = useVibeStore((s) => s.toastAction);
   const init = useVibeStore((s) => s.init);
   const showToast = useVibeStore((s) => s.showToast);
+  const setFastSyncPolling = useVibeStore((s) => s.setFastSyncPolling);
   const [initError, setInitError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -127,7 +129,28 @@ export function App() {
   }, []);
 
   const hasOverlay = playerOpen || Boolean(activeSheet) || driveModeOpen || readerOpen;
+  const needFastSync = (playerOpen && subtitleOverlayOpen) || readerOpen;
   const fallback = <div className="min-h-[24vh]" aria-busy="true" />;
+
+  // Centralize fast sync polling so closing ImmersionReaderView never drops NowPlayingView CC back to 1 Hz (N-05)
+  useEffect(() => {
+    setFastSyncPolling(needFastSync);
+  }, [needFastSync, setFastSyncPolling]);
+
+  useEffect(() => {
+    return () => {
+      setFastSyncPolling(false);
+    };
+  }, [setFastSyncPolling]);
+
+  // Blur focused element inside background container before marking it inert (prevents ARIA focus warning)
+  useEffect(() => {
+    if (!hasOverlay) return;
+    const active = document.activeElement as HTMLElement | null;
+    if (active && typeof active.blur === 'function' && active !== document.body) {
+      active.blur();
+    }
+  }, [hasOverlay]);
 
   return (
     <VibeErrorBoundary>
@@ -148,7 +171,7 @@ export function App() {
           )}
 
           {/* Unmount HomeView when hidden so playback ticks never re-render/re-sort off-screen books (REG-14) */}
-          <main className="relative" inert={hasOverlay} aria-hidden={hasOverlay || undefined}>
+          <main className="relative" inert={hasOverlay}>
             {activeTab === 'listen' && <HomeView />}
             {activeTab === 'library' && (
               <Suspense fallback={fallback}>
@@ -180,7 +203,7 @@ export function App() {
           )}
 
           {!playerOpen && !driveModeOpen && !readerOpen && (
-            <div inert={hasOverlay} aria-hidden={hasOverlay || undefined}>
+            <div inert={hasOverlay}>
               <MiniPlayerDock />
               <FloatingTabBar />
             </div>

@@ -3052,11 +3052,13 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
       get().showToast('All candidate files have bookmarks (protected)');
       return 0;
     }
-    const count = await localLib.deleteFinishedFiles(safeUris, includeBookmarked);
+    const delResult = await localLib.deleteFinishedFiles(safeUris, includeBookmarked);
+    const count = delResult.deletedCount;
+    const confirmedUris = delResult.deletedUris;
     if (count > 0 && book) {
-      const deletedSet = new Set(safeUris);
+      const deletedSet = new Set(confirmedUris);
       const remaining = book.chapters
-        .filter((c) => !deletedSet.has(c.url))
+        .filter((c) => !deletedSet.has(c.url) && !(c.sourceUri && deletedSet.has(c.sourceUri)))
         .map((c, idx) => ({ ...c, index: idx }));
       if (remaining.length > 0 && remaining.length < book.chapters.length) {
         const updatedBook: AudiobookItem = { ...book, chapters: remaining, totalChapters: remaining.length };
@@ -3542,10 +3544,30 @@ export const useVibeStore = create<VibeStoreState>((set, get) => ({
             let changed = false;
             for (const rs of remoteSessions) {
               const cur = sessMap.get(rs.id);
-              if (!cur || rs.listenedMs > cur.listenedMs) {
+              if (!cur) {
                 sessMap.set(rs.id, rs);
                 sessWrites.push(rs);
                 changed = true;
+              } else {
+                const listenedMs = Math.max(cur.listenedMs || 0, rs.listenedMs || 0);
+                const savedBySpeedMs = Math.max(cur.savedBySpeedMs || 0, rs.savedBySpeedMs || 0);
+                const savedBySilenceMs = Math.max(cur.savedBySilenceMs || 0, rs.savedBySilenceMs || 0);
+                if (
+                  listenedMs > (cur.listenedMs || 0) ||
+                  savedBySpeedMs > (cur.savedBySpeedMs || 0) ||
+                  savedBySilenceMs > (cur.savedBySilenceMs || 0)
+                ) {
+                  const merged: ListeningSession = {
+                    ...cur,
+                    ...((Date.parse(rs.updatedAt || '') || 0) > (Date.parse(cur.updatedAt || '') || 0) ? rs : {}),
+                    listenedMs,
+                    savedBySpeedMs,
+                    savedBySilenceMs
+                  };
+                  sessMap.set(rs.id, merged);
+                  sessWrites.push(merged);
+                  changed = true;
+                }
               }
             }
             return changed ? { sessions: Array.from(sessMap.values()) } : {};

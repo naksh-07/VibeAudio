@@ -209,7 +209,13 @@ export async function pushProgressToCloud(progress: BookProgress): Promise<{ ok:
       })
     });
     if (res.ok) {
-      await db.syncQueue.delete(`progress:${progress.bookId}`);
+      const qId = `progress:${progress.bookId}`;
+      const queued = await db.syncQueue.get(qId);
+      const sentTs = Date.parse(progress.updatedAt) || 0;
+      const queuedTs = queued ? Date.parse(queued.updatedAt) || 0 : 0;
+      if (queued && queuedTs <= sentTs) {
+        await db.syncQueue.delete(qId);
+      }
       return { ok: true, status: res.status };
     }
     if (res.status !== 400 && res.status !== 413) {
@@ -328,6 +334,7 @@ export async function pushAnnotationsToCloud(
     deletedAt: c.deletedAt ?? null
   }));
 
+  const sentAtMs = Date.now();
   const enqueue = async (bms: typeof cleanBookmarks, chs: typeof cleanChars) => {
     await db.syncQueue.put({
       id: `annotations:${bookId}`,
@@ -360,7 +367,12 @@ export async function pushAnnotationsToCloud(
         return { ok: false, status: res.status };
       }
     }
-    await db.syncQueue.delete(`annotations:${bookId}`);
+    const qId = `annotations:${bookId}`;
+    const queued = await db.syncQueue.get(qId);
+    const queuedTs = queued ? Date.parse(queued.updatedAt) || 0 : 0;
+    if (queued && queuedTs <= sentAtMs) {
+      await db.syncQueue.delete(qId);
+    }
     return { ok: true, status: 200 };
   } catch {
     await enqueue(cleanBookmarks, cleanChars);

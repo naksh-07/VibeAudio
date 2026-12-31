@@ -128,7 +128,6 @@ export default function ImmersionReaderView() {
     syncNudgeMs,
     setReaderOpen,
     setSyncNudgeMs,
-    setFastSyncPolling,
     importSrtText,
     togglePlayPause,
     skipBy,
@@ -149,7 +148,6 @@ export default function ImmersionReaderView() {
       syncNudgeMs: s.syncNudgeMs,
       setReaderOpen: s.setReaderOpen,
       setSyncNudgeMs: s.setSyncNudgeMs,
-      setFastSyncPolling: s.setFastSyncPolling,
       importSrtText: s.importSrtText,
       togglePlayPause: s.togglePlayPause,
       skipBy: s.skipBy,
@@ -198,13 +196,6 @@ export default function ImmersionReaderView() {
   const activeBookIdRef = useRef<string>(currentBook?.bookId ?? '');
   activeBookIdRef.current = currentBook?.bookId ?? '';
   const syncPosMs = useSyncClock(true);
-
-  useEffect(() => {
-    setFastSyncPolling(true);
-    return () => {
-      setFastSyncPolling(false);
-    };
-  }, [setFastSyncPolling]);
 
   useEffect(() => {
     setUserScrolledAway(false);

@@ -134,14 +134,18 @@ class NeuralDenoiserEngine(private val downloader: ModelPackDownloader) {
             mode = "off"
             return@write false
         }
+        var left: OfflineSpeechDenoiser? = null
+        var right: OfflineSpeechDenoiser? = null
         return@write try {
-            val left = OfflineSpeechDenoiser(null, OfflineSpeechDenoiserConfig(model = cfg))
-            val right = OfflineSpeechDenoiser(null, OfflineSpeechDenoiserConfig(model = cfg))
+            left = OfflineSpeechDenoiser(null, OfflineSpeechDenoiserConfig(model = cfg))
+            right = OfflineSpeechDenoiser(null, OfflineSpeechDenoiserConfig(model = cfg))
             denoiserLeft = left
             denoiserRight = right
             mode = normalized
             true
         } catch (_: Throwable) {
+            runCatching { left?.release() }
+            runCatching { right?.release() }
             runCatching { denoiserLeft?.release() }
             runCatching { denoiserRight?.release() }
             denoiserLeft = null

@@ -359,6 +359,7 @@ class SafLibraryPlugin : Plugin() {
         val urisJson = call.getArray("uris") ?: JSArray()
         ioScope.launch {
             var deleted = 0
+            val deletedUris = JSArray()
             for (i in 0 until urisJson.length()) {
                 val u = urisJson.optString(i, "")
                 if (u.isBlank()) continue
@@ -369,10 +370,13 @@ class SafLibraryPlugin : Plugin() {
                     val doc = DocumentFile.fromSingleUri(context, parsed) ?: continue
                     val name = doc.name ?: continue
                     if (!audioExtRegex.containsMatchIn(name)) continue
-                    if (doc.delete()) deleted += 1
+                    if (doc.delete()) {
+                        deleted += 1
+                        deletedUris.put(u)
+                    }
                 } catch (_: Throwable) {}
             }
-            call.resolve(JSObject().put("deletedCount", deleted))
+            call.resolve(JSObject().put("deletedCount", deleted).put("deletedUris", deletedUris))
         }
     }
 

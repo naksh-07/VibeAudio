@@ -531,6 +531,13 @@ class LookaheadAsrWorker(
         }
     }
 
+    suspend fun releaseVad() {
+        asrMutex.withLock {
+            runCatching { vad?.release() }
+            vad = null
+        }
+    }
+
     fun stop() {
         isRunning = false
         activeJob?.cancel()

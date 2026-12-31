@@ -65,7 +65,6 @@ export function NowPlayingView({ inert = false }: { inert?: boolean }) {
     cancelAutoCc,
     quickDownloadModelPack,
     setSyncNudgeMs,
-    setFastSyncPolling,
     switchAudioLanguage,
     togglePlayPause,
     seekTo,
@@ -110,7 +109,6 @@ export function NowPlayingView({ inert = false }: { inert?: boolean }) {
       cancelAutoCc: s.cancelAutoCc,
       quickDownloadModelPack: s.quickDownloadModelPack,
       setSyncNudgeMs: s.setSyncNudgeMs,
-      setFastSyncPolling: s.setFastSyncPolling,
       switchAudioLanguage: s.switchAudioLanguage,
       togglePlayPause: s.togglePlayPause,
       seekTo: s.seekTo,
@@ -133,13 +131,6 @@ export function NowPlayingView({ inert = false }: { inert?: boolean }) {
     nudgeOpen,
     scrubbing
   });
-
-  useEffect(() => {
-    setFastSyncPolling(subtitleOverlayOpen);
-    return () => {
-      setFastSyncPolling(false);
-    };
-  }, [subtitleOverlayOpen, setFastSyncPolling]);
 
   const activeAudioLang = currentBook ? resolveActiveAudioLang(currentBook, progressMap[currentBook.bookId]?.activeAudioLang) : undefined;
   const subTrack = currentBook ? subtitleMap[resolveSubtitleKey(currentBook, currentChapterIndex, activeAudioLang)] : undefined;

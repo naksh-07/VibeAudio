@@ -83,8 +83,10 @@ public class MainActivity extends BridgeActivity {
         if (bridge == null) return;
         WebView webView = bridge.getWebView();
         if (webView == null) return;
-        String js = "document.documentElement.style.setProperty('--android-safe-top','" + topDp
-            + "px');document.documentElement.style.setProperty('--android-safe-bottom','" + bottomDp + "px');";
+        String js = "(function(){var a=function(){if(document.documentElement){"
+            + "document.documentElement.style.setProperty('--android-safe-top','" + topDp + "px');"
+            + "document.documentElement.style.setProperty('--android-safe-bottom','" + bottomDp + "px');}};"
+            + "if(document.documentElement){a();}else{document.addEventListener('DOMContentLoaded',a,{once:true});}})();";
         webView.post(() -> webView.evaluateJavascript(js, null));
     }
 }

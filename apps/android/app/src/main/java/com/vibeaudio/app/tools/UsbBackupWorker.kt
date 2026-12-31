@@ -109,22 +109,28 @@ class UsbBackupWorker(private val context: Context) {
                         partDoc = doc
 
                         var fileBytes = 0L
+                        var wasCancelled = false
                         context.contentResolver.openInputStream(child.uri)?.use { input ->
                             context.contentResolver.openOutputStream(doc.uri)?.use { out ->
                                 val buf = ByteArray(64 * 1024)
                                 while (true) {
                                     if (cancelled.get()) {
-                                        runCatching { doc.delete() }
-                                        return
+                                        wasCancelled = true
+                                        break
                                     }
                                     val n = input.read(buf)
                                     if (n == -1) break
                                     out.write(buf, 0, n)
                                     fileBytes += n
                                 }
-                                out.flush()
+                                if (!wasCancelled) out.flush()
                             } ?: throw IllegalStateException("Cannot open destination output stream")
                         } ?: throw IllegalStateException("Cannot open source input stream")
+                        // Delete .va_part only after both input and output streams have closed cleanly
+                        if (wasCancelled) {
+                            runCatching { doc.delete() }
+                            return
+                        }
 
                         if (srcLen > 0L && fileBytes != srcLen) {
                             throw IllegalStateException("Incomplete copy for $name")

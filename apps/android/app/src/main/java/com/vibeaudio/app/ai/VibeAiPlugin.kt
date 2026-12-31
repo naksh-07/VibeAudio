@@ -123,8 +123,17 @@ class VibeAiPlugin : Plugin() {
         if (ModelPackCatalog.find(id) == null) return call.resolve(JSObject().put("ok", false))
         if (id == "gtcrn-denoise" && denoiser.getMode() == "light") denoiser.setMode("off")
         if (id == "dpdfnet-denoise" && denoiser.getMode() == "studio") denoiser.setMode("off")
+        val isAsrOrVad = id != "gtcrn-denoise" && id != "dpdfnet-denoise"
+        if (isAsrOrVad) asrWorker.stop()
         scope.launch {
-            val deleted = runCatching { downloader.deletePack(id) }.getOrDefault(false)
+            val deleted = if (isAsrOrVad) {
+                if (id == "silero-vad") asrWorker.releaseVad() else asrWorker.releaseRecognizer()
+                LookaheadAsrWorker.asrMutex.withLock {
+                    runCatching { downloader.deletePack(id) }.getOrDefault(false)
+                }
+            } else {
+                runCatching { downloader.deletePack(id) }.getOrDefault(false)
+            }
             call.resolve(JSObject().put("ok", deleted))
         }
     }

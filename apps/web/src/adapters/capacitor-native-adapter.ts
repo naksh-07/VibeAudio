@@ -118,7 +118,7 @@ interface SafLibraryPluginInterface {
   fingerprintFile(opts: { uri: string; sizeBytes?: number; durationMs?: number }): Promise<{ fingerprint: string }>;
   writeTextSidecar(opts: { folderUri: string; filename: string; content: string }): Promise<{ ok: boolean }>;
   readTextSidecar(opts: { folderUri: string; filename: string }): Promise<{ content: string | null }>;
-  deleteFinishedFiles(opts: { uris: string[]; includeBookmarked: boolean }): Promise<{ deletedCount: number }>;
+  deleteFinishedFiles(opts: { uris: string[]; includeBookmarked: boolean }): Promise<{ deletedCount: number; deletedUris?: string[] }>;
   probeChapterDurations(opts: { uris: string[] }): Promise<{ durationsMs: number[] }>;
   listAppEbooks(): Promise<{ files: Array<{ fileName: string; bookId: string; lang: string; title: string; author: string; sizeBytes: number }> }>;
   readAppEbook(opts: { fileName: string }): Promise<{ found: boolean; fileName?: string; content?: string }>;
@@ -286,14 +286,15 @@ export class NativeMedia3AudioEngine implements AudioEngineAdapter {
   private errorListeners = new Set<(message: string) => void>();
   private listenerHandles: Array<{ remove: () => Promise<void> }> = [];
   private lastRequestedSpeed = 1.0;
-  private bound = false;
+  private listenersPromise: Promise<void> | null = null;
   private disposed = false;
 
-  private async ensureListeners() {
-    if (this.bound || this.disposed) return;
-    this.bound = true;
+  private ensureListeners(): Promise<void> {
+    if (this.disposed) return Promise.resolve();
+    if (this.listenersPromise) return this.listenersPromise;
 
-    try {
+    this.listenersPromise = (async () => {
+      try {
       const handles = await Promise.all([
         Media3Audio.addListener('playbackState', (raw) => {
           const data = raw as Partial<PlaybackSnapshot>;
@@ -361,10 +362,13 @@ export class NativeMedia3AudioEngine implements AudioEngineAdapter {
         this.listenerHandles = [];
         return;
       }
-      this.listenerHandles = handles;
-    } catch {
-      this.bound = false;
-    }
+        this.listenerHandles = handles;
+      } catch {
+        this.listenersPromise = null;
+      }
+    })();
+
+    return this.listenersPromise;
   }
 
   onSleepStateChanged(
@@ -564,7 +568,7 @@ export class NativeMedia3AudioEngine implements AudioEngineAdapter {
     this.disposed = true;
     this.listenerHandles.forEach((h) => h.remove().catch(() => {}));
     this.listenerHandles = [];
-    this.bound = false;
+    this.listenersPromise = null;
     this.snapListeners.clear();
     this.endListeners.clear();
     this.cmdListeners.clear();
@@ -623,9 +627,16 @@ export function createLocalLibraryAdapter(): LocalLibraryAdapter {
         const res = await SafLibrary.readTextSidecar({ folderUri, filename });
         return res?.content ?? null;
       },
-      async deleteFinishedFiles(uris: string[], includeBookmarked: boolean): Promise<number> {
+      async deleteFinishedFiles(
+        uris: string[],
+        includeBookmarked: boolean
+      ): Promise<{ deletedCount: number; deletedUris: string[] }> {
         const res = await SafLibrary.deleteFinishedFiles({ uris, includeBookmarked });
-        return res?.deletedCount ?? 0;
+        const deletedUris = Array.isArray(res?.deletedUris) ? res.deletedUris : [];
+        return {
+          deletedCount: res?.deletedCount ?? deletedUris.length,
+          deletedUris
+        };
       }
     };
   }

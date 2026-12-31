@@ -781,14 +781,21 @@ class Media3AudioService : MediaLibraryService() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        // Android 15 FGS crash guard: satisfy startForeground() before rejecting unauthorized intents
+        ensureForegroundPlaceholder()
+
         val action = intent?.action
         val isTaskerAction = action != null && action.startsWith("com.vibeaudio.app.ACTION_")
         if (isTaskerAction && intent != null && !isAuthorizedServiceAction(intent, action!!)) {
+            if (player?.isPlaying != true) {
+                try {
+                    ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+                } catch (_: Throwable) {}
+                isForegroundStarted = false
+                stopSelf(startId)
+            }
             return START_NOT_STICKY
         }
-
-        // Android 15 FGS crash guard: reuse Media3 slot 1001 so zero duplicate notification appears
-        ensureForegroundPlaceholder()
 
         val p = player
         if (action != null && p != null) {
@@ -1212,6 +1219,11 @@ class Media3AudioService : MediaLibraryService() {
         )
 
         @Volatile var instance: Media3AudioService? = null
-        @Volatile var eventListener: ServiceEventListener? = null
+        @Volatile private var eventListenerRef: java.lang.ref.WeakReference<ServiceEventListener>? = null
+        var eventListener: ServiceEventListener?
+            get() = eventListenerRef?.get()
+            set(value) {
+                eventListenerRef = value?.let { java.lang.ref.WeakReference(it) }
+            }
     }
 }

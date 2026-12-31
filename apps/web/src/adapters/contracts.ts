@@ -85,7 +85,10 @@ export interface LocalLibraryAdapter {
   fingerprintFile?(opts: string | { uri: string; sizeBytes?: number; durationMs?: number }): Promise<string | null>;
   writeTextSidecar?(folderUri: string, filename: string, content: string): Promise<boolean>;
   readTextSidecar?(folderUri: string, filename: string): Promise<string | null>;
-  deleteFinishedFiles?(uris: string[], includeBookmarked: boolean): Promise<number>;
+  deleteFinishedFiles?(
+    uris: string[],
+    includeBookmarked: boolean
+  ): Promise<{ deletedCount: number; deletedUris: string[] }>;
 }
 
 export interface DownloadProgressEvent {
