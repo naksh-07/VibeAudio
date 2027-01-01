@@ -175,6 +175,152 @@ async function readZipTextSafe(
   return new TextDecoder('utf-8', { fatal: false }).decode(bytes);
 }
 
+const TOC_NOISE_RE = /\b(title\s*page|cover|welcome|extras|meet the author|about the author|also by|preview of|about orbit|newsletter|copyright|acknowledg[e]?ments?|dedication|table of contents|contents|colophon)\b/i;
+
+interface TocAnchorEntry {
+  filePath: string;
+  anchorId: string;
+  title: string;
+  isNoise: boolean;
+}
+
+/**
+ * Parses EPUB2 `toc.ncx` or EPUB3 `nav.xhtml` anchor entries in reading order.
+ * Preserves parent story title when leaf items are Roman/Arabic part numbers (e.g. `THE BOUNDS OF REASON · I`),
+ * and deduplicates identical `file#anchor` targets in favor of the more specific leaf title.
+ */
+function parseEpubTocAnchors(tocXml: string, tocDir: string, isNavXhtml: boolean): TocAnchorEntry[] {
+  const rawEntries: TocAnchorEntry[] = [];
+  const doc = new DOMParser().parseFromString(tocXml, isNavXhtml ? 'text/html' : 'application/xml');
+  if (doc.querySelector('parsererror')) return [];
+
+  const pushEntry = (rawHref: string, rawLabel: string, parentLabel?: string) => {
+    const label = rawLabel.replace(/\s+/g, ' ').trim();
+    if (!rawHref || !label) return;
+    const hashIdx = rawHref.indexOf('#');
+    const filePart = hashIdx >= 0 ? rawHref.slice(0, hashIdx) : rawHref;
+    const anchorId = hashIdx >= 0 ? safeDecode(rawHref.slice(hashIdx + 1).trim()) : '';
+    const filePath = resolveZipPath(tocDir, filePart);
+    const isRomanOrDigit = /^(?:[ivxlcdm]+|\d+)$/i.test(label);
+    const fullTitle = isRomanOrDigit && parentLabel && !TOC_NOISE_RE.test(parentLabel)
+      ? `${parentLabel} · ${label}`
+      : label;
+    const isNoise = TOC_NOISE_RE.test(label) || (parentLabel ? TOC_NOISE_RE.test(parentLabel) : false);
+    const key = `${filePath}#${anchorId}`;
+    const prev = rawEntries[rawEntries.length - 1];
+    if (prev && `${prev.filePath}#${prev.anchorId}` === key) {
+      // Prefer the more specific leaf label (e.g. "THE BOUNDS OF REASON · I" over "THE BOUNDS OF REASON")
+      rawEntries[rawEntries.length - 1] = { filePath, anchorId, title: fullTitle, isNoise: prev.isNoise || isNoise };
+    } else {
+      rawEntries.push({ filePath, anchorId, title: fullTitle, isNoise });
+    }
+  };
+
+  if (isNavXhtml) {
+    const navs = Array.from(doc.querySelectorAll('nav'));
+    const tocNav = navs.find((n) => (n.getAttribute('epub:type') || n.getAttribute('role') || '').includes('toc')) || navs[0];
+    if (!tocNav) return [];
+    const walkList = (ul: Element, parentLabel?: string) => {
+      for (const li of Array.from(ul.children)) {
+        if (li.localName !== 'li') continue;
+        const a = Array.from(li.children).find((c) => c.localName === 'a');
+        const label = a?.textContent || '';
+        const href = a?.getAttribute('href') || '';
+        if (href && label) pushEntry(href, label, parentLabel);
+        const sub = Array.from(li.children).find((c) => c.localName === 'ol' || c.localName === 'ul');
+        if (sub) walkList(sub, label.trim() || parentLabel);
+      }
+    };
+    const rootList = tocNav.querySelector('ol, ul');
+    if (rootList) walkList(rootList);
+    return rawEntries;
+  }
+
+  const walkNavPoint = (np: Element, parentLabel?: string) => {
+    const navLabel = Array.from(np.children).find((c) => c.localName === 'navLabel');
+    const textEl = navLabel ? Array.from(navLabel.children).find((c) => c.localName === 'text') : undefined;
+    const contentEl = Array.from(np.children).find((c) => c.localName === 'content');
+    const label = textEl?.textContent?.trim() || '';
+    const src = contentEl?.getAttribute('src')?.trim() || '';
+    if (src && label) pushEntry(src, label, parentLabel);
+    const childPoints = Array.from(np.children).filter((c) => c.localName === 'navPoint');
+    for (const child of childPoints) {
+      walkNavPoint(child, label || parentLabel);
+    }
+  };
+  const navMap = Array.from(doc.getElementsByTagName('*')).find((el) => el.localName === 'navMap');
+  if (!navMap) return [];
+  for (const child of Array.from(navMap.children)) {
+    if (child.localName === 'navPoint') walkNavPoint(child);
+  }
+  return rawEntries;
+}
+
+function extractFragmentText(frag: DocumentFragment | HTMLElement): string {
+  const holder = document.createElement('div');
+  holder.appendChild(frag.cloneNode(true));
+  holder.querySelectorAll('script,style,noscript,svg,iframe,object,embed').forEach((n) => n.remove());
+  holder.querySelectorAll('p,div,h1,h2,h3,h4,h5,h6,li,br,blockquote').forEach((el) => {
+    el.appendChild(document.createTextNode('\n'));
+  });
+  return (holder.textContent || '').replace(/[ \t]+/g, ' ').replace(/\n{2,}/g, '\n').trim();
+}
+
+function splitHtmlDocByAnchors(
+  xdoc: Document,
+  anchors: TocAnchorEntry[]
+): { leadingText: string; sections: Array<{ entry: TocAnchorEntry; text: string }> } {
+  if (!xdoc.body || anchors.length === 0) {
+    return { leadingText: '', sections: [] };
+  }
+  const resolved: Array<{ entry: TocAnchorEntry; el: Element }> = [];
+  for (const entry of anchors) {
+    if (!entry.anchorId) continue;
+    const el = xdoc.getElementById(entry.anchorId);
+    if (!el || !xdoc.body.contains(el)) continue;
+    // Skip duplicate DOM positions
+    if (resolved.length > 0 && resolved[resolved.length - 1].el === el) {
+      resolved[resolved.length - 1] = { entry, el };
+      continue;
+    }
+    resolved.push({ entry, el });
+  }
+  if (resolved.length === 0) {
+    return { leadingText: '', sections: [] };
+  }
+
+  let leadingText = '';
+  try {
+    const pre = xdoc.createRange();
+    pre.setStart(xdoc.body, 0);
+    pre.setEndBefore(resolved[0].el);
+    leadingText = extractFragmentText(pre.cloneContents());
+  } catch {
+    leadingText = '';
+  }
+
+  const sections: Array<{ entry: TocAnchorEntry; text: string }> = [];
+  for (let i = 0; i < resolved.length; i += 1) {
+    const cur = resolved[i];
+    const next = resolved[i + 1];
+    let text = '';
+    try {
+      const range = xdoc.createRange();
+      range.setStartBefore(cur.el);
+      if (next) {
+        range.setEndBefore(next.el);
+      } else {
+        range.setEnd(xdoc.body, xdoc.body.childNodes.length);
+      }
+      text = extractFragmentText(range.cloneContents());
+    } catch {
+      text = '';
+    }
+    sections.push({ entry: cur.entry, text });
+  }
+  return { leadingText, sections };
+}
+
 function extractReadableHtmlText(html: string): { heading: string; text: string; doc: Document } {
   const xdoc = new DOMParser().parseFromString(html, 'text/html');
   const heading = xdoc.querySelector('h1,h2,h3')?.textContent?.trim() || '';
@@ -307,6 +453,87 @@ export async function importEbookBundle(
     let totalSmilEntries = 0;
     let chNum = 1;
 
+    // Smart TOC anchor splitting for Calibre-split / omnibus EPUBs (e.g., 4 giant HTML files with 48 real toc.ncx sections)
+    const hasSmil = smilByPath.size > 0 || smilByBase.size > 0 || Array.from(manifest.values()).some((m) => Boolean(m.overlayId));
+    let usedTocSplit = false;
+    if (!hasSmil && spineRefs.length <= 12) {
+      let tocItem: { href: string; isNavXhtml: boolean } | null = null;
+      for (const item of manifest.values()) {
+        if (item.mediaType === 'application/x-dtbncx+xml' || item.href.toLowerCase().endsWith('.ncx')) {
+          tocItem = { href: item.href, isNavXhtml: false };
+          break;
+        }
+      }
+      if (!tocItem) {
+        const navEl = Array.from(doc.getElementsByTagNameNS('*', 'item')).find((it) =>
+          (it.getAttribute('properties') || '').split(/\s+/).includes('nav')
+        );
+        const navHref = navEl?.getAttribute('href');
+        if (navHref) tocItem = { href: navHref, isNavXhtml: true };
+      }
+      if (tocItem) {
+        const tocFullPath = resolveZipPath(opfDir, tocItem.href);
+        const tocEntry = zip.file(tocFullPath);
+        if (tocEntry) {
+          const tocDir = tocFullPath.includes('/') ? tocFullPath.slice(0, tocFullPath.lastIndexOf('/') + 1) : '';
+          const tocXml = await readZipTextSafe(tocEntry, tracker);
+          const allAnchors = parseEpubTocAnchors(tocXml, tocDir, tocItem.isNavXhtml);
+          const storyAnchors = allAnchors.filter((a) => !a.isNoise);
+          if (storyAnchors.length > spineRefs.length && storyAnchors.length <= 300) {
+            const byFile = new Map<string, TocAnchorEntry[]>();
+            for (const a of allAnchors) {
+              if (!a.anchorId) continue;
+              const arr = byFile.get(a.filePath) || [];
+              arr.push(a);
+              byFile.set(a.filePath, arr);
+            }
+            const splitSections: Array<{ title: string; text: string; isNoise: boolean }> = [];
+            for (const ref of spineRefs) {
+              const item = manifest.get(ref);
+              if (!item) continue;
+              const entryPath = resolveZipPath(opfDir, item.href);
+              const entry = zip.file(entryPath);
+              if (!entry) continue;
+              const html = await readZipTextSafe(entry, tracker);
+              const fileAnchors = byFile.get(entryPath);
+              if (fileAnchors && fileAnchors.length > 0) {
+                const xdoc = new DOMParser().parseFromString(html, 'text/html');
+                const { leadingText, sections } = splitHtmlDocByAnchors(xdoc, fileAnchors);
+                if (sections.length > 0) {
+                  if (leadingText.length >= 40 && splitSections.length > 0 && !splitSections[splitSections.length - 1].isNoise) {
+                    splitSections[splitSections.length - 1].text += `\n${leadingText}`;
+                  }
+                  for (const sec of sections) {
+                    splitSections.push({ title: sec.entry.title, text: sec.text, isNoise: sec.entry.isNoise });
+                  }
+                  continue;
+                }
+              }
+              const { heading: rawHeading, text } = extractReadableHtmlText(html);
+              if (text.length >= 40 && splitSections.length > 0 && !splitSections[splitSections.length - 1].isNoise) {
+                // Only append untitled continuation files, skip tiny cover/outline files
+                if (!rawHeading || TOC_NOISE_RE.test(rawHeading)) continue;
+                splitSections[splitSections.length - 1].text += `\n${text}`;
+              }
+            }
+            const usable = splitSections.filter((s) => !s.isNoise && s.text.trim().length >= 80);
+            if (usable.length > spineRefs.length) {
+              usedTocSplit = true;
+              usable.forEach((sec, idx) => {
+                const num = idx + 1;
+                chapters.push({
+                  chapterNum: num,
+                  title: sec.title.slice(0, 64),
+                  sentences: splitIntoSentences(sec.text, num, num, `ep_${lang}`)
+                });
+              });
+            }
+          }
+        }
+      }
+    }
+
+    if (!usedTocSplit) {
     for (const ref of spineRefs) {
       const item = manifest.get(ref);
       if (!item) continue;
@@ -373,6 +600,7 @@ export async function importEbookBundle(
         sentences: splitIntoSentences(text, matched, chNum, `ep_${lang}`)
       });
       chNum = matched + 1;
+    }
     }
 
     const syncMap: EbookSyncMap | null = totalSmilEntries > 0

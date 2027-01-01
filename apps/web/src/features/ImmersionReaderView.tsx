@@ -99,7 +99,26 @@ const ReaderSentenceRow = memo(function ReaderSentenceRow({
   );
 });
 
-function resolveTargetChapterNum(rawName: string): number | null {
+function resolveTargetChapterNum(
+  rawName: string,
+  chapters?: Array<{ name?: string; url?: string }>,
+  currentChapterIndex = 0
+): number | null {
+  // Handle anthologies / multi-story books where display names repeat (e.g. "Part 1" repeated across 6 stories!)
+  if (chapters && chapters.length > 1) {
+    const counts = new Map<string, number>();
+    for (const c of chapters) {
+      const key = (c.name || '').trim().toLowerCase();
+      if (key) counts.set(key, (counts.get(key) || 0) + 1);
+    }
+    const curKey = (rawName || '').trim().toLowerCase();
+    if (curKey && (counts.get(curKey) || 0) > 1) {
+      const curUrl = chapters[currentChapterIndex]?.url || '';
+      const fnMatch = /(?:chapter|ch|part|ep|track)[_\s-]*0*(\d{1,3})\.(?:mp3|m4a|m4b|opus|ogg|wav|flac|aac)(?:[?#]|$)/i.exec(curUrl);
+      if (fnMatch) return Number(fnMatch[1]);
+      return currentChapterIndex + 1;
+    }
+  }
   const num = matchChapterNumber(rawName);
   if (num !== null) return num;
   const lower = (rawName || '').toLowerCase();
@@ -131,7 +150,12 @@ export default function ImmersionReaderView() {
     progressMap,
     effects,
     syncNudgeMs,
+    autoCcPhase,
+    autoCcDownloadPct,
+    aiRunning,
     setReaderOpen,
+    setSubtitleOverlayOpen,
+    ensureLiveCaptionsForCurrentChapter,
     setSyncNudgeMs,
     importSrtText,
     togglePlayPause,
@@ -151,7 +175,12 @@ export default function ImmersionReaderView() {
       progressMap: s.progressMap,
       effects: s.effects,
       syncNudgeMs: s.syncNudgeMs,
+      autoCcPhase: s.autoCcPhase,
+      autoCcDownloadPct: s.autoCcDownloadPct,
+      aiRunning: s.aiRunning,
       setReaderOpen: s.setReaderOpen,
+      setSubtitleOverlayOpen: s.setSubtitleOverlayOpen,
+      ensureLiveCaptionsForCurrentChapter: s.ensureLiveCaptionsForCurrentChapter,
       setSyncNudgeMs: s.setSyncNudgeMs,
       importSrtText: s.importSrtText,
       togglePlayPause: s.togglePlayPause,
@@ -393,7 +422,7 @@ export default function ImmersionReaderView() {
   const isParallel = viewMode === 'both' && Boolean(docs.en && docs.hi);
   const activeSync = syncMaps[activeDoc?.lang || lang];
   const currentChName = currentBook?.chapters[currentChapterIndex]?.name || '';
-  const autoChNum = resolveTargetChapterNum(currentChName);
+  const autoChNum = resolveTargetChapterNum(currentChName, currentBook?.chapters, currentChapterIndex);
   const targetChNum = manualChapterNum !== null ? manualChapterNum : autoChNum;
 
   const readerChapter = useMemo(() => {
@@ -448,6 +477,22 @@ export default function ImmersionReaderView() {
   const subKey = currentBook ? resolveSubtitleKey(currentBook, currentChapterIndex, activeAudioLang) : '';
   const cues = subKey ? subtitleMap[subKey]?.cues ?? [] : [];
   const activeCue = cues.length ? findActiveCue(cues, syncPosMs) : null;
+
+  // Auto-start whole-chapter Live Match captions silently when Reader has an ebook linked but no cues yet
+  const autoSyncStartedKeyRef = useRef('');
+  useEffect(() => {
+    if (!currentBook || !activeDoc || !vibeAiAdapter.supported) return;
+    if (cues.length > 0 || activeSync?.source === 'smil' || activeSync?.source === 'forced_align') return;
+    if (aiRunning || autoCcPhase !== 'idle') return;
+    if (autoSyncStartedKeyRef.current === subKey) return;
+    autoSyncStartedKeyRef.current = subKey;
+    const st = useVibeStore.getState();
+    if (!st.subtitleOverlayOpen) {
+      setSubtitleOverlayOpen(true);
+    } else {
+      void ensureLiveCaptionsForCurrentChapter();
+    }
+  }, [currentBook?.bookId, activeDoc?.id, subKey, cues.length, activeSync?.source, aiRunning, autoCcPhase, setSubtitleOverlayOpen, ensureLiveCaptionsForCurrentChapter]);
 
   const syncState = useMemo(
     () =>
@@ -620,7 +665,11 @@ export default function ImmersionReaderView() {
         ? 'Exact Sync'
         : syncState.tier === 'live_fuzzy'
           ? 'Live Match'
-          : 'Est. Sync';
+          : autoCcPhase === 'downloading_model' || autoCcPhase === 'downloading_audio'
+            ? `Syncing ${Math.round(autoCcDownloadPct)}%`
+            : autoCcPhase === 'generating' || autoCcPhase === 'checking'
+              ? 'Syncing…'
+              : 'Est. Sync';
 
   if (!currentBook) return null;
 
