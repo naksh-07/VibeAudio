@@ -31,11 +31,16 @@ import {
   RotateCw,
   Upload
 } from 'lucide-react';
-import { isAndroidNative, SafLibrary } from '../adapters/capacitor-native-adapter.ts';
+import { isAndroidNative, SafLibrary, vibeAiAdapter } from '../adapters/capacitor-native-adapter.ts';
 import { importEbookBundle, importSyncMapFile } from '../adapters/ebook-loader.ts';
 import { db, getSetting, setSetting } from '../adapters/local-db.ts';
 import { useSyncClock } from '../hooks/useSyncClock.ts';
-import { useVibeStore } from '../stores/useVibeStore.ts';
+import {
+  resolveActiveAudioLang,
+  resolveSubtitleBookId,
+  resolveSubtitleKey,
+  useVibeStore
+} from '../stores/useVibeStore.ts';
 
 type ReaderViewMode = 'en' | 'hi' | 'both';
 
@@ -343,11 +348,13 @@ export default function ImmersionReaderView() {
         }
       }
 
-      // Auto-load matching companion .srt/.vtt from SAF folder if no cues loaded yet
-      if (isAndroidNative() && currentBook.localFolderUri && currentBook.companionDocs?.length) {
-        const chKey = `${targetBookId}:${currentChapterIndex}`;
-        const existingCues = useVibeStore.getState().subtitleMap[chKey]?.cues ?? [];
-        if (existingCues.length === 0) {
+      // Auto-load matching companion .srt/.vtt from SAF folder or cached native .srt if no cues loaded yet
+      const activeAudioLangNow = resolveActiveAudioLang(currentBook, progressMap[targetBookId]?.activeAudioLang);
+      const subBookIdNow = resolveSubtitleBookId(currentBook, activeAudioLangNow);
+      const chKey = resolveSubtitleKey(currentBook, currentChapterIndex, activeAudioLangNow);
+      const existingCues = useVibeStore.getState().subtitleMap[chKey]?.cues ?? [];
+      if (existingCues.length === 0) {
+        if (isAndroidNative() && currentBook.localFolderUri && currentBook.companionDocs?.length) {
           const ch = currentBook.chapters[currentChapterIndex];
           const stem = (ch?.sourceUri || ch?.name || '').replace(/\.[^.]+$/, '').toLowerCase();
           const srtDoc = currentBook.companionDocs.find((d) => {
@@ -359,11 +366,19 @@ export default function ImmersionReaderView() {
             SafLibrary.readTextSidecar({ folderUri: currentBook.localFolderUri, filename: srtDoc.name })
               .then((res) => {
                 if (mounted && res?.content) {
-                  importSrtText(targetBookId, currentChapterIndex, res.content, 'auto', true).catch(() => {});
+                  importSrtText(subBookIdNow, currentChapterIndex, res.content, activeAudioLangNow, true).catch(() => {});
                 }
               })
               .catch(() => {});
           }
+        } else if (vibeAiAdapter.supported) {
+          vibeAiAdapter.getCachedSrt(subBookIdNow, currentChapterIndex)
+            .then((res) => {
+              if (mounted && res.found && res.srt) {
+                importSrtText(subBookIdNow, currentChapterIndex, res.srt, activeAudioLangNow, true, 'ai').catch(() => {});
+              }
+            })
+            .catch(() => {});
         }
       }
     })();
@@ -427,7 +442,11 @@ export default function ImmersionReaderView() {
     anchorStateRef.current = createSyncAnchorState();
   }, [activeDoc?.id, readerChapter?.chapterNum]);
 
-  const cues = currentBook ? subtitleMap[`${currentBook.bookId}:${currentChapterIndex}`]?.cues ?? [] : [];
+  const activeAudioLang = currentBook
+    ? resolveActiveAudioLang(currentBook, progressMap[currentBook.bookId]?.activeAudioLang)
+    : undefined;
+  const subKey = currentBook ? resolveSubtitleKey(currentBook, currentChapterIndex, activeAudioLang) : '';
+  const cues = subKey ? subtitleMap[subKey]?.cues ?? [] : [];
   const activeCue = cues.length ? findActiveCue(cues, syncPosMs) : null;
 
   const syncState = useMemo(
@@ -865,7 +884,7 @@ export default function ImmersionReaderView() {
             <p className="text-[13px] leading-relaxed text-[var(--ink-secondary)]">
               {autoLoading
                 ? 'Linking your offline English & Hindi book editions automatically…'
-                : 'Import an .epub, .pdf (Hindi Kruti Dev auto-fixed to Unicode), or pre-built .ebook.json to read along live with audio.'}
+                : 'Import an .epub, .pdf (Hindi Kruti Dev auto-fixed to Unicode), .txt, or pre-built .ebook.json to read along live with audio.'}
             </p>
             {stagedFiles.length > 0 && !autoLoading && (
               <div className="mt-1 flex w-full flex-col gap-2 text-left">
@@ -1034,7 +1053,7 @@ export default function ImmersionReaderView() {
               );
             }}
             aria-label="Bookmark current sentence"
-            className="flex h-10 w-10 items-center justify-center rounded-full text-[var(--ink-secondary)] active:text-[var(--accent)]"
+            className="flex h-11 w-11 items-center justify-center rounded-full text-[var(--ink-secondary)] active:text-[var(--accent)]"
           >
             <Bookmark className="h-4 w-4" />
           </button>
