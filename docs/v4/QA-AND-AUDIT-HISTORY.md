@@ -421,3 +421,13 @@ Full release chronicle across `v4.2.10` (`20012`), `v4.2.11` (`20013`), `v4.2.12
     - Hot launch **`126 ms`**; **`CRASH_BUFFER_CLEAN`**; **`0` `Blocked aria-hidden`** warnings!
     - **`releaseAsrMemory()` proof:** `CC` ON **`678.0 MB PSS`** (`Native 479.4 MB`) → `CC` OFF **`362.1 MB PSS`** (`Native 165.2 MB`) = **`-314 MB` Native Heap / `-316 MB` PSS** freed in `< 3.5s`.
     - Live visual **PASS** across `Listen.` (zero Aurora seam in Dark / AMOLED / Paper Light), `Library.`, `NowPlayingView` (`Play ↔ Pause` synced + `0:51 → 0:53`), bilingual `हि ↔ EN` switch (*The Last Wish* `1:19:29` ↔ `2:17`), `Player Tools`, `Audio Studio`, zero-tap auto-CC (`whisper-base-en-hi` auto-downloaded + `20+` live `subtitleCue` events in `16s`), and `Drive Mode` (rose-dust adaptive accent).
+
+---
+
+## Pass 22 — `v4.2.14 → v4.2.15` Immersion Reader Sync, Smart EPUB Splitting & PC Handoff Research (2027-01-01)
+
+Detailed handoff note: [`docs/qa/v4.2.14-15-reader-epub-sync-and-handoff.md`](../qa/v4.2.14-15-reader-epub-sync-and-handoff.md). Deep research report: [`docs/research/precomputed-sync-rtx4050-and-l2-clarity-research.md`](../research/precomputed-sync-rtx4050-and-l2-clarity-research.md).
+
+- **`v4.2.14` (`20016`, `2e9eb15`):** Fixed bilingual `Live Match` track key (`ER-01`), SAF companion `.srt` key (`ER-02`), auto-load of cached native `.srt` on Reader open (`ER-03`, live-verified in `logcat`), and `.txt` copy + `h-11` bookmark (`ER-04`). CI `#53088974620` & APK `#53088981189` green.
+- **`v4.2.15` (`20017`, `3e494f4`):** Added smart EPUB `toc.ncx` / `nav.xhtml` anchor splitting in `ebook-loader.ts` (dry-run on *Sword of Destiny* EPUB: 4 Calibre blobs → **48 story sections**), repeated chapter name numbering in `ImmersionReaderView.tsx`, and silent auto-start of `Live Match` whole-chapter captions when Reader opens with 0 cues. CI `#53090522033` & APK `#53090527489` green (`69 MB`, SHA-256 `6e561b5f...c3cb289e7a`).
+- **Precomputed Sync & L2 Clarity Deep Research:** Documented storage/speed math for live catalog (`176` books / `4,834` chapters; `.sync.json.gz` **~70–180 MB total** vs. word-level `.smil` **~140–320 MB**), RTX 4050 6 GB `faster-whisper`/`WhisperX`/`stable-ts` throughput, Hindi word-level MAE benchmarks, and why **`0.85×` + `250–500 Hz` cut + `2–4 kHz` boost + `Voice Boost` DRC** outperforms 16 kHz neural denoising on clean studio audiobooks.
