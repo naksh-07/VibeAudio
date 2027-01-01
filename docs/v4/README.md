@@ -1,7 +1,7 @@
 # VibeAudio v4 Documentation Hub
 
 > **Authoritative Entry Point for VibeAudio v4**  
-> **Active Branch:** `main` *(synced with `feat/v4-final-reader`; legacy v1 tagged `legacy-v1`)* · **Target Device:** Poco F5 (`arm64-v8a`, Android 15 / API 35) · **App Version:** `4.2.9` (`versionCode 20011`)
+> **Active Branch:** `main` *(synced with `feat/v4-final-reader`; legacy v1 tagged `legacy-v1`)* · **Target Device:** Poco F5 (`arm64-v8a`, Android 15 / API 35) · **App Version:** `4.2.13` (`versionCode 20015`)
 
 Welcome to the **VibeAudio v4** engineering and user documentation hub. Everything in `docs/v4/` is verified directly against the implemented codebase across [`apps/web/`](../../apps/web/), [`apps/android/`](../../apps/android/), [`packages/core/`](../../packages/core/), and [`packages/sync-api/`](../../packages/sync-api/).
 

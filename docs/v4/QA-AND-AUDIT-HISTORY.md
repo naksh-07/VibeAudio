@@ -399,3 +399,25 @@ Following an independent static cross-check by Neon against `d76cf75`, all **6/6
   - **Runtime:** Hot launch **`129 ms`**; **`TOTAL PSS: 253.7 MB`** (`Graphics: 72.4 MB`, down **`14 MB`** vs `v4.2.7` after removing per-card `backdrop-blur-sm`; `SwapPss: 412 KB`); **`logcat -b crash` empty**; single media notification slot `id=1001` (alongside active silent `id=4207` `vibeaudio_overnight_srt` worker).
   - **Live visual PASS:** **`NB-01` PASS** (`On Phone (0)` persisted across `Notes → Library`), **`NB-04` PASS** (clean unobstructed covers + full-width titles + author-row `⋮`), **`DF-04` PASS**, **`DF-06` PASS** (solid warm amber `Save Quote Card PNG` with zero scrim overlap), **`QW-3` PASS** (crisp `↺ 15` / `↻ 30` with clean separation).
   - *Separate non-blocking notes observed:* Old pre-language-lock Whisper cues on *Anandmath* Ch 1 contain mixed Urdu/Arabic/Latin script (can be cleared & re-run via `Spoken Audio: हिंदी`); *The Buddha and His Dhamma* source JPG has baked-in white horizontal margins.
+
+---
+
+## Pass 21 — `v4.2.10 → v4.2.13` Beta-Lock Hardening, Whole-Chapter Auto-Pilot CC & Live `Display #0` Audit (2027-01-01)
+
+Full release chronicle across `v4.2.10` (`20012`), `v4.2.11` (`20013`), `v4.2.12` (`20014`), and `v4.2.13` (`20015`). Detailed audit: [`docs/qa/v4.2.13-beta-ready-audit.md`](../qa/v4.2.13-beta-ready-audit.md).
+
+- **`v4.2.10` (`20012`, `65884f7` + `d5b30a8`):**
+  - Feathered `AuroraBackdrop` across **all 3 themes** (Charcoal, Paper Light, and True AMOLED), removing the hard horizontal seam above `Picked Up` on `Listen.`, adding adaptive cover accent variables to `DriveModeView`, hiding `MiniPlayerDock` while `Listen.` Hero is visible, and removing the last remaining `backdrop-blur-md` (`LiveCaptionBand` `Sync` chip).
+  - Resolved Neon static audit items `CA-01..CA-18` (incl. `UsbBackupWorker` rollback, `openBook` `lastStableLoadedTrackKey`, `aiSuppressedKeys`, `MiniPlayerDock` `pointercancel`/`blur`/`visibilitychange`, `SafeUriResolver.isNormalizedDocId()`, `Media3AudioService` unauthorized-intent guard, `VibeToolsPlugin` streaming clip cap, `VibeDownloaderPlugin` suffix normalization, `sync-api` applied counts/`book_id` guard/`COALESCE`/rate limit, `sync-client` export allowlist + prototype-key guard, `kruti-dev` `bZ`/`ZZ`, `srt-parser`, `chapter-markers`, `playback`, `android-release.yml` fail-closed on tags + unit tests/lint/16 KB ELF check, `ci.yml` `permissions: contents: read`).
+  - Phone-MCP VD (`displayId: 9`) smoke verified `Listen.`, theme cycle, `Library` `NB-01`, `Back` stack, `Drive Mode`, and `You` (`CRASH_BUFFER_CLEAN`, `235.7 MB PSS` peak across 2 WebViews) and caught `2×` P3 `Blocked aria-hidden` warnings.
+- **`v4.2.11` (`20013`, `6489db9` + `a0805e8`):**
+  - Fixed bilingual `EN ↔ HI` switching (`resolveTrackKey`), namespaced bilingual offline audio caches (`${bookId}:hi` / `${bookId}:en`), enforced strict language-safe ASR model pairing (`resolveEffectiveSubtitleLang` / `resolvePreferredAsrModel`: `indic-conformer-hi` for HI, `whisper-base-en-hi` for EN, zero cross-language fallback), updated `SubtitlesAiSheet` & `ChaptersDocsSheet`, and fixed both `Blocked aria-hidden` warnings.
+- **`v4.2.12` (`20014`, `0d68f27`):**
+  - Live `logcat` hotfix restoring `loadedTrackKey` strictly to `${bookId}:${chapterIndex}` (matching `Media3Audio` ticks & `engine.subscribe`) while keeping `switchedTrack` powered by `resolveTrackKey()` + chapter URL.
+- **`v4.2.13` (`20015`, `faef8e0`) — Current Beta-Ready Build:**
+  - **Whole-Chapter Continuous Auto-Pilot `CC`:** `LookaheadAsrWorker.kt` streams remaining chapter (up to `3600s`) with `keepRecognizerLoaded: true` (zero reload delay), atomic `.srt` checkpoints every `10` cues (+ final merge on `OK`/`BATTERY_LOW`/`CANCELLED`), smart thermal pacing (`55ms` after `18` cues), instant seek recovery, `VibeAiPlugin.releaseAsrMemory()` on `CC` OFF, `cancelAutoCc()` bilingual `lastIndexOf(':')` fix, and calm `Preparing captions…` copy.
+  - **CI Verification:** `Build Android APK` (`53040328119`) **`success`** (`4m03s`, `69 MB` `app-debug.apk`, SHA-256 `c601838b...5bf22338`, `14` `arm64-v8a` `.so` 16 KB aligned OK); `VibeAudio v2 CI` (`53040320761`) **`success`**.
+  - **Live `Display #0` (`1080×2400`) Verification (`2027-01-01 09:34 → 09:40`):**
+    - Hot launch **`126 ms`**; **`CRASH_BUFFER_CLEAN`**; **`0` `Blocked aria-hidden`** warnings!
+    - **`releaseAsrMemory()` proof:** `CC` ON **`678.0 MB PSS`** (`Native 479.4 MB`) → `CC` OFF **`362.1 MB PSS`** (`Native 165.2 MB`) = **`-314 MB` Native Heap / `-316 MB` PSS** freed in `< 3.5s`.
+    - Live visual **PASS** across `Listen.` (zero Aurora seam in Dark / AMOLED / Paper Light), `Library.`, `NowPlayingView` (`Play ↔ Pause` synced + `0:51 → 0:53`), bilingual `हि ↔ EN` switch (*The Last Wish* `1:19:29` ↔ `2:17`), `Player Tools`, `Audio Studio`, zero-tap auto-CC (`whisper-base-en-hi` auto-downloaded + `20+` live `subtitleCue` events in `16s`), and `Drive Mode` (rose-dust adaptive accent).
